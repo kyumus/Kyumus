@@ -117,8 +117,15 @@ mod tests {
         let null = build(&Output::Null, ReplayGain::Album).unwrap();
         assert!(null.bin.by_name("rgvolume0").is_none());
         assert_eq!(
-            Output::from_id(&Output::Alsa { device: "hw:1,0".into() }.id()),
-            Some(Output::Alsa { device: "hw:1,0".into() })
+            Output::from_id(
+                &Output::Alsa {
+                    device: "hw:1,0".into()
+                }
+                .id()
+            ),
+            Some(Output::Alsa {
+                device: "hw:1,0".into()
+            })
         );
     }
 }

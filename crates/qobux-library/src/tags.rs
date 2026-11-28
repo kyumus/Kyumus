@@ -54,9 +54,34 @@ pub struct ScannedTrack {
     pub compilation: bool,
     pub release_types: Vec<String>,
     pub mb_release_id: Option<String>,
+    /// Not indexed; used by import naming templates.
+    pub label: Option<String>,
+    pub isrc: Option<String>,
+    pub barcode: Option<String>,
+    /// The full release date as tagged (`2013-05-17` or just `2013`).
+    pub release_date: Option<String>,
     pub stream: StreamInfo,
     /// Set when tags couldn't be read; the file is still listed.
     pub error: Option<String>,
+}
+
+/// Read one file that isn't (yet) in the library.
+pub fn read_path(path: &Path) -> ScannedTrack {
+    let meta = std::fs::metadata(path).ok();
+    read(&FileEntry {
+        path: path.to_owned(),
+        path_str: path.to_string_lossy().into_owned(),
+        dir: path
+            .parent()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        mtime: meta
+            .as_ref()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_secs() as i64),
+        size: meta.map_or(0, |m| m.len() as i64),
+    })
 }
 
 pub fn read(file: &FileEntry) -> ScannedTrack {
@@ -179,6 +204,12 @@ fn read_into(path: &Path, t: &mut ScannedTrack) -> Result<(), Box<dyn std::error
         .map(|s| s.to_lowercase())
         .collect();
     t.mb_release_id = text(tag, ItemKey::MusicBrainzReleaseId);
+    t.label = text(tag, ItemKey::Label).or_else(|| text(tag, ItemKey::Publisher));
+    t.isrc = text(tag, ItemKey::Isrc);
+    t.barcode = text(tag, ItemKey::Barcode);
+    t.release_date = [ItemKey::ReleaseDate, ItemKey::RecordingDate, ItemKey::Year]
+        .into_iter()
+        .find_map(|k| text(tag, k));
     Ok(())
 }
 

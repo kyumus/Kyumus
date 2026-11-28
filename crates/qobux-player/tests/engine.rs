@@ -123,12 +123,18 @@ fn seek_after_handover_plays_every_track_in_full_() {
     let engine = Engine::new(Output::Null, ReplayGain::Off).unwrap();
     let starts: Rc<RefCell<Vec<(usize, Instant)>>> = Rc::default();
     let ended = Rc::new(std::cell::Cell::new(false));
+    let errors: Rc<RefCell<Vec<String>>> = Rc::default();
     {
         let starts = starts.clone();
         let ended = ended.clone();
+        let errors = errors.clone();
         engine.connect(move |e| match e {
             Event::Track(Some(i)) => starts.borrow_mut().push((*i, Instant::now())),
-            Event::Ended | Event::Error(_) => ended.set(true),
+            Event::Ended => ended.set(true),
+            Event::Error(m) => {
+                errors.borrow_mut().push(m.clone());
+                ended.set(true);
+            }
             _ => {}
         });
     }
@@ -140,7 +146,12 @@ fn seek_after_handover_plays_every_track_in_full_() {
 
     let starts = starts.borrow();
     let order: Vec<usize> = starts.iter().map(|(i, _)| *i).collect();
-    assert_eq!(order, [0, 0, 1, 2], "reload of 0, then each track once");
+    assert_eq!(
+        order,
+        [0, 0, 1, 2],
+        "reload of 0, then each track once; errors: {:?}",
+        errors.borrow()
+    );
     let t1 = starts[2].1;
     let t2 = starts[3].1;
     let played = t2 - t1;

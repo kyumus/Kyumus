@@ -53,8 +53,12 @@ impl Watcher {
 fn affected_dirs<'a>(paths: impl Iterator<Item = &'a PathBuf>) -> Vec<PathBuf> {
     let mut dirs = BTreeSet::new();
     for p in paths {
+        // Hidden files, and Qobux's own work folders (an import being
+        // unpacked), are not part of the library.
         if p.file_name()
             .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+            || p.components()
+                .any(|c| c.as_os_str().to_string_lossy().starts_with(".qobux-"))
         {
             continue;
         }
@@ -97,6 +101,7 @@ mod tests {
             album.join("cover.jpg"),
             album.join("rip.log"),
             album.join("Disc 1"),
+            tmp.path().join(".qobux-import/x/01.flac"),
         ];
         assert_eq!(affected_dirs(paths.iter()), vec![album]);
     }

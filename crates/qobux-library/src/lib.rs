@@ -23,12 +23,14 @@ pub use browse::{
     QueueTrack, TrackListRow, Work, WorkRecording, work_title,
 };
 pub use folders::{AUDIO_EXTENSIONS, AlbumFolder, album_folders, is_audio};
+pub use grouping::AlbumGroup;
 pub use qobux_art::{ArtCache, Palette};
 pub use query::{
     AlbumDetail, AlbumSort, AlbumSummary, ArtRef, Quality, SearchHit, SearchKind, Stats, TrackRow,
     VariantDetail,
 };
 pub use scan::{Phase, Progress, ScanReport};
+pub use tags::{ScannedTrack, StreamInfo, read_path};
 pub use watch::Watcher;
 
 #[derive(Debug, thiserror::Error)]
@@ -135,6 +137,46 @@ impl Library {
             .into_iter()
             .map(PathBuf::from)
             .collect())
+    }
+
+    /// Group tracks that aren't in the library yet exactly as a scan would,
+    /// so an import can be matched against albums already indexed. Tracks
+    /// may come from several folders (disc subfolders, say); groups with the
+    /// same album key are merged. `AlbumGroup::tracks` index into `tracks`.
+    pub fn import_groups(&self, tracks: &[ScannedTrack]) -> Result<Vec<AlbumGroup>> {
+        let roots: Vec<String> = self
+            .roots()?
+            .iter()
+            .filter_map(|p| p.to_str().map(str::to_owned))
+            .collect();
+        let ctx = grouping::GroupContext {
+            aliases: &self.aliases,
+            roots: &roots,
+        };
+        let mut by_dir: std::collections::BTreeMap<&str, Vec<usize>> = Default::default();
+        for (i, t) in tracks.iter().enumerate() {
+            by_dir.entry(t.dir.as_str()).or_default().push(i);
+        }
+        let mut out: Vec<AlbumGroup> = Vec::new();
+        for idx in by_dir.into_values() {
+            let subset: Vec<ScannedTrack> = idx.iter().map(|i| tracks[*i].clone()).collect();
+            for mut g in grouping::group_dir(&subset, &ctx) {
+                g.tracks = g.tracks.iter().map(|k| idx[*k]).collect();
+                match out.iter_mut().find(|o| o.key == g.key) {
+                    Some(o) => o.tracks.extend(g.tracks),
+                    None => out.push(g),
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// The indexed album with this grouping key, if any.
+    pub fn album_by_key(&self, key: &str) -> Result<Option<i64>> {
+        Ok(self
+            .conn
+            .query_row("SELECT id FROM albums WHERE key = ?1", [key], |r| r.get(0))
+            .optional()?)
     }
 
     /// Add a music folder. Returns false if it was already a root.

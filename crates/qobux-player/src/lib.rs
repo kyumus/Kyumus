@@ -10,6 +10,7 @@
 pub mod alsa;
 mod engine;
 pub mod format;
+pub mod loudness;
 mod output;
 pub mod pipewire;
 pub mod queue;

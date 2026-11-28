@@ -2,6 +2,7 @@
 //! content navigation stack, and change notification.
 
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -18,6 +19,9 @@ pub struct Inner {
     pub db: Db,
     pub scanner: Scanner,
     pub player: Playback,
+    /// Where settings, journals and the index live.
+    pub data_dir: PathBuf,
+    pub import: RefCell<crate::import_settings::ImportSettings>,
     pub window: adw::ApplicationWindow,
     /// Content-side navigation: section root, then album/artist pages.
     pub nav: adw::NavigationView,
@@ -29,6 +33,7 @@ pub fn new(
     db: Db,
     scanner: Scanner,
     player: Playback,
+    data_dir: PathBuf,
     window: adw::ApplicationWindow,
     nav: adw::NavigationView,
     toasts: adw::ToastOverlay,
@@ -37,6 +42,8 @@ pub fn new(
         db,
         scanner,
         player,
+        import: RefCell::new(crate::import_settings::ImportSettings::load(&data_dir)),
+        data_dir,
         window,
         nav,
         toasts,
@@ -79,14 +86,41 @@ impl Inner {
     }
 }
 
+pub fn add_toast(ctx: &Ctx, toast: adw::Toast) {
+    ctx.toasts.add_toast(toast);
+}
+
 pub fn open_album(ctx: &Ctx, id: i64) {
+    open_album_page(ctx, id, false);
+}
+
+/// Open an album. With `refresh`, an album page on top of the stack (the
+/// one just edited) is swapped for the new one rather than stacked on.
+pub fn open_album_page(ctx: &Ctx, id: i64, refresh: bool) {
     let ctx = ctx.clone();
     glib::spawn_future_local(async move {
         let start = Instant::now();
         match ctx.db.query(move |lib| lib.album(id)).await {
             Ok(Some(detail)) => {
                 let page = pages::album::page(&ctx, detail);
-                ctx.push(&page);
+                let top = ctx.nav.visible_page();
+                let on_album = top
+                    .as_ref()
+                    .and_then(|p| p.tag())
+                    .is_some_and(|t| t.starts_with("album-"));
+                if refresh && on_album {
+                    let mut stack: Vec<adw::NavigationPage> = ctx
+                        .nav
+                        .navigation_stack()
+                        .iter::<adw::NavigationPage>()
+                        .flatten()
+                        .collect();
+                    stack.pop();
+                    stack.push(page);
+                    ctx.nav.replace(&stack);
+                } else if !refresh {
+                    ctx.push(&page);
+                }
                 debug_timing("album page", start);
             }
             Ok(None) => ctx.toast("That album is no longer in the library"),

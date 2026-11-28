@@ -222,3 +222,23 @@ row.playing label {
 row.playing label.caption {
     font-weight: normal;
 }
+
+/* Import */
+.drop-zone {
+  padding: 18px;
+  border: 2px dashed alpha(currentColor, 0.15);
+  border-radius: 12px;
+}
+.drop-zone.drop-active {
+  border-color: var(--accent-bg-color);
+  background: alpha(var(--accent-bg-color), 0.08);
+}
+.duplicate-card {
+  padding: 12px 14px;
+}
+.import-cover {
+  border-radius: 8px;
+}
+.import-track {
+  padding: 6px 12px;
+}

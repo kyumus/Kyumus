@@ -1,4 +1,8 @@
+mod cover;
+mod import;
 mod library;
+mod replaygain;
+mod tags;
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -26,6 +30,17 @@ enum Command {
     /// Manage and query the music library index.
     #[command(subcommand)]
     Library(library::LibraryCommand),
+    /// Measure an album's loudness for ReplayGain (writes tags only with --write).
+    #[command(name = "replaygain")]
+    ReplayGain(replaygain::ReplayGainArgs),
+    /// Set or find an album's cover.
+    #[command(subcommand)]
+    Cover(cover::CoverCommand),
+    /// Show or change tags (undo with `import --undo`).
+    #[command(subcommand)]
+    Tags(tags::TagsCommand),
+    /// File a zip or folder of music (a Qobuz purchase, say) into the library.
+    Import(import::ImportArgs),
     /// List playback devices, their capabilities, and PipeWire clock settings.
     Devices,
     /// Play files gaplessly and report the signal path for each track.
@@ -61,6 +76,10 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
         Command::Library(cmd) => library::run(cmd, &library::resolve_paths(cli.data_dir)?),
+        Command::ReplayGain(a) => replaygain::run(a, &library::resolve_paths(cli.data_dir)?),
+        Command::Cover(c) => cover::run(c, &library::resolve_paths(cli.data_dir)?),
+        Command::Tags(c) => tags::run(c, &library::resolve_paths(cli.data_dir)?),
+        Command::Import(a) => import::run(a, &library::resolve_paths(cli.data_dir)?),
         Command::Devices => devices(),
         Command::Play {
             output,

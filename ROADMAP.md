@@ -121,7 +121,7 @@ Each phase ends with a demoable build. Rough sizes assume one developer working 
 
 > **Outcome** ([report](docs/phase-3-report.md)): queue, gapless engine, resume, bit-perfect/rate-matched/standard modes with ReplayGain, signal-path badge, MPRIS, player bar, now-playing sheet and queue are built. From the app, eight test tones (44.1–384 kHz) reached the SMSL DAC each at its own rate, bit-perfect and gapless, and `playerctl` controls it. A playbin3 quirk (a seek after the hand-over lands in the next file) is worked around. GStreamer 1.28 now demuxes DSF to `audio/x-dsd`, so native DSD may be reachable after v1.
 
-### Phase 4: Import and organise *(3 weeks)*
+### Phase 4: Import and organise *(3 weeks)*: done 2026-11-28
 
 - **Import Qobuz purchases:** choose a zip or folder downloaded from qobuz.com. Qobux unpacks it, reads it and shows a preview (cover, tracks, quality), then files it into the library with the naming template. Booklet PDFs are kept and shown on the album page.
 - **Import anything else** the same way: folders or zips of FLAC, ALAC, MP3 and so on.
@@ -131,6 +131,8 @@ Each phase ends with a demoable build. Rough sizes assume one developer working 
 - **ReplayGain scan** (EBU R128) for use in standard mode. Results are written to tags only if the user opts in.
 
 **Exit:** a Qobuz purchase zip goes from Downloads to a correctly named, tagged, browsable album in under a minute, with no manual steps beyond confirming.
+
+> **Outcome** ([report](docs/phase-4-report.md)): a 509 MB purchase zip goes from Downloads to a named, indexed album page in about 14 s, with one click on Import. Built: an Import page with a preview, duplicate handling (keep both, replace or skip, defaulting by quality) and booklets; qobuz-dl-compatible templates with a live preview; Rename Files; a tag editor covering classical fields; covers from a file or the Cover Art Archive; and EBU R128 ReplayGain that writes tags only on request. Every change is journaled and can be undone. Found and contained a Phase 3 playbin3 teardown deadlock that could freeze the UI.
 
 ### Phase 5: Polish and lyrics *(3 weeks)*
 

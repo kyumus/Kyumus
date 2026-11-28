@@ -3,7 +3,7 @@
 //! Usage: `qobux [--data-dir DIR]`
 //!
 //! Development options (for screenshots and timing):
-//! `--open album:ID|play:ALBUM_ID|sheet:|prefs:|artist:ID|genre:ID|section:NAME|search:TEXT` (repeatable),
+//! `--open album:ID|play:ALBUM_ID|sheet:|prefs:|artist:ID|genre:ID|section:NAME|search:TEXT|import:PATH|confirm:|action:GROUP.NAME|wait:MS` (repeatable),
 //! `--size WxH`, `--dark`, `--light`, `--screenshot FILE.png` (then quit),
 //! `--no-scan` (leave the index as it is), `--open bench:` (scroll benchmark),
 //! and `QOBUX_DEBUG=1` to print page timings.
@@ -12,12 +12,15 @@ mod accent;
 mod covers;
 mod ctx;
 mod db;
+mod edit;
 mod format;
+mod import_settings;
 mod mpris;
 mod pages;
 mod playback;
 mod player_ui;
 mod prefs;
+mod prefs_organise;
 mod widgets;
 mod window;
 
@@ -131,13 +134,18 @@ fn start(app: &adw::Application, opts: &Opts) -> anyhow::Result<Rc<window::Windo
         .ok_or_else(|| anyhow::anyhow!("no home directory to keep the library in"))?;
     let db = Db::open(&paths)?;
     covers::init(qobux_library::ArtCache::new(paths.cache.join("covers"))?);
-    let player = playback::Playback::new(db.clone(), paths.db.with_file_name("player.json"))?;
+    let data_dir = paths
+        .db
+        .parent()
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_default();
+    let player = playback::Playback::new(db.clone(), data_dir.join("player.json"))?;
     let (scanner, events) = Scanner::start(paths);
     if !opts.no_scan {
         scanner.send(Command::ScanAll);
     }
 
-    let win = window::build(app, db, scanner, player.clone());
+    let win = window::build(app, db, scanner, player.clone(), data_dir);
     mpris::start(player.clone(), win.ctx.window.clone(), APP_ID);
     app.connect_shutdown(move |_| player.save());
     if let Some((w, h)) = opts.size {
@@ -191,7 +199,30 @@ fn script(win: Rc<window::Window>, open: Vec<String>, shot: Option<PathBuf>) {
                         eprintln!("play: {e:#}");
                     }
                 }
-                ("prefs", _) => crate::prefs::show(&win.ctx),
+                ("prefs", _) => crate::prefs::show(&win.ctx, (!arg.is_empty()).then_some(arg)),
+                ("import", _) => pages::import::preview(&win.ctx, arg.into()),
+                ("action", _) => {
+                    let page = win.ctx.nav.visible_page();
+                    if page
+                        .and_then(|p| p.activate_action(arg, None).ok())
+                        .is_none()
+                    {
+                        eprintln!("no action {arg} here");
+                    }
+                }
+                ("confirm", _) => {
+                    // Press the open dialog's main (suggested) button.
+                    match win
+                        .ctx
+                        .window
+                        .visible_dialog()
+                        .and_then(|d| suggested(d.upcast_ref()))
+                    {
+                        Some(b) => b.emit_clicked(),
+                        None => eprintln!("no dialog to confirm"),
+                    }
+                }
+                ("wait", Some(ms)) => glib::timeout_future(Duration::from_millis(ms as u64)).await,
                 ("sheet", _) => {
                     if let Some(s) = find::<adw::BottomSheet>(win.ctx.window.upcast_ref()) {
                         s.set_open(true);
@@ -288,6 +319,22 @@ fn find<T: IsA<gtk::Widget>>(w: &gtk::Widget) -> Option<T> {
     while let Some(c) = child {
         if let Some(t) = find::<T>(&c) {
             return Some(t);
+        }
+        child = c.next_sibling();
+    }
+    None
+}
+
+fn suggested(w: &gtk::Widget) -> Option<gtk::Button> {
+    if let Some(b) = w.downcast_ref::<gtk::Button>()
+        && b.has_css_class("suggested-action")
+    {
+        return Some(b.clone());
+    }
+    let mut child = w.first_child();
+    while let Some(c) = child {
+        if let Some(b) = suggested(&c) {
+            return Some(b);
         }
         child = c.next_sibling();
     }

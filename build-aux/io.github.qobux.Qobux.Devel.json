@@ -13,7 +13,9 @@
     "--device=all",
     "--socket=pulseaudio",
     "--filesystem=xdg-run/pipewire-0",
-    "--filesystem=xdg-music:ro"
+    "--filesystem=xdg-music",
+    "--filesystem=xdg-download",
+    "--share=network"
   ],
   "build-options": {
     "append-path": "/usr/lib/sdk/rust-stable/bin",

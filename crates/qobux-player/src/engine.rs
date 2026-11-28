@@ -63,6 +63,9 @@ struct Shared {
     /// part-way, and a short one can finish decoding before that seek, which
     /// playbin3 would then apply to the next file.
     hold: bool,
+    /// Which pipeline is current. A retired one can still be running (see
+    /// `retire`); its signals must not touch the queue.
+    generation: u64,
 }
 
 struct Pipeline {
@@ -133,8 +136,14 @@ impl Engine {
     }
 
     fn build_pipeline(&self) -> Result<()> {
+        // Mute the old pipeline's signals before stopping it.
+        let generation = {
+            let mut s = lock(&self.0.shared);
+            s.generation += 1;
+            s.generation
+        };
         if let Some(old) = self.0.pipeline.take() {
-            let _ = old.playbin.set_state(gst::State::Null);
+            retire(old);
         }
         let output = self.0.output.borrow().clone();
         let playbin = gst::ElementFactory::make("playbin3").build()?;
@@ -154,7 +163,7 @@ impl Engine {
         playbin.connect("about-to-finish", false, move |args| {
             let pb = args[0].get::<gst::Element>().expect("playbin3 instance");
             let mut s = lock(&shared);
-            if s.hold {
+            if s.hold || s.generation != generation {
                 return None;
             }
             if let Some(next) = s.queue.next_auto()
@@ -323,17 +332,33 @@ impl Engine {
             return;
         };
         self.0.resume_at.set(None);
-        let path = {
+        let (path, was_pending) = {
             let mut s = lock(&self.0.shared);
             s.queue.set_current(i);
-            s.pending = None;
+            let was_pending = s.pending.take().is_some();
             s.hold = at.is_some_and(|d| !d.is_zero());
-            s.queue.get(i).map(|t| t.path.clone())
+            (s.queue.get(i).map(|t| t.path.clone()), was_pending)
         };
         let Some(u) = path.as_deref().and_then(uri) else {
             return;
         };
-        let _ = playbin.set_state(gst::State::Ready);
+        let playbin = if was_pending {
+            // playbin3 has the next file queued. Tearing it down now can
+            // deadlock inside GStreamer (a streaming thread's probe and the
+            // state change take two locks in opposite orders), so retire
+            // this pipeline off the main thread and start a fresh one.
+            if let Err(e) = self.build_pipeline() {
+                self.emit(Event::Error(e.to_string()));
+                return;
+            }
+            match self.playbin() {
+                Some(p) => p,
+                None => return,
+            }
+        } else {
+            let _ = playbin.set_state(gst::State::Ready);
+            playbin
+        };
         playbin.set_property("uri", &u);
         self.0.loading.set(true);
         let at = at.filter(|d| !d.is_zero());
@@ -413,13 +438,18 @@ impl Engine {
     }
 
     pub fn stop(&self) {
-        if let Some(pb) = self.playbin() {
-            let _ = pb.set_state(gst::State::Null);
-        }
-        {
+        let was_pending = {
             let mut s = lock(&self.0.shared);
-            s.pending = None;
             s.hold = false;
+            s.pending.take().is_some()
+        };
+        if was_pending {
+            // See `start`: don't tear down with a handover queued.
+            if let Err(e) = self.build_pipeline() {
+                self.emit(Event::Error(e.to_string()));
+            }
+        } else if let Some(pb) = self.playbin() {
+            let _ = pb.set_state(gst::State::Null);
         }
         self.0.pending_seek.set(None);
         self.0.seek_in_flight.set(false);
@@ -708,8 +738,30 @@ impl Engine {
 impl Drop for Inner {
     fn drop(&mut self) {
         if let Some(p) = self.pipeline.get_mut().take() {
-            let _ = p.playbin.set_state(gst::State::Null);
+            retire(p);
         }
+    }
+}
+
+/// Stop a pipeline that's being replaced, on another thread. Normally this
+/// takes milliseconds and we wait for it, so an exclusive device is free
+/// before the next pipeline opens it. If GStreamer deadlocks in teardown
+/// (see `Engine::start`), only that thread is stuck: give up waiting after
+/// a second. Sinks stop first, so the device has been released by then.
+fn retire(p: Pipeline) {
+    let Pipeline {
+        playbin, _watch, ..
+    } = p;
+    drop(_watch);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let spawned = std::thread::Builder::new()
+        .name("qobux-retire".into())
+        .spawn(move || {
+            let _ = playbin.set_state(gst::State::Null);
+            let _ = tx.send(());
+        });
+    if spawned.is_ok() && rx.recv_timeout(std::time::Duration::from_secs(1)).is_err() {
+        eprintln!("qobux: an old playback pipeline is stuck shutting down; continuing without it");
     }
 }
 

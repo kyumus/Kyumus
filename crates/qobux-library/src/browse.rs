@@ -502,6 +502,19 @@ impl Library {
         Ok(ids.iter().filter_map(|id| by_id.get(id).cloned()).collect())
     }
 
+    /// The album holding the track at `path`, if it's indexed.
+    pub fn album_of_path(&self, path: &std::path::Path) -> Result<Option<i64>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT v.album_id FROM tracks t JOIN variants v ON v.id = t.variant_id
+                  WHERE t.path = ?1",
+                params![path.to_string_lossy()],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
     pub fn album_of_track(&self, track: i64) -> Result<Option<i64>> {
         Ok(self
             .conn

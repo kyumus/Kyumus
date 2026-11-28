@@ -13,6 +13,7 @@ use qobux_player::Event;
 use crate::accent;
 use crate::covers::covers;
 use crate::ctx::{self, Ctx};
+use crate::edit;
 use crate::format;
 use crate::player_ui::queue_menu;
 use crate::widgets::backdrop::Backdrop;
@@ -107,7 +108,9 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
         .tooltip_text("Open Folder")
         .css_classes(["flat", "circular"])
         .build();
+    let booklet_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     footer.append(&folder);
+    footer.append(&booklet_box);
     footer.append(&open_folder);
     let dirs: Rc<Vec<std::path::PathBuf>> =
         Rc::new(d.variants.iter().map(|v| v.dir.clone()).collect());
@@ -125,12 +128,14 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
         let tracks = tracks.clone();
         let folder = folder.clone();
         let dirs = dirs.clone();
+        let booklet_box = booklet_box.clone();
         move |i: usize| {
             shown.set(i);
             tracks.set_visible_child_name(&i.to_string());
             if let Some(dir) = dirs.get(i) {
                 folder.set_label(&dir.to_string_lossy());
                 folder.set_tooltip_text(Some(&dir.to_string_lossy()));
+                show_booklets(&booklet_box, dir);
             }
         }
     };
@@ -238,7 +243,19 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
         .iter()
         .map(|v| v.tracks.iter().map(|t| t.id).collect())
         .collect();
-    page.insert_action_group("album", Some(&actions(ctx, ids, shown)));
+    let targets: Vec<edit::Target> = d
+        .variants
+        .iter()
+        .map(|v| edit::Target {
+            title: a.title.clone(),
+            artist: a.artist.clone(),
+            dir: v.dir.clone(),
+            tracks: v.tracks.clone(),
+        })
+        .collect();
+    let group = actions(ctx, ids, shown.clone());
+    edit_actions(ctx, &group, Rc::new(targets), shown);
+    page.insert_action_group("album", Some(&group));
     show_playing(ctx, &page, rows);
 
     if let Some(art) = a.art.clone() {
@@ -367,11 +384,7 @@ fn play_buttons() -> gtk::Box {
     let more = gtk::MenuButton::builder()
         .icon_name("view-more-symbolic")
         .tooltip_text("More")
-        .menu_model(&queue_menu(
-            "album.play-next-all",
-            "album.add-all",
-            &().to_variant(),
-        ))
+        .menu_model(&more_menu())
         .valign(gtk::Align::Center)
         .css_classes(["circular", "flat"])
         .build();
@@ -379,6 +392,90 @@ fn play_buttons() -> gtk::Box {
     row.append(&shuffle);
     row.append(&more);
     row
+}
+
+fn more_menu() -> gio::Menu {
+    let menu = gio::Menu::new();
+    menu.append_section(
+        None,
+        &queue_menu("album.play-next-all", "album.add-all", &().to_variant()),
+    );
+    let edit = gio::Menu::new();
+    edit.append(Some("Edit Tags…"), Some("album.edit-tags"));
+    edit.append(Some("Change Cover…"), Some("album.change-cover"));
+    edit.append(Some("Find Cover Online…"), Some("album.find-cover"));
+    edit.append(Some("Measure Loudness…"), Some("album.loudness"));
+    edit.append(Some("Rename Files…"), Some("album.rename"));
+    menu.append_section(None, &edit);
+    menu
+}
+
+/// `album.*` actions that change the copy currently shown.
+fn edit_actions(
+    ctx: &Ctx,
+    group: &gio::SimpleActionGroup,
+    targets: Rc<Vec<edit::Target>>,
+    shown: Rc<Cell<usize>>,
+) {
+    let add = |name: &str, f: fn(&Ctx, &edit::Target)| {
+        let a = gio::SimpleAction::new(name, None);
+        let (ctx, targets, shown) = (ctx.clone(), targets.clone(), shown.clone());
+        a.connect_activate(move |_, _| {
+            if let Some(t) = targets.get(shown.get()) {
+                f(&ctx, t);
+            }
+        });
+        group.add_action(&a);
+    };
+    add("edit-tags", edit::edit_tags);
+    add("change-cover", edit::choose_cover);
+    add("find-cover", edit::find_cover);
+    add("loudness", edit::analyse_loudness);
+    add("rename", edit::rename_files);
+}
+
+/// A button per digital booklet (PDF) in `dir`.
+fn show_booklets(bx: &gtk::Box, dir: &Path) {
+    while let Some(c) = bx.first_child() {
+        bx.remove(&c);
+    }
+    let found = edit::booklets(dir);
+    let many = found.len() > 1;
+    for pdf in found {
+        let label = if many {
+            pdf.file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned()
+        } else {
+            "Booklet".to_owned()
+        };
+        let b = gtk::Button::builder()
+            .child(
+                &adw::ButtonContent::builder()
+                    .icon_name("x-office-document-symbolic")
+                    .label(&label)
+                    .build(),
+            )
+            .tooltip_text(
+                pdf.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .as_ref(),
+            )
+            .css_classes(["flat", "booklet"])
+            .build();
+        b.connect_clicked(move |b| {
+            let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(&pdf)));
+            let window = b.root().and_downcast::<gtk::Window>();
+            launcher.launch(window.as_ref(), gio::Cancellable::NONE, |r| {
+                if let Err(e) = r {
+                    eprintln!("could not open the booklet: {e}");
+                }
+            });
+        });
+        bx.append(&b);
+    }
 }
 
 /// Run a playback request, reporting failure as a toast.

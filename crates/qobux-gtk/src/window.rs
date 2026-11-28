@@ -62,7 +62,13 @@ pub struct Window {
     has_roots: Cell<Option<bool>>,
 }
 
-pub fn build(app: &adw::Application, db: Db, scanner: Scanner, player: Playback) -> Rc<Window> {
+pub fn build(
+    app: &adw::Application,
+    db: Db,
+    scanner: Scanner,
+    player: Playback,
+    data_dir: std::path::PathBuf,
+) -> Rc<Window> {
     let nav = adw::NavigationView::new();
     let toasts = adw::ToastOverlay::new();
 
@@ -189,7 +195,15 @@ pub fn build(app: &adw::Application, db: Db, scanner: Scanner, player: Playback)
     narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
     search_entry.set_key_capture_widget(Some(&window));
 
-    let ctx = ctx::new(db, scanner, player, window.clone(), nav.clone(), toasts);
+    let ctx = ctx::new(
+        db,
+        scanner,
+        player,
+        data_dir,
+        window.clone(),
+        nav.clone(),
+        toasts,
+    );
     let player_ui = player_ui::build(&ctx, &sheet);
     sheet.set_bottom_bar(Some(&player_ui.bar));
     sheet.set_sheet(Some(&player_ui.sheet));
@@ -314,7 +328,7 @@ impl Window {
 
         let prefs = gio::SimpleAction::new("preferences", None);
         let ctx = self.ctx.clone();
-        prefs.connect_activate(move |_, _| crate::prefs::show(&ctx));
+        prefs.connect_activate(move |_, _| crate::prefs::show(&ctx, None));
         window.add_action(&prefs);
 
         let player = &self.ctx.player;
@@ -385,14 +399,9 @@ impl Window {
                 "Playlists",
                 "playlists",
                 "view-list-bullet-symbolic",
-                "Playlists arrive with playback",
+                "Playlists arrive in a later version",
             ),
-            Section::Import => pages::coming_later(
-                "Import",
-                "import",
-                "folder-download-symbolic",
-                "Bring in albums downloaded from your Qobux purchases, tidied and tagged",
-            ),
+            Section::Import => pages::import::page(ctx),
         }
     }
 
@@ -426,7 +435,7 @@ impl Window {
             }
             Event::Finished(report) => {
                 self.scan_revealer.set_reveal_child(false);
-                if report.changed() {
+                if report.changed() || report.art_updated > 0 {
                     self.ctx.library_changed();
                     self.refresh_counts();
                     if let Some(text) = summary(&report) {

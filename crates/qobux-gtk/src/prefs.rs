@@ -1,5 +1,5 @@
 //! Preferences → Playback: the output mode and device, and loudness
-//! normalisation for standard mode.
+//! normalisation for standard mode. Organise is in `prefs_organise`.
 
 use adw::prelude::*;
 use qobux_player::{Output, ReplayGain, alsa, pipewire};
@@ -34,7 +34,7 @@ fn choices() -> Vec<Choice> {
     v
 }
 
-pub fn show(ctx: &Ctx) {
+pub fn show(ctx: &Ctx, page_name: Option<&str>) {
     let player = ctx.player.clone();
     let settings = player.settings();
     let current = settings.output();
@@ -100,6 +100,10 @@ pub fn show(ctx: &Ctx) {
         .search_enabled(false)
         .build();
     dialog.add(&page);
+    dialog.add(&crate::prefs_organise::page(ctx));
+    if let Some(name) = page_name {
+        dialog.set_visible_page_name(name);
+    }
 
     let options = std::rc::Rc::new(options);
     let update = {
