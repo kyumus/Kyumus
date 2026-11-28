@@ -104,7 +104,7 @@ Each phase ends with a demoable build. Rough sizes assume one developer working 
 
 **Exit:** with a 100k-track library, the album grid scrolls at 60 fps, any page opens in under 100 ms, and search results appear as you type.
 
-### Phase 3: Playback *(4–5 weeks)*
+### Phase 3: Playback *(4–5 weeks)*: done 2026-11-28
 
 - A `qobux-player` engine on `playbin3`: play queue, gapless playback (`about-to-finish` → next URI), seeking, shuffle and repeat, and resuming where you left off.
 - **Quality-first output.** Each option is chosen in Preferences → Playback:
@@ -118,6 +118,8 @@ Each phase ends with a demoable build. Rough sizes assume one developer working 
 - UI: a bottom bar with the current track and a large now-playing page with full-bleed art and colour-adaptive controls. Queue view with drag to reorder.
 
 **Exit:** gapless album playback works. With bit-perfect mode on, an external DAC shows the native sample rate changing per track, and MPRIS works.
+
+> **Outcome** ([report](docs/phase-3-report.md)): queue, gapless engine, resume, bit-perfect/rate-matched/standard modes with ReplayGain, signal-path badge, MPRIS, player bar, now-playing sheet and queue are built. From the app, eight test tones (44.1–384 kHz) reached the SMSL DAC each at its own rate, bit-perfect and gapless, and `playerctl` controls it. A playbin3 quirk (a seek after the hand-over lands in the next file) is worked around. GStreamer 1.28 now demuxes DSF to `audio/x-dsd`, so native DSD may be reachable after v1.
 
 ### Phase 4: Import and organise *(3 weeks)*
 

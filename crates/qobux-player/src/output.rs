@@ -12,12 +12,45 @@ pub enum Output {
     PipeWire,
     /// Exclusive ALSA hardware device, e.g. `hw:0,0`. Fails rather than resample.
     Alsa { device: String },
+    /// Discards audio in real time. For tests and headless runs.
+    Null,
 }
 
 impl Output {
     pub fn is_bit_perfect(&self) -> bool {
-        !matches!(self, Self::System)
+        matches!(self, Self::PipeWire | Self::Alsa { .. })
     }
+
+    /// A stable string for settings files: `system`, `pipewire`, `alsa:hw:0,0`.
+    pub fn id(&self) -> String {
+        match self {
+            Self::System => "system".into(),
+            Self::PipeWire => "pipewire".into(),
+            Self::Null => "null".into(),
+            Self::Alsa { device } => format!("alsa:{device}"),
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        match id {
+            "system" => Some(Self::System),
+            "pipewire" => Some(Self::PipeWire),
+            "null" => Some(Self::Null),
+            _ => id.strip_prefix("alsa:").map(|d| Self::Alsa {
+                device: d.to_owned(),
+            }),
+        }
+    }
+}
+
+/// Loudness normalisation from ReplayGain tags. Standard mode only: it
+/// changes sample values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ReplayGain {
+    #[default]
+    Off,
+    Track,
+    Album,
 }
 
 pub(crate) struct SinkBin {
@@ -26,7 +59,7 @@ pub(crate) struct SinkBin {
     pub sink: gst::Element,
 }
 
-pub(crate) fn build(output: &Output) -> Result<SinkBin> {
+pub(crate) fn build(output: &Output, replaygain: ReplayGain) -> Result<SinkBin> {
     let bin = gst::Bin::with_name("qobux-audio-sink");
     // Format conversion only. With dithering and noise shaping off, widening
     // integer conversions are pure zero-padding.
@@ -40,20 +73,52 @@ pub(crate) fn build(output: &Output) -> Result<SinkBin> {
         Output::Alsa { device } => gst::ElementFactory::make("alsasink")
             .property("device", device)
             .build()?,
+        Output::Null => gst::ElementFactory::make("fakesink")
+            .property("sync", true)
+            .build()?,
     };
 
-    if *output == Output::System {
-        let resample = gst::ElementFactory::make("audioresample").build()?;
-        bin.add_many([&convert, &resample, &sink])?;
-        gst::Element::link_many([&convert, &resample, &sink])?;
-    } else {
-        bin.add_many([&convert, &sink])?;
-        convert.link(&sink)?;
+    let mut chain: Vec<gst::Element> = Vec::new();
+    if *output == Output::System && replaygain != ReplayGain::Off {
+        // rgvolume works in float; audioconvert in front feeds it.
+        let pre = gst::ElementFactory::make("audioconvert").build()?;
+        let rg = gst::ElementFactory::make("rgvolume")
+            .property("album-mode", replaygain == ReplayGain::Album)
+            .build()?;
+        let limiter = gst::ElementFactory::make("rglimiter").build()?;
+        chain.extend([pre, rg, limiter]);
     }
+    chain.push(convert.clone());
+    if *output == Output::System {
+        chain.push(gst::ElementFactory::make("audioresample").build()?);
+    }
+    chain.push(sink.clone());
+    bin.add_many(&chain)?;
+    gst::Element::link_many(&chain)?;
 
-    let pad = convert
+    let pad = chain[0]
         .static_pad("sink")
         .ok_or_else(|| crate::Error::Other("audioconvert has no sink pad".into()))?;
     bin.add_pad(&gst::GhostPad::with_target(&pad)?)?;
     Ok(SinkBin { bin, convert, sink })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sink_bins_build_for_every_mode() {
+        crate::init().unwrap();
+        for rg in [ReplayGain::Off, ReplayGain::Track, ReplayGain::Album] {
+            build(&Output::System, rg).unwrap();
+        }
+        // ReplayGain is ignored outside standard mode.
+        let null = build(&Output::Null, ReplayGain::Album).unwrap();
+        assert!(null.bin.by_name("rgvolume0").is_none());
+        assert_eq!(
+            Output::from_id(&Output::Alsa { device: "hw:1,0".into() }.id()),
+            Some(Output::Alsa { device: "hw:1,0".into() })
+        );
+    }
 }

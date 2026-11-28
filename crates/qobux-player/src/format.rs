@@ -95,11 +95,24 @@ impl fmt::Display for AudioFormat {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Conversion {
-    Resampled { from: u32, to: u32 },
-    DepthReduced { from: u32, to: u32 },
+    Resampled {
+        from: u32,
+        to: u32,
+    },
+    DepthReduced {
+        from: u32,
+        to: u32,
+    },
     IntToFloat,
     FloatSource,
-    ChannelsChanged { from: u32, to: u32 },
+    ChannelsChanged {
+        from: u32,
+        to: u32,
+    },
+    /// DSD decoded to PCM at this rate.
+    DsdToPcm {
+        rate: u32,
+    },
 }
 
 impl fmt::Display for Conversion {
@@ -110,6 +123,9 @@ impl fmt::Display for Conversion {
             Self::IntToFloat => write!(f, "converted to floating point"),
             Self::FloatSource => write!(f, "decoder outputs floating point (lossy source)"),
             Self::ChannelsChanged { from, to } => write!(f, "channels {from} → {to}"),
+            Self::DsdToPcm { rate } => {
+                write!(f, "DSD converted to PCM at {} kHz", *rate as f64 / 1000.0)
+            }
         }
     }
 }

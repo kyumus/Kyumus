@@ -19,6 +19,14 @@ pub struct Quality {
 
 impl Quality {
     /// More than CD quality: lossless above 16-bit or above 48 kHz.
+    /// 64 for DSD64 (2.8224 MHz), 128 for DSD128, …
+    pub fn dsd_multiple(&self) -> Option<u32> {
+        (self.codec == "DSD")
+            .then(|| self.sample_rate.map(|r| (r + 22_050) / 44_100))
+            .flatten()
+            .filter(|n| *n > 0)
+    }
+
     pub fn is_hi_res(&self) -> bool {
         self.lossless
             && (self.bit_depth.unwrap_or(0) > 16 || self.sample_rate.unwrap_or(0) > 48_000)
@@ -27,6 +35,9 @@ impl Quality {
 
 impl fmt::Display for Quality {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(n) = self.dsd_multiple() {
+            return write!(f, "DSD{n}");
+        }
         write!(f, "{}", self.codec)?;
         match (self.lossless, self.bit_depth, self.sample_rate) {
             (true, Some(b), Some(r)) => write!(f, " {b}/{}", khz(r)),

@@ -13,6 +13,8 @@ use qobux_library::{ArtistRole, Phase, ScanReport, Stats};
 use crate::ctx::{self, Ctx};
 use crate::db::{Command, Db, Event, Scanner};
 use crate::pages::{self, search::SearchPage};
+use crate::playback::Playback;
+use crate::player_ui;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Section {
@@ -60,7 +62,7 @@ pub struct Window {
     has_roots: Cell<Option<bool>>,
 }
 
-pub fn build(app: &adw::Application, db: Db, scanner: Scanner) -> Rc<Window> {
+pub fn build(app: &adw::Application, db: Db, scanner: Scanner, player: Playback) -> Rc<Window> {
     let nav = adw::NavigationView::new();
     let toasts = adw::ToastOverlay::new();
 
@@ -118,6 +120,9 @@ pub fn build(app: &adw::Application, db: Db, scanner: Scanner) -> Rc<Window> {
     menu.append(Some("_Add Music Folder…"), Some("win.add-folder"));
     menu.append(Some("_Music Folders"), Some("win.folders"));
     menu.append(Some("_Rescan Library"), Some("win.rescan"));
+    let prefs_section = gio::Menu::new();
+    prefs_section.append(Some("_Preferences"), Some("win.preferences"));
+    menu.append_section(None, &prefs_section);
     let about = gio::Menu::new();
     about.append(Some("_Keyboard Shortcuts"), Some("win.show-help-overlay"));
     about.append(Some("_About Qobux"), Some("win.about"));
@@ -159,7 +164,15 @@ pub fn build(app: &adw::Application, db: Db, scanner: Scanner) -> Rc<Window> {
         .min_sidebar_width(220.0)
         .max_sidebar_width(280.0)
         .build();
-    toasts.set_child(Some(&split));
+    // The player bar runs along the bottom and opens the now-playing sheet.
+    let sheet = adw::BottomSheet::builder()
+        .content(&split)
+        .full_width(true)
+        .show_drag_handle(true)
+        .reveal_bottom_bar(false)
+        .can_open(false)
+        .build();
+    toasts.set_child(Some(&sheet));
 
     let window = adw::ApplicationWindow::builder()
         .application(app)
@@ -174,10 +187,21 @@ pub fn build(app: &adw::Application, db: Db, scanner: Scanner) -> Rc<Window> {
         adw::BreakpointCondition::parse("max-width: 640sp").expect("valid condition"),
     );
     narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
-    window.add_breakpoint(narrow);
     search_entry.set_key_capture_widget(Some(&window));
 
-    let ctx = ctx::new(db, scanner, window.clone(), nav.clone(), toasts);
+    let ctx = ctx::new(db, scanner, player, window.clone(), nav.clone(), toasts);
+    let player_ui = player_ui::build(&ctx, &sheet);
+    sheet.set_bottom_bar(Some(&player_ui.bar));
+    sheet.set_sheet(Some(&player_ui.sheet));
+    narrow.add_setter(
+        &player_ui.columns,
+        "orientation",
+        Some(&gtk::Orientation::Vertical.to_value()),
+    );
+    for w in &player_ui.wide_only {
+        narrow.add_setter(w, "visible", Some(&false.to_value()));
+    }
+    window.add_breakpoint(narrow);
     let search = SearchPage::new(&ctx);
     let welcome = welcome_page(&ctx);
 
@@ -288,11 +312,35 @@ impl Window {
         });
         window.add_action(&about);
 
+        let prefs = gio::SimpleAction::new("preferences", None);
+        let ctx = self.ctx.clone();
+        prefs.connect_activate(move |_, _| crate::prefs::show(&ctx));
+        window.add_action(&prefs);
+
+        let player = &self.ctx.player;
+        for (name, f) in [
+            (
+                "play-pause",
+                (|p: &Playback| p.engine().toggle()) as fn(&Playback),
+            ),
+            ("next", |p| p.engine().next()),
+            ("previous", |p| p.engine().previous()),
+        ] {
+            let a = gio::SimpleAction::new(name, None);
+            let p = player.clone();
+            a.connect_activate(move |_, _| f(&p));
+            window.add_action(&a);
+        }
+
         if let Some(app) = window.application() {
             app.set_accels_for_action("win.search", &["<Ctrl>f"]);
             app.set_accels_for_action("win.rescan", &["<Ctrl>r"]);
             app.set_accels_for_action("win.add-folder", &["<Ctrl>o"]);
             app.set_accels_for_action("window.close", &["<Ctrl>w"]);
+            app.set_accels_for_action("win.preferences", &["<Ctrl>comma"]);
+            app.set_accels_for_action("win.play-pause", &["<Ctrl>space", "AudioPlay"]);
+            app.set_accels_for_action("win.next", &["<Ctrl>n", "AudioNext"]);
+            app.set_accels_for_action("win.previous", &["<Ctrl>b", "AudioPrev"]);
         }
     }
 

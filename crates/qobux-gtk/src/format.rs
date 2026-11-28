@@ -4,6 +4,9 @@ use qobux_library::Quality;
 
 /// `24/96`, `16/44.1`, or the codec for lossy files.
 pub fn short_quality(q: &Quality) -> String {
+    if let Some(n) = q.dsd_multiple() {
+        return format!("DSD{n}");
+    }
     match (q.lossless, q.bit_depth, q.sample_rate) {
         (true, Some(b), Some(r)) => format!("{b}/{}", khz(r)),
         _ => q.codec.clone(),

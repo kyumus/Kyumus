@@ -20,7 +20,7 @@ use rusqlite::{Connection, OptionalExtension};
 
 pub use browse::{
     AlbumQuery, AlbumScope, ArtistInfo, ArtistRole, ArtistSummary, FormatFilter, GenreSummary,
-    TrackListRow, Work, WorkRecording, work_title,
+    QueueTrack, TrackListRow, Work, WorkRecording, work_title,
 };
 pub use folders::{AUDIO_EXTENSIONS, AlbumFolder, album_folders, is_audio};
 pub use qobux_art::{ArtCache, Palette};
@@ -49,7 +49,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 /// Bump whenever the rules in `grouping` or the way tags are read change, so
 /// existing indexes are re-read and regrouped on their next full scan.
-const GROUPING_VERSION: u32 = 8;
+const GROUPING_VERSION: u32 = 9;
 
 /// Where the library keeps its database and caches.
 #[derive(Debug, Clone)]

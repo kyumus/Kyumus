@@ -101,6 +101,11 @@ impl Covers {
             .unwrap_or(qobux_art::SIZES[qobux_art::SIZES.len() - 1])
     }
 
+    /// The cached file for `hash` (it may not exist yet).
+    pub fn file(&self, hash: &str, size: u32) -> std::path::PathBuf {
+        self.0.cache.path(hash, size)
+    }
+
     pub fn cached(&self, hash: &str, size: u32) -> Option<gdk::Texture> {
         let mut map = self.0.textures.borrow_mut();
         let entry = map.get_mut(&(hash.to_owned(), size))?;

@@ -67,7 +67,22 @@ pub fn read(file: &FileEntry) -> ScannedTrack {
         size: file.size,
         ..Default::default()
     };
-    if let Err(e) = read_into(&file.path, &mut t) {
+    let is_dsf = file
+        .path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("dsf"));
+    if is_dsf {
+        // lofty doesn't read DSF. Take the stream format from its header;
+        // its ID3v2 tag isn't read yet, so names come from the folders.
+        match dsf_stream(&file.path) {
+            Ok(s) => t.stream = s,
+            Err(e) => {
+                t.error = Some(e.to_string());
+                t.stream.codec = "DSD";
+                t.stream.lossless = true;
+            }
+        }
+    } else if let Err(e) = read_into(&file.path, &mut t) {
         t.error = Some(e.to_string());
         t.stream.codec = codec_from_extension(&file.path);
         t.stream.lossless = matches!(t.stream.codec, "FLAC" | "WAV" | "AIFF" | "DSD" | "WavPack");
@@ -196,6 +211,34 @@ fn first_non_empty(tag: &Tag, keys: &[ItemKey], extra: &[char]) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The stream format from a DSF file's header (DSD chunk, then fmt chunk).
+fn dsf_stream(path: &Path) -> std::io::Result<StreamInfo> {
+    use std::io::Read;
+    let mut head = [0u8; 28 + 52];
+    std::fs::File::open(path)?.read_exact(&mut head)?;
+    let bad = || std::io::Error::new(std::io::ErrorKind::InvalidData, "not a DSF file");
+    if &head[0..4] != b"DSD " || &head[28..32] != b"fmt " {
+        return Err(bad());
+    }
+    let u32_at = |o: usize| u32::from_le_bytes(head[o..o + 4].try_into().expect("4 bytes"));
+    let u64_at = |o: usize| u64::from_le_bytes(head[o..o + 8].try_into().expect("8 bytes"));
+    let channels = u32_at(28 + 24);
+    let rate = u32_at(28 + 28);
+    let samples = u64_at(28 + 36);
+    if rate == 0 {
+        return Err(bad());
+    }
+    Ok(StreamInfo {
+        codec: "DSD",
+        lossless: true,
+        sample_rate: Some(rate),
+        bit_depth: Some(1),
+        channels: Some(channels),
+        bitrate: Some(((rate as u64 * channels as u64) / 1000) as u32),
+        duration_ms: samples * 1000 / rate as u64,
+    })
+}
+
 fn codec_from_extension(path: &Path) -> &'static str {
     match path
         .extension()
@@ -213,5 +256,41 @@ fn codec_from_extension(path: &Path) -> &'static str {
         Some("dsf" | "dff") => "DSD",
         Some("wv") => "WavPack",
         _ => "Unknown",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_dsf_header() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.dsf");
+        let mut b = Vec::new();
+        b.extend_from_slice(b"DSD ");
+        b.extend_from_slice(&28u64.to_le_bytes());
+        b.extend_from_slice(&[0; 16]);
+        b.extend_from_slice(b"fmt ");
+        b.extend_from_slice(&52u64.to_le_bytes());
+        for v in [1u32, 0, 2, 2, 5_644_800, 1] {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+        b.extend_from_slice(&(5_644_800u64 * 3).to_le_bytes()); // 3 s of DSD128
+        b.extend_from_slice(&[0; 8]);
+        std::fs::write(&path, b).unwrap();
+        let s = dsf_stream(&path).unwrap();
+        assert_eq!(s.codec, "DSD");
+        assert_eq!(s.sample_rate, Some(5_644_800));
+        assert_eq!(s.channels, Some(2));
+        assert_eq!(s.duration_ms, 3000);
+        let q = crate::Quality {
+            codec: "DSD".into(),
+            lossless: true,
+            sample_rate: s.sample_rate,
+            bit_depth: s.bit_depth,
+        };
+        assert_eq!(q.to_string(), "DSD128");
+        assert!(dsf_stream(&dir.path().join("missing.dsf")).is_err());
     }
 }

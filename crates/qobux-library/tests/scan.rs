@@ -451,7 +451,10 @@ fn browse_queries() {
     assert_eq!(otis.detail, "appears on 1");
     let info = f.lib.artist(otis.id).unwrap().unwrap();
     assert_eq!((info.albums, info.appears_on), (0, 1));
-    assert_eq!(list(FormatFilter::All, AlbumScope::AppearsOn(otis.id)).len(), 1);
+    assert_eq!(
+        list(FormatFilter::All, AlbumScope::AppearsOn(otis.id)).len(),
+        1
+    );
 
     // One row per track of each album's best copy, in album order.
     let tracks = f.lib.track_list(0, None).unwrap();
@@ -461,7 +464,20 @@ fn browse_queries() {
         page.iter().map(|t| t.id).collect::<Vec<_>>(),
         tracks[2..5].iter().map(|t| t.id).collect::<Vec<_>>()
     );
-    let losing = tracks.iter().find(|t| t.title == "Losing My Religion").unwrap();
+    let losing = tracks
+        .iter()
+        .find(|t| t.title == "Losing My Religion")
+        .unwrap();
+
+    // Queue details come back in the order asked, skipping unknown IDs.
+    let ids = [tracks[4].id, 999_999, tracks[0].id];
+    let q = f.lib.queue_tracks(&ids).unwrap();
+    assert_eq!(
+        q.iter().map(|t| t.id).collect::<Vec<_>>(),
+        [tracks[4].id, tracks[0].id]
+    );
+    assert_eq!(q[0].title, tracks[4].title);
+    assert!(q[0].path.is_absolute());
     assert_eq!(losing.quality.bit_depth, Some(24));
     assert_eq!(f.lib.album_of_track(losing.id).unwrap(), Some(hires[0].id));
 }

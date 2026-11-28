@@ -10,12 +10,14 @@ use adw::prelude::*;
 
 use crate::db::{Db, Scanner};
 use crate::pages;
+use crate::playback::Playback;
 
 pub type Ctx = Rc<Inner>;
 
 pub struct Inner {
     pub db: Db,
     pub scanner: Scanner,
+    pub player: Playback,
     pub window: adw::ApplicationWindow,
     /// Content-side navigation: section root, then album/artist pages.
     pub nav: adw::NavigationView,
@@ -26,6 +28,7 @@ pub struct Inner {
 pub fn new(
     db: Db,
     scanner: Scanner,
+    player: Playback,
     window: adw::ApplicationWindow,
     nav: adw::NavigationView,
     toasts: adw::ToastOverlay,
@@ -33,6 +36,7 @@ pub fn new(
     Rc::new(Inner {
         db,
         scanner,
+        player,
         window,
         nav,
         toasts,

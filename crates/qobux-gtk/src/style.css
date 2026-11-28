@@ -116,3 +116,109 @@ button.artist-link {
 columnview.track-table > listview > row > cell {
     padding: 6px 8px;
 }
+
+/* Player bar */
+.player-bar {
+    padding: 8px 16px;
+    min-height: 64px;
+}
+.player-bar cover {
+    border-radius: 5px;
+}
+.player-centre scale.seek {
+    margin: -6px 0 -8px 0;
+}
+.transport button.small {
+    min-width: 32px;
+    min-height: 32px;
+}
+.transport button.play-button.small {
+    min-width: 36px;
+    min-height: 36px;
+}
+.transport button.large {
+    min-width: 44px;
+    min-height: 44px;
+}
+.transport button.play-button.large {
+    min-width: 60px;
+    min-height: 60px;
+    -gtk-icon-size: 24px;
+}
+button.mode-on {
+    color: var(--accent-color);
+}
+
+/* Signal path: green when untouched, amber when anything is converted. */
+.signal-badge {
+    font-size: 0.78em;
+    font-weight: 700;
+    font-feature-settings: "tnum";
+    padding: 2px 8px;
+    border-radius: 999px;
+    margin-right: 6px;
+}
+.signal-badge.ok {
+    background: alpha(var(--success-color), 0.16);
+    color: var(--success-color);
+}
+.signal-badge.converted {
+    background: alpha(var(--warning-color), 0.18);
+    color: var(--warning-color);
+}
+.signal-badge.neutral {
+    background: alpha(currentColor, 0.1);
+}
+.signal-detail {
+    margin-top: 2px;
+}
+
+/* Now-playing sheet */
+.player-sheet {
+    background: var(--window-bg-color);
+}
+.sheet-columns {
+    padding: 36px 40px 28px 40px;
+}
+.now-playing .title-2 {
+    margin-top: 14px;
+}
+button.album-link {
+    padding: 2px 10px;
+    font-weight: normal;
+}
+.queue-column {
+    min-height: 320px;
+}
+listview.queue-list {
+    background: none;
+}
+.queue-row {
+    padding: 4px 2px;
+}
+.queue-row cover {
+    border-radius: 4px;
+    box-shadow: none;
+}
+.queue-row.current label {
+    color: var(--accent-color);
+    font-weight: 700;
+}
+.queue-row.current label.caption {
+    font-weight: normal;
+}
+
+/* Album page playback */
+.album-actions button.pill {
+    padding: 6px 20px;
+}
+row.playing {
+    background: alpha(var(--accent-bg-color), 0.16);
+}
+row.playing label {
+    color: var(--accent-color);
+    font-weight: 700;
+}
+row.playing label.caption {
+    font-weight: normal;
+}

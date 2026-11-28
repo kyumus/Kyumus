@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use qobux_player::gst;
-use qobux_player::{Output, Player, SignalPath, Verdict, alsa, pipewire, testsignal};
+use qobux_player::{
+    Engine, Event, Output, ReplayGain, SignalPath, Track, Verdict, alsa, pipewire, testsignal,
+};
 
 #[derive(Parser)]
 #[command(name = "qobux-cli", version, about = "Qobux command-line tools")]
@@ -117,8 +119,8 @@ fn opt(v: Option<u32>) -> String {
 }
 
 fn play(output: Output, preview: Option<Duration>, files: &[PathBuf]) -> Result<()> {
-    let player = Player::new(output.clone()).context("building player")?;
-    player.load(files)?;
+    use std::cell::RefCell;
+    use std::rc::Rc;
 
     if output == Output::PipeWire
         && let Some(s) = pipewire::clock_settings()
@@ -128,88 +130,94 @@ fn play(output: Output, preview: Option<Duration>, files: &[PathBuf]) -> Result<
             "warning: PipeWire clock.force-rate={f}; every stream will be resampled to {f} Hz"
         );
     }
+    let tracks = files
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let path = std::fs::canonicalize(p).with_context(|| p.display().to_string())?;
+            Ok(Track { id: i as i64, path })
+        })
+        .collect::<Result<Vec<_>>>()?;
 
-    let bus = player.bus();
-    player.play()?;
-
-    let mut results: Vec<(String, SignalPath)> = Vec::new();
-    let mut track_started = Instant::now();
-    let mut skipped = false;
-    let mut last_path: Option<SignalPath> = None;
-    let mut current: Option<String> = None;
-
-    loop {
-        if let Some(msg) = bus.timed_pop(gst::ClockTime::from_mseconds(200)) {
-            use gst::MessageView;
-            match msg.view() {
-                MessageView::Eos(_) => break,
-                MessageView::Error(e) => {
-                    let hint = if e.error().to_string().contains("busy") {
-                        "\nhint: another program (usually PipeWire) holds the device; stop playback elsewhere or try --output pipewire"
-                    } else {
-                        ""
-                    };
-                    bail!(
-                        "{}\n  debug: {}{hint}",
-                        e.error(),
-                        e.debug().unwrap_or_default()
-                    );
-                }
-                MessageView::StreamStart(_) => {
-                    track_started = Instant::now();
-                    skipped = false;
-                    last_path = None;
-                    current = player.current_uri();
-                    let name = current.as_deref().map(display_name).unwrap_or_default();
-                    println!("\n▶ {name}");
-                }
-                _ => {}
+    let engine = Engine::new(output, ReplayGain::Off).context("building player")?;
+    let main_loop = gst::glib::MainLoop::new(None, false);
+    // (track index, last signal path) per track, and any error.
+    let results: Rc<RefCell<Vec<(usize, SignalPath)>>> = Rc::default();
+    let error: Rc<RefCell<Option<String>>> = Rc::default();
+    let current: Rc<RefCell<Option<(usize, Instant)>>> = Rc::default();
+    {
+        let main_loop = main_loop.clone();
+        let results = results.clone();
+        let error = error.clone();
+        let current = current.clone();
+        let tracks = tracks.clone();
+        engine.connect(move |e| match e {
+            Event::Track(Some(i)) => {
+                current.replace(Some((*i, Instant::now())));
+                println!("\n▶ {}", display_name(&tracks[*i].path));
             }
-        }
-
-        // Sample the signal path once the track has settled.
-        if track_started.elapsed() > Duration::from_millis(600) {
-            let path = player.signal_path();
-            if last_path.as_ref() != Some(&path) && path.source.is_some() {
-                print_path(&path);
-                if let Some(uri) = &current {
-                    results.retain(|(u, _)| u != uri);
-                    results.push((uri.clone(), path.clone()));
+            Event::SignalPath(p) => {
+                let Some((i, _)) = *current.borrow() else {
+                    return;
+                };
+                let mut r = results.borrow_mut();
+                if r.last().is_some_and(|(j, last)| *j == i && last == p) {
+                    return;
                 }
-                last_path = Some(path);
+                print_path(p);
+                r.retain(|(j, _)| *j != i);
+                r.push((i, p.clone()));
             }
-        }
-
-        if let (Some(limit), false) = (preview, skipped)
-            && track_started.elapsed() >= limit
-        {
-            if let Some(dur) = player.duration() {
-                let target = dur.saturating_sub(gst::ClockTime::from_mseconds(2000));
-                if player.position().is_some_and(|p| p < target) {
-                    player.seek(target)?;
-                }
+            Event::Ended => main_loop.quit(),
+            Event::Error(m) => {
+                error.replace(Some(m.clone()));
+                main_loop.quit();
             }
-            skipped = true;
-        }
+            _ => {}
+        });
     }
-    player.stop()?;
+    engine.play_tracks(tracks.clone(), 0);
+
+    // Preview: after `preview` of each track, jump to its last two seconds so
+    // every transition still runs.
+    if let Some(limit) = preview {
+        let engine = engine.clone();
+        let current = current.clone();
+        let skipped: RefCell<Option<usize>> = RefCell::default();
+        gst::glib::timeout_add_local(Duration::from_millis(100), move || {
+            if let Some((i, started)) = *current.borrow()
+                && *skipped.borrow() != Some(i)
+                && started.elapsed() >= limit
+                && let Some(dur) = engine.duration()
+            {
+                let target = dur.saturating_sub(Duration::from_secs(2));
+                if engine.position().is_some_and(|p| p < target) {
+                    engine.seek(target);
+                }
+                skipped.replace(Some(i));
+            }
+            gst::glib::ControlFlow::Continue
+        });
+    }
+    main_loop.run();
+    engine.stop();
+    if let Some(e) = error.borrow().as_ref() {
+        bail!("{e}");
+    }
 
     println!("\nSummary");
     let mut all_ok = true;
-    for (uri, path) in &results {
+    for (i, path) in results.borrow().iter() {
+        let ok = matches!(path.verdict, Some(Verdict::BitPerfect));
+        all_ok &= ok;
         let verdict = path
             .verdict
             .as_ref()
             .map_or("unknown (no hardware state)".into(), ToString::to_string);
-        all_ok &= matches!(path.verdict, Some(Verdict::BitPerfect));
         println!(
             "  {:<12} {}",
-            if matches!(path.verdict, Some(Verdict::BitPerfect)) {
-                "OK"
-            } else {
-                "CHECK"
-            },
-            display_name(uri)
+            if ok { "OK" } else { "CHECK" },
+            display_name(&tracks[*i].path)
         );
         println!("               {verdict}");
     }
@@ -233,14 +241,10 @@ fn print_path(p: &SignalPath) {
     }
 }
 
-fn display_name(uri: &str) -> String {
-    gst::glib::filename_from_uri(uri)
-        .map(|(p, _)| {
-            p.file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        })
-        .unwrap_or_else(|_| uri.to_owned())
+fn display_name(path: &std::path::Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 fn gen_tones(dir: &std::path::Path, seconds: u32) -> Result<()> {

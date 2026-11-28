@@ -3,7 +3,7 @@
 //! Usage: `qobux [--data-dir DIR]`
 //!
 //! Development options (for screenshots and timing):
-//! `--open album:ID|artist:ID|genre:ID|section:NAME|search:TEXT` (repeatable),
+//! `--open album:ID|play:ALBUM_ID|sheet:|prefs:|artist:ID|genre:ID|section:NAME|search:TEXT` (repeatable),
 //! `--size WxH`, `--dark`, `--light`, `--screenshot FILE.png` (then quit),
 //! `--no-scan` (leave the index as it is), `--open bench:` (scroll benchmark),
 //! and `QOBUX_DEBUG=1` to print page timings.
@@ -13,7 +13,11 @@ mod covers;
 mod ctx;
 mod db;
 mod format;
+mod mpris;
 mod pages;
+mod playback;
+mod player_ui;
+mod prefs;
 mod widgets;
 mod window;
 
@@ -127,12 +131,15 @@ fn start(app: &adw::Application, opts: &Opts) -> anyhow::Result<Rc<window::Windo
         .ok_or_else(|| anyhow::anyhow!("no home directory to keep the library in"))?;
     let db = Db::open(&paths)?;
     covers::init(qobux_library::ArtCache::new(paths.cache.join("covers"))?);
+    let player = playback::Playback::new(db.clone(), paths.db.with_file_name("player.json"))?;
     let (scanner, events) = Scanner::start(paths);
     if !opts.no_scan {
         scanner.send(Command::ScanAll);
     }
 
-    let win = window::build(app, db, scanner);
+    let win = window::build(app, db, scanner, player.clone());
+    mpris::start(player.clone(), win.ctx.window.clone(), APP_ID);
+    app.connect_shutdown(move |_| player.save());
     if let Some((w, h)) = opts.size {
         win.ctx.window.set_default_size(w, h);
     }
@@ -169,6 +176,27 @@ fn script(win: Rc<window::Window>, open: Vec<String>, shot: Option<PathBuf>) {
                     None => eprintln!("unknown section {arg}"),
                 },
                 ("search", _) => win.search_entry.set_text(arg),
+                ("play", Some(id)) => {
+                    let ids = win
+                        .ctx
+                        .db
+                        .query(move |lib| lib.album(id))
+                        .await
+                        .ok()
+                        .flatten()
+                        .and_then(|d| d.variants.into_iter().next())
+                        .map(|v| v.tracks.iter().map(|t| t.id).collect())
+                        .unwrap_or_default();
+                    if let Err(e) = win.ctx.player.play(ids, None, false).await {
+                        eprintln!("play: {e:#}");
+                    }
+                }
+                ("prefs", _) => crate::prefs::show(&win.ctx),
+                ("sheet", _) => {
+                    if let Some(s) = find::<adw::BottomSheet>(win.ctx.window.upcast_ref()) {
+                        s.set_open(true);
+                    }
+                }
                 ("bench", _) => bench_scroll(&win).await,
                 _ => eprintln!("cannot open {spec}"),
             }
@@ -267,8 +295,10 @@ fn find<T: IsA<gtk::Widget>>(w: &gtk::Widget) -> Option<T> {
 }
 
 fn screenshot(window: &adw::ApplicationWindow, path: &std::path::Path) -> anyhow::Result<()> {
+    // The window's top child hosts both the content and any open dialog.
     let content = window
-        .content()
+        .first_child()
+        .or_else(|| window.content())
         .ok_or_else(|| anyhow::anyhow!("window has no content"))?;
     let (w, h) = (content.width() as f32, content.height() as f32);
     let snapshot = gtk::Snapshot::new();

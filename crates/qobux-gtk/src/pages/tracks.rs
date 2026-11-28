@@ -126,14 +126,22 @@ pub fn page(ctx: &Ctx) -> adw::NavigationPage {
     }
     {
         let ctx = ctx.clone();
+        // Play from this track on, down the list as currently sorted.
         table.connect_activate(move |table, pos| {
-            if let Some(obj) = table
-                .model()
-                .and_then(|m| m.item(pos))
-                .and_downcast::<glib::BoxedAnyObject>()
-            {
-                ctx::open_album(&ctx, obj.borrow::<TrackListRow>().album_id);
-            }
+            let Some(model) = table.model() else { return };
+            let end = model.n_items().min(pos + 1000);
+            let ids: Vec<i64> = (pos..end)
+                .filter_map(|i| model.item(i).and_downcast::<glib::BoxedAnyObject>())
+                .map(|o| o.borrow::<TrackListRow>().id)
+                .collect();
+            let p = ctx.player.clone();
+            let shuffle = p.engine().shuffle();
+            let ctx = ctx.clone();
+            glib::spawn_future_local(async move {
+                if let Err(e) = p.play(ids, Some(0), shuffle).await {
+                    ctx.error("Could not play", &e);
+                }
+            });
         });
     }
 

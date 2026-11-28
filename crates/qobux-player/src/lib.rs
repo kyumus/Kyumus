@@ -8,15 +8,19 @@
 //! volume.
 
 pub mod alsa;
+mod engine;
 pub mod format;
 mod output;
 pub mod pipewire;
-mod player;
+pub mod queue;
+mod signal;
 pub mod testsignal;
 
+pub use engine::{Engine, Event, PlayState, Track};
 pub use format::{AudioFormat, Conversion, SampleFormat, Verdict};
-pub use output::Output;
-pub use player::{Player, SignalPath};
+pub use output::{Output, ReplayGain};
+pub use queue::{Entry, Queue, Repeat};
+pub use signal::SignalPath;
 
 pub use gstreamer as gst;
 

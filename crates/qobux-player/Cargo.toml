@@ -13,3 +13,6 @@ workspace = true
 gstreamer = "0.25.4"
 gstreamer-audio = "0.25.4"
 thiserror = "2.0.21"
+
+[dev-dependencies]
+tempfile = "3"

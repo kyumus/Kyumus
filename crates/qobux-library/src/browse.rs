@@ -124,6 +124,24 @@ pub struct TrackListRow {
     pub quality: Quality,
 }
 
+/// Everything the player shows about a queued track.
+#[derive(Debug, Clone)]
+pub struct QueueTrack {
+    pub id: i64,
+    pub path: std::path::PathBuf,
+    pub title: String,
+    pub artist: String,
+    pub composer: Option<String>,
+    pub album_id: i64,
+    pub album: String,
+    pub album_artist: String,
+    pub disc: Option<u32>,
+    pub track: Option<u32>,
+    pub duration_ms: u64,
+    pub quality: Quality,
+    pub art: Option<ArtRef>,
+}
+
 /// The work a track belongs to: its WORK tag, else the title up to the first
 /// `: ` (`Symphony No. 5 in C minor, Op. 67: I. Allegro con brio`), else the
 /// whole title.
@@ -436,6 +454,52 @@ impl Library {
         let limit = limit.map_or(-1, i64::from);
         let rows = stmt.query_map(params![limit, offset], track_list_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Details for `ids`, in the order given. Missing IDs are skipped.
+    pub fn queue_tracks(&self, ids: &[i64]) -> Result<Vec<QueueTrack>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT t.id, t.path, t.title, t.artist_display, t.composer_display,
+                    a.id, a.title, a.artist_display, t.disc, t.track, t.duration_ms,
+                    t.codec, t.lossless, t.sample_rate, t.bit_depth, art.hash, art.palette
+               FROM tracks t
+               JOIN variants v ON v.id = t.variant_id
+               JOIN albums a ON a.id = v.album_id
+               LEFT JOIN artwork art ON art.id = a.art_id
+              WHERE t.id IN (SELECT value FROM json_each(?1))",
+        )?;
+        let json = format!(
+            "[{}]",
+            ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
+        );
+        let mut by_id: HashMap<i64, QueueTrack> = HashMap::with_capacity(ids.len());
+        let rows = stmt.query_map(params![json], |r| {
+            Ok(QueueTrack {
+                id: r.get(0)?,
+                path: std::path::PathBuf::from(r.get::<_, String>(1)?),
+                title: r.get(2)?,
+                artist: r.get(3)?,
+                composer: r.get(4)?,
+                album_id: r.get(5)?,
+                album: r.get(6)?,
+                album_artist: r.get(7)?,
+                disc: r.get(8)?,
+                track: r.get(9)?,
+                duration_ms: r.get::<_, i64>(10)? as u64,
+                quality: Quality {
+                    codec: r.get(11)?,
+                    lossless: r.get(12)?,
+                    sample_rate: r.get(13)?,
+                    bit_depth: r.get(14)?,
+                },
+                art: art_ref(r.get(15)?, r.get(16)?),
+            })
+        })?;
+        for row in rows {
+            let t = row?;
+            by_id.insert(t.id, t);
+        }
+        Ok(ids.iter().filter_map(|id| by_id.get(id).cloned()).collect())
     }
 
     pub fn album_of_track(&self, track: i64) -> Result<Option<i64>> {

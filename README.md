@@ -2,16 +2,16 @@
 
 An art-first, bit-perfect music player for Linux, written in Rust with GTK4 and libadwaita. It plays music you own, including Qobuz purchases downloaded from qobuz.com.
 
-Status: Phase 2 (browsing app). See [ROADMAP.md](ROADMAP.md) and the reports in [docs/](docs/).
+Status: Phase 3 (playback: gapless, bit-perfect output, MPRIS). See [ROADMAP.md](ROADMAP.md) and the reports in [docs/](docs/).
 
 ## Layout
 
 | Crate | Purpose |
 |---|---|
-| `qobux-player` | GStreamer playback, output modes, signal-path / bit-perfect checks |
+| `qobux-player` | Play queue and gapless GStreamer engine, output modes, signal-path / bit-perfect checks |
 | `qobux-library` | Scanning, album/variant grouping, SQLite + FTS5 index, cover selection, folder watching |
 | `qobux-art` | Cover finding, decoding, caching and palettes |
-| `qobux-gtk` | The app (`qobux` binary): browsing, search, album and artist pages |
+| `qobux-gtk` | The app (`qobux` binary): browsing, search, playback, queue, MPRIS |
 | `qobux-cli` | Command-line tools: `library …`, `devices`, `play`, `gen-tones` |
 
 ## Building

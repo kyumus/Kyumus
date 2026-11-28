@@ -1,17 +1,20 @@
 //! The album page: blurred-cover backdrop, hero cover, details and badges,
 //! a switch between copies (variants) and the track list.
 
+use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
 
 use adw::prelude::*;
 use adw::{gio, glib};
 use qobux_library::{AlbumDetail, VariantDetail};
+use qobux_player::Event;
 
 use crate::accent;
 use crate::covers::covers;
 use crate::ctx::{self, Ctx};
 use crate::format;
+use crate::player_ui::queue_menu;
 use crate::widgets::backdrop::Backdrop;
 use crate::widgets::cover::CoverImage;
 
@@ -78,6 +81,7 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
             .build(),
     );
     info.append(&badges(&d));
+    info.append(&play_buttons());
 
     let hero = gtk::Box::builder()
         .spacing(28)
@@ -115,11 +119,14 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
         .build();
     content.append(&hero);
 
+    let shown = Rc::new(Cell::new(0usize));
     let show_variant = {
+        let shown = shown.clone();
         let tracks = tracks.clone();
         let folder = folder.clone();
         let dirs = dirs.clone();
         move |i: usize| {
+            shown.set(i);
             tracks.set_visible_child_name(&i.to_string());
             if let Some(dir) = dirs.get(i) {
                 folder.set_label(&dir.to_string_lossy());
@@ -128,8 +135,9 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
         }
     };
 
+    let rows: Rc<RefCell<Vec<(i64, gtk::ListBoxRow)>>> = Rc::default();
     for (i, v) in d.variants.iter().enumerate() {
-        tracks.add_named(&track_list(&d, v), Some(&i.to_string()));
+        tracks.add_named(&track_list(&d, v, &rows), Some(&i.to_string()));
     }
     if d.variants.len() > 1 {
         let group = adw::ToggleGroup::builder()
@@ -224,6 +232,14 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
     {
         page.add_css_class(&class);
     }
+
+    let ids: Vec<Vec<i64>> = d
+        .variants
+        .iter()
+        .map(|v| v.tracks.iter().map(|t| t.id).collect())
+        .collect();
+    page.insert_action_group("album", Some(&actions(ctx, ids, shown)));
+    show_playing(ctx, &page, rows);
 
     if let Some(art) = a.art.clone() {
         let style = adw::StyleManager::default();
@@ -322,7 +338,162 @@ fn badges(d: &AlbumDetail) -> gtk::Box {
     row
 }
 
-fn track_list(d: &AlbumDetail, v: &VariantDetail) -> gtk::Box {
+fn play_buttons() -> gtk::Box {
+    let row = gtk::Box::builder()
+        .spacing(8)
+        .margin_top(12)
+        .css_classes(["album-actions"])
+        .build();
+    let play = gtk::Button::builder()
+        .child(
+            &adw::ButtonContent::builder()
+                .icon_name("media-playback-start-symbolic")
+                .label("Play")
+                .build(),
+        )
+        .action_name("album.play")
+        .css_classes(["pill", "suggested-action"])
+        .build();
+    let shuffle = gtk::Button::builder()
+        .child(
+            &adw::ButtonContent::builder()
+                .icon_name("media-playlist-shuffle-symbolic")
+                .label("Shuffle")
+                .build(),
+        )
+        .action_name("album.shuffle")
+        .css_classes(["pill"])
+        .build();
+    let more = gtk::MenuButton::builder()
+        .icon_name("view-more-symbolic")
+        .tooltip_text("More")
+        .menu_model(&queue_menu(
+            "album.play-next-all",
+            "album.add-all",
+            &().to_variant(),
+        ))
+        .valign(gtk::Align::Center)
+        .css_classes(["circular", "flat"])
+        .build();
+    row.append(&play);
+    row.append(&shuffle);
+    row.append(&more);
+    row
+}
+
+/// Run a playback request, reporting failure as a toast.
+fn spawn(ctx: &Ctx, f: impl std::future::Future<Output = anyhow::Result<()>> + 'static) {
+    let ctx = ctx.clone();
+    glib::spawn_future_local(async move {
+        if let Err(e) = f.await {
+            ctx.error("Could not play", &e);
+        }
+    });
+}
+
+/// `album.*` actions: whole-album and per-track playback, acting on the
+/// copy currently shown.
+fn actions(ctx: &Ctx, ids: Vec<Vec<i64>>, shown: Rc<Cell<usize>>) -> gio::SimpleActionGroup {
+    let group = gio::SimpleActionGroup::new();
+    let ids = Rc::new(ids);
+    let visible = move |ids: &[Vec<i64>]| ids.get(shown.get()).cloned().unwrap_or_default();
+    let visible = Rc::new(visible);
+    let whole = |name: &str, f: fn(&Ctx, Vec<i64>)| {
+        // Menu items carry a unit target; buttons carry none.
+        let unit = name.ends_with("-all");
+        let a = gio::SimpleAction::new(name, unit.then_some(glib::VariantTy::UNIT));
+        let (ctx, ids, visible) = (ctx.clone(), ids.clone(), visible.clone());
+        a.connect_activate(move |_, _| f(&ctx, visible(&ids)));
+        group.add_action(&a);
+    };
+    whole("play", |ctx, ids| {
+        let p = ctx.player.clone();
+        spawn(ctx, async move { p.play(ids, None, false).await });
+    });
+    whole("shuffle", |ctx, ids| {
+        let p = ctx.player.clone();
+        spawn(ctx, async move { p.play(ids, None, true).await });
+    });
+    whole("play-next-all", |ctx, ids| {
+        let p = ctx.player.clone();
+        spawn(ctx, async move { p.insert_next(ids).await });
+    });
+    whole("add-all", |ctx, ids| {
+        let p = ctx.player.clone();
+        spawn(ctx, async move { p.append(ids).await });
+    });
+    let track = |name: &str, f: fn(&Ctx, Vec<i64>, i64)| {
+        let a = gio::SimpleAction::new(name, Some(glib::VariantTy::INT64));
+        let (ctx, ids) = (ctx.clone(), ids.clone());
+        a.connect_activate(move |_, v| {
+            let Some(id) = v.and_then(|v| v.get::<i64>()) else {
+                return;
+            };
+            // The copy that holds this track.
+            let tracks = ids
+                .iter()
+                .find(|v| v.contains(&id))
+                .cloned()
+                .unwrap_or_default();
+            f(&ctx, tracks, id);
+        });
+        group.add_action(&a);
+    };
+    track("play-track", |ctx, tracks, id| {
+        let p = ctx.player.clone();
+        let start = tracks.iter().position(|t| *t == id);
+        // Keep shuffle as the user left it.
+        let shuffle = p.engine().shuffle();
+        spawn(ctx, async move { p.play(tracks, start, shuffle).await });
+    });
+    track("play-next", |ctx, _, id| {
+        let p = ctx.player.clone();
+        spawn(ctx, async move { p.insert_next(vec![id]).await });
+    });
+    track("add", |ctx, _, id| {
+        let p = ctx.player.clone();
+        spawn(ctx, async move { p.append(vec![id]).await });
+    });
+    group
+}
+
+/// Mark the playing track's row while the page exists.
+fn show_playing(
+    ctx: &Ctx,
+    page: &adw::NavigationPage,
+    rows: Rc<RefCell<Vec<(i64, gtk::ListBoxRow)>>>,
+) {
+    let mark = {
+        let rows = rows.clone();
+        move |playing: Option<i64>| {
+            for (id, row) in rows.borrow().iter() {
+                if Some(*id) == playing {
+                    row.add_css_class("playing");
+                } else {
+                    row.remove_css_class("playing");
+                }
+            }
+        }
+    };
+    mark(ctx.player.current().map(|(_, t)| t.id));
+    let weak = page.downgrade();
+    let player = ctx.player.clone();
+    ctx.player.connect(move |e| {
+        if weak.upgrade().is_none() {
+            return false;
+        }
+        if matches!(e, Event::Track(_)) {
+            mark(player.current().map(|(_, t)| t.id));
+        }
+        true
+    });
+}
+
+fn track_list(
+    d: &AlbumDetail,
+    v: &VariantDetail,
+    rows: &RefCell<Vec<(i64, gtk::ListBoxRow)>>,
+) -> gtk::Box {
     let column = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(12)
@@ -419,8 +590,41 @@ fn track_list(d: &AlbumDetail, v: &VariantDetail) -> gtk::Box {
         if let Some(l) = &list {
             let r = gtk::ListBoxRow::builder()
                 .child(&row)
-                .activatable(false)
+                .action_name("album.play-track")
+                .action_target(&t.id.to_variant())
+                .tooltip_text("Play")
                 .build();
+            // Right-click (or long-press) for queue options. The menu is
+            // made on demand and removed when it closes.
+            let open = {
+                let r = r.downgrade();
+                let id = t.id;
+                move |x: f64, y: f64| {
+                    let Some(r) = r.upgrade() else { return };
+                    let menu = queue_menu("album.play-next", "album.add", &id.to_variant());
+                    let popover = gtk::PopoverMenu::from_model(Some(&menu));
+                    popover.set_parent(&r);
+                    popover.set_has_arrow(false);
+                    popover
+                        .set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+                    popover.connect_closed(|p| {
+                        let p = p.clone();
+                        glib::idle_add_local_once(move || p.unparent());
+                    });
+                    popover.popup();
+                }
+            };
+            let click = gtk::GestureClick::builder().button(3).build();
+            let o = open.clone();
+            click.connect_pressed(move |g, _, x, y| {
+                g.set_state(gtk::EventSequenceState::Claimed);
+                o(x, y);
+            });
+            r.add_controller(click);
+            let press = gtk::GestureLongPress::builder().touch_only(true).build();
+            press.connect_pressed(move |_, x, y| open(x, y));
+            r.add_controller(press);
+            rows.borrow_mut().push((t.id, r.clone()));
             l.append(&r);
         }
     }

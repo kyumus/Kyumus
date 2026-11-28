@@ -1,0 +1,372 @@
+//! Playback for the app: the engine, details of what's queued, playback
+//! settings, and the saved queue so playback resumes after a restart.
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::Duration;
+
+use adw::glib;
+use qobux_library::QueueTrack;
+use qobux_player::{Engine, Event, Output, PlayState, Repeat, ReplayGain, Track};
+use serde::{Deserialize, Serialize};
+
+use crate::db::Db;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// `Output::id()`.
+    pub output: String,
+    /// "off", "track" or "album".
+    pub replaygain: String,
+    pub volume: f64,
+    pub repeat: String,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            output: Output::System.id(),
+            replaygain: "off".into(),
+            volume: 1.0,
+            repeat: "off".into(),
+        }
+    }
+}
+
+impl Settings {
+    pub fn output(&self) -> Output {
+        Output::from_id(&self.output).unwrap_or(Output::System)
+    }
+
+    pub fn replaygain(&self) -> ReplayGain {
+        match self.replaygain.as_str() {
+            "track" => ReplayGain::Track,
+            "album" => ReplayGain::Album,
+            _ => ReplayGain::Off,
+        }
+    }
+}
+
+fn repeat_name(r: Repeat) -> &'static str {
+    match r {
+        Repeat::Off => "off",
+        Repeat::All => "all",
+        Repeat::One => "one",
+    }
+}
+
+fn repeat_from(s: &str) -> Repeat {
+    match s {
+        "all" => Repeat::All,
+        "one" => Repeat::One,
+        _ => Repeat::Off,
+    }
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Saved {
+    settings: Settings,
+    /// Track IDs in queue order.
+    queue: Vec<i64>,
+    index: Option<usize>,
+    position_ms: u64,
+}
+
+/// Returns false to unregister.
+type Listener = Box<dyn Fn(&Event) -> bool>;
+
+/// Cheap to clone; main thread only.
+#[derive(Clone)]
+pub struct Playback(Rc<Inner>);
+
+struct Inner {
+    engine: Engine,
+    db: Db,
+    details: RefCell<HashMap<i64, QueueTrack>>,
+    settings: RefCell<Settings>,
+    file: PathBuf,
+    save_pending: Cell<bool>,
+    listeners: RefCell<Vec<Listener>>,
+}
+
+impl Playback {
+    pub fn new(db: Db, file: PathBuf) -> anyhow::Result<Self> {
+        let saved: Saved = std::fs::read(&file)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        let settings = saved.settings.clone();
+        let engine = match Engine::new(settings.output(), settings.replaygain()) {
+            Ok(e) => e,
+            // A saved device may be gone; fall back to the system output.
+            Err(_) => Engine::new(Output::System, ReplayGain::Off)?,
+        };
+        engine.set_volume(settings.volume);
+        engine.set_repeat(repeat_from(&settings.repeat));
+        let this = Self(Rc::new(Inner {
+            engine,
+            db,
+            details: RefCell::default(),
+            settings: RefCell::new(settings),
+            file,
+            save_pending: Cell::new(false),
+            listeners: RefCell::default(),
+        }));
+        let weak = Rc::downgrade(&this.0);
+        this.0.engine.connect(move |e| {
+            if let Some(inner) = weak.upgrade() {
+                // Listeners may add listeners, so run them unborrowed.
+                let current = inner.listeners.take();
+                let kept: Vec<_> = current.into_iter().filter(|f| f(e)).collect();
+                let mut l = inner.listeners.borrow_mut();
+                let added = std::mem::replace(&mut *l, kept);
+                l.extend(added);
+            }
+        });
+
+        if std::env::var_os("QOBUX_DEBUG").is_some() {
+            let weak = Rc::downgrade(&this.0);
+            this.connect(move |e| {
+                let Some(inner) = weak.upgrade() else {
+                    return false;
+                };
+                match e {
+                    Event::Track(Some(i)) => {
+                        let name = Playback(inner).current().map(|(_, t)| t.title);
+                        eprintln!(
+                            "{} track {i}: {}",
+                            glib::monotonic_time() / 1000 % 100_000,
+                            name.unwrap_or_default()
+                        );
+                    }
+                    Event::SignalPath(p) => eprintln!(
+                        "{}  signal path: {} -> {} : {}",
+                        glib::monotonic_time() / 1000 % 100_000,
+                        p.source
+                            .as_ref()
+                            .map(ToString::to_string)
+                            .unwrap_or_default(),
+                        p.hardware
+                            .as_ref()
+                            .map(|(d, f)| format!("{f} [{d}]"))
+                            .unwrap_or_default(),
+                        p.verdict
+                            .as_ref()
+                            .map(ToString::to_string)
+                            .unwrap_or_default(),
+                    ),
+                    Event::Error(m) => eprintln!("  error: {m}"),
+                    Event::State(st) => {
+                        eprintln!("{} state {st:?}", glib::monotonic_time() / 1000 % 100_000)
+                    }
+                    _ => {}
+                }
+                true
+            });
+        }
+        // Save after queue changes (coalesced), and every few seconds while
+        // playing so a crash loses little.
+        let weak = Rc::downgrade(&this.0);
+        this.0.engine.connect(move |e| {
+            if let Some(inner) = weak.upgrade()
+                && matches!(e, Event::Queue | Event::Track(_) | Event::State(_))
+            {
+                Playback(inner).save_soon();
+            }
+        });
+        let weak = Rc::downgrade(&this.0);
+        glib::timeout_add_seconds_local(5, move || {
+            let Some(inner) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            let p = Playback(inner);
+            if p.engine().state() == PlayState::Playing {
+                p.save();
+            }
+            glib::ControlFlow::Continue
+        });
+
+        if !saved.queue.is_empty() {
+            let p = this.clone();
+            glib::spawn_future_local(async move {
+                let ids = saved.queue;
+                // Keep the index pointing at the same track if some are gone.
+                let want = saved.index.and_then(|i| ids.get(i).copied());
+                let Ok(tracks) = p.fetch(ids).await else {
+                    return;
+                };
+                if tracks.is_empty() {
+                    return;
+                }
+                let index = want
+                    .and_then(|id| tracks.iter().position(|t| t.id == id))
+                    .unwrap_or(0);
+                let position = if want.is_some_and(|id| tracks[index].id == id) {
+                    Duration::from_millis(saved.position_ms)
+                } else {
+                    Duration::ZERO
+                };
+                p.engine().restore(tracks, index, position);
+            });
+        }
+        Ok(this)
+    }
+
+    pub fn engine(&self) -> &Engine {
+        &self.0.engine
+    }
+
+    /// Call `f` on every playback event. `f` returns false once whatever it
+    /// updates is gone, which unregisters it.
+    pub fn connect(&self, f: impl Fn(&Event) -> bool + 'static) {
+        self.0.listeners.borrow_mut().push(Box::new(f));
+    }
+
+    pub fn settings(&self) -> Settings {
+        self.0.settings.borrow().clone()
+    }
+
+    pub fn current(&self) -> Option<(usize, QueueTrack)> {
+        let (i, t) = self.0.engine.current()?;
+        Some((i, self.0.details.borrow().get(&t.id)?.clone()))
+    }
+
+    /// Details for the whole queue, in order, and the current index.
+    pub fn queue(&self) -> (Vec<QueueTrack>, Option<usize>) {
+        let (tracks, cur) = self.0.engine.queue();
+        let details = self.0.details.borrow();
+        let list = tracks
+            .iter()
+            .filter_map(|t| details.get(&t.id).cloned())
+            .collect();
+        (list, cur)
+    }
+
+    /// Look the tracks up and remember their details.
+    async fn fetch(&self, ids: Vec<i64>) -> anyhow::Result<Vec<Track>> {
+        let rows = self.0.db.query(move |lib| lib.queue_tracks(&ids)).await?;
+        let mut details = self.0.details.borrow_mut();
+        Ok(rows
+            .into_iter()
+            .map(|t| {
+                let track = Track {
+                    id: t.id,
+                    path: t.path.clone(),
+                };
+                details.insert(t.id, t);
+                track
+            })
+            .collect())
+    }
+
+    /// Replace the queue with `ids` and play from `start` (an index into
+    /// `ids`; `None` picks a random track when shuffling, else the first).
+    /// With `shuffle`, everything after the start plays in random order.
+    pub async fn play(
+        &self,
+        ids: Vec<i64>,
+        start: Option<usize>,
+        shuffle: bool,
+    ) -> anyhow::Result<()> {
+        let want = start.and_then(|i| ids.get(i).copied());
+        let tracks = self.fetch(ids).await?;
+        if tracks.is_empty() {
+            anyhow::bail!("none of these tracks are in the library any more");
+        }
+        let start = match want.and_then(|id| tracks.iter().position(|t| t.id == id)) {
+            Some(i) => i,
+            None if shuffle => glib::random_int_range(0, tracks.len() as i32) as usize,
+            None => 0,
+        };
+        let engine = &self.0.engine;
+        if engine.shuffle() != shuffle {
+            engine.set_shuffle(shuffle);
+        }
+        engine.play_tracks(tracks, start);
+        Ok(())
+    }
+
+    pub async fn insert_next(&self, ids: Vec<i64>) -> anyhow::Result<()> {
+        let tracks = self.fetch(ids).await?;
+        self.0.engine.insert_next(tracks);
+        Ok(())
+    }
+
+    pub async fn append(&self, ids: Vec<i64>) -> anyhow::Result<()> {
+        let tracks = self.fetch(ids).await?;
+        self.0.engine.append(tracks);
+        Ok(())
+    }
+
+    /// Change output or ReplayGain. Playback carries on from where it was.
+    pub fn set_output(&self, output: Output, replaygain: ReplayGain) -> anyhow::Result<()> {
+        self.0.engine.set_output(output.clone(), replaygain)?;
+        {
+            let mut s = self.0.settings.borrow_mut();
+            s.output = output.id();
+            s.replaygain = match replaygain {
+                ReplayGain::Off => "off",
+                ReplayGain::Track => "track",
+                ReplayGain::Album => "album",
+            }
+            .into();
+        }
+        self.save();
+        Ok(())
+    }
+
+    pub fn set_volume(&self, v: f64) {
+        self.0.engine.set_volume(v);
+        self.0.settings.borrow_mut().volume = self.0.engine.volume();
+        self.save_soon();
+    }
+
+    pub fn cycle_repeat(&self) -> Repeat {
+        let r = self.0.engine.cycle_repeat();
+        self.0.settings.borrow_mut().repeat = repeat_name(r).into();
+        self.save_soon();
+        r
+    }
+
+    pub fn set_repeat(&self, r: Repeat) {
+        self.0.engine.set_repeat(r);
+        self.0.settings.borrow_mut().repeat = repeat_name(r).into();
+        self.save_soon();
+    }
+
+    fn save_soon(&self) {
+        if self.0.save_pending.replace(true) {
+            return;
+        }
+        let weak = Rc::downgrade(&self.0);
+        glib::timeout_add_local_once(Duration::from_millis(500), move || {
+            if let Some(inner) = weak.upgrade() {
+                inner.save_pending.set(false);
+                Playback(inner).save();
+            }
+        });
+    }
+
+    /// Write settings and the queue now.
+    pub fn save(&self) {
+        let (tracks, index) = self.0.engine.queue();
+        let saved = Saved {
+            settings: self.0.settings.borrow().clone(),
+            queue: tracks.iter().map(|t| t.id).collect(),
+            index,
+            position_ms: self.0.engine.position().map_or(0, |p| p.as_millis() as u64),
+        };
+        let Ok(json) = serde_json::to_vec(&saved) else {
+            return;
+        };
+        let tmp = self.0.file.with_extension("json.tmp");
+        let result = std::fs::write(&tmp, json).and_then(|()| std::fs::rename(&tmp, &self.0.file));
+        if let Err(e) = result {
+            eprintln!("could not save {}: {e}", self.0.file.display());
+        }
+    }
+}
