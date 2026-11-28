@@ -79,13 +79,18 @@ pub fn read(file: &FileEntry) -> ScannedTrack {
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_default();
     }
+    // `Rites (Disc 2)`: one album, not one per disc.
+    if let Some(album) = &t.album
+        && let Some((title, n)) = normalize::split_disc_suffix(album)
+    {
+        t.album = Some(title.to_owned());
+        t.disc = t.disc.or(Some(n));
+    }
     if t.disc.is_none() {
         t.disc = Path::new(&t.dir)
             .file_name()
             .and_then(|n| n.to_str())
-            .and_then(|n| {
-                normalize::disc_folder_number(n).or_else(|| normalize::disc_suffix_number(n))
-            });
+            .and_then(normalize::disc_folder_marker);
     }
     t
 }
@@ -148,7 +153,7 @@ fn read_into(path: &Path, t: &mut ScannedTrack) -> Result<(), Box<dyn std::error
     .into_iter()
     .find_map(|k| tag.get_string(k).and_then(normalize::year));
     t.genres = strings(tag, ItemKey::Genre, &[';']);
-    t.composers = strings(tag, ItemKey::Composer, &[';']);
+    t.composers = normalize::split_composers(strings(tag, ItemKey::Composer, &[';']));
     t.work = text(tag, ItemKey::Work);
     t.movement = text(tag, ItemKey::Movement);
     t.compilation = tag

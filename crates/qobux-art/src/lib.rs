@@ -14,7 +14,7 @@ use lofty::file::TaggedFileExt;
 use lofty::picture::PictureType;
 
 pub use cache::{ArtCache, CachedArt, SIZES};
-pub use palette::{Palette, Rgb};
+pub use palette::{Palette, Rgb, luminance};
 
 /// Folder image names checked in order, case-insensitively, before embedded art.
 const FOLDER_NAMES: &[&str] = &["cover", "folder", "front", "album", "albumart"];

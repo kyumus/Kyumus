@@ -37,15 +37,52 @@ pub fn key(s: &str) -> String {
 /// Sort form: a leading English article moves out of the way.
 pub fn sort_name(s: &str) -> String {
     let t = s.trim();
-    for article in ["the ", "a ", "an "] {
-        if let Some(head) = t.get(..article.len())
-            && head.eq_ignore_ascii_case(article)
-            && t.len() > article.len()
-        {
-            return key(&t[article.len()..]);
+    let t = ["the ", "a ", "an "]
+        .iter()
+        .find_map(|article| {
+            let head = t.get(..article.len())?;
+            (head.eq_ignore_ascii_case(article) && t.len() > article.len())
+                .then(|| &t[article.len()..])
+        })
+        .unwrap_or(t);
+    // Accents don't move a name: Ólafur sorts with O.
+    key(t)
+        .nfkd()
+        .filter(|c| !unicode_normalization::char::is_combining_mark(*c))
+        .collect()
+}
+
+/// Split composer credits, which taggers join with `/`, ` - ` or `, `
+/// (`Jerry Leiber - Mike Stoller/Richard Penniman`). Name suffixes such as
+/// `, Jr.` stay attached. `and` and `&` are left alone: they are too often
+/// part of a name.
+pub fn split_composers(credits: Vec<String>) -> Vec<String> {
+    const SUFFIXES: [&str; 6] = ["jr", "jr.", "sr", "sr.", "ii", "iii"];
+    let mut out: Vec<String> = Vec::new();
+    for credit in credits {
+        for part in credit.split('/').flat_map(|p| p.split(" - ")) {
+            let mut names: Vec<String> = Vec::new();
+            for piece in part.split(',') {
+                let piece = piece.trim();
+                if piece.is_empty() {
+                    continue;
+                }
+                match names.last_mut() {
+                    Some(prev) if SUFFIXES.contains(&piece.to_lowercase().as_str()) => {
+                        prev.push_str(", ");
+                        prev.push_str(piece);
+                    }
+                    _ => names.push(piece.to_owned()),
+                }
+            }
+            for n in names {
+                if !out.contains(&n) {
+                    out.push(n);
+                }
+            }
         }
     }
-    key(t)
+    out
 }
 
 /// `Some(n)` if a folder name looks like a disc subfolder: `Disc 1`, `CD2`,
@@ -68,20 +105,66 @@ pub fn disc_folder_number(name: &str) -> Option<u32> {
 /// `Some(n)` if a folder name ends with a disc marker: `Songs in the Key of
 /// Life Disc 2`, `Album (CD 1)`, `Album - Disc 3`, `Album [Disk 2]`.
 pub fn disc_suffix_number(name: &str) -> Option<u32> {
-    let lower = name.trim().to_lowercase();
-    let body = lower.trim_end_matches([')', ']']).trim_end();
+    split_disc_suffix(name).map(|(_, n)| n)
+}
+
+/// The disc number of a folder named for one disc of a set: `Disc 2`,
+/// `Rites (CD2)`, `Director's Cut 2011 [Disc 1][EAC - FLAC]`. The marker
+/// (`disc`, `disk` or `cd` plus one or two digits) may sit anywhere, but must
+/// be its own word and not the whole name.
+pub fn disc_folder_marker(name: &str) -> Option<u32> {
+    if let Some(n) = disc_folder_number(name) {
+        return Some(n);
+    }
+    let lower = name.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
+    for marker in ["disc", "disk", "cd"] {
+        for (at, _) in lower.match_indices(marker) {
+            if at == 0 || bytes[at - 1].is_ascii_alphanumeric() {
+                continue;
+            }
+            let mut i = at + marker.len();
+            while i < bytes.len() && matches!(bytes[i], b' ' | b'_' | b'-' | b'.') {
+                i += 1;
+            }
+            let start = i;
+            while i < bytes.len() && bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+            let digits = i - start;
+            let ends_word = i == bytes.len() || !bytes[i].is_ascii_alphanumeric();
+            if (1..=2).contains(&digits) && ends_word {
+                return lower[start..i].parse().ok();
+            }
+        }
+    }
+    None
+}
+
+/// `Some((title, n))` if a name ends in a disc marker: `Rites (Disc 2)`,
+/// `Live In Poland CD1`, `The War of the Worlds, Disc 1`. The title has the
+/// marker and its separators removed.
+pub fn split_disc_suffix(name: &str) -> Option<(&str, u32)> {
+    let body = name.trim().trim_end_matches([')', ']']).trim_end();
     let digits_start = body.trim_end_matches(|c: char| c.is_ascii_digit()).len();
     let digits = &body[digits_start..];
     if digits.is_empty() || digits.len() > 2 {
         return None;
     }
     let head = body[..digits_start].trim_end();
-    let marker = ["disc", "disk", "cd"].iter().find(|m| head.ends_with(*m))?;
+    let marker = ["disc", "disk", "cd"].iter().find(|m| {
+        head.len() >= m.len()
+            && head.is_char_boundary(head.len() - m.len())
+            && head[head.len() - m.len()..].eq_ignore_ascii_case(m)
+    })?;
     let before = &head[..head.len() - marker.len()];
+    let title = before
+        .trim_end_matches([' ', '(', '[', '-', '_', ','])
+        .trim_end();
     // The marker must be its own word and not the whole name.
-    let ok = before.ends_with([' ', '(', '[', '-', '_'])
-        && !before.trim_matches([' ', '(', '[', '-', '_']).is_empty();
-    ok.then(|| digits.parse().ok()).flatten()
+    let ok = before.ends_with([' ', '(', '[', '-', '_']) && !title.is_empty();
+    ok.then(|| digits.parse().ok().map(|n| (title, n)))
+        .flatten()
 }
 
 /// The first plausible four-digit year in a date string.
@@ -145,7 +228,7 @@ mod tests {
             "winged victory for the sullen"
         );
         assert_eq!(sort_name("The"), "the");
-        assert_eq!(sort_name("Ánimo"), "ánimo");
+        assert_eq!(sort_name("Ánimo"), "animo");
     }
 
     #[test]
@@ -172,6 +255,31 @@ mod tests {
         assert_eq!(disc_suffix_number("Abacab"), None);
         assert_eq!(disc_suffix_number("Blink-182"), None);
         assert_eq!(disc_suffix_number("Discotheque 1999"), None);
+        assert_eq!(split_disc_suffix("Rites (Disc 2)"), Some(("Rites", 2)));
+        assert_eq!(
+            disc_folder_marker("Kate Bush - Director's Cut 2011 [Disc 1][EAC - FLAC](oan)"),
+            Some(1)
+        );
+        assert_eq!(disc_folder_marker("Live CD 1990"), None);
+        assert_eq!(disc_folder_marker("Discipline"), None);
+        assert_eq!(disc_folder_marker("CD2"), Some(2));
+        assert_eq!(disc_folder_marker("Music for CDs"), None);
+        assert_eq!(
+            split_disc_suffix("The War of the Worlds, Disc 1"),
+            Some(("The War of the Worlds", 1))
+        );
+        assert_eq!(
+            split_disc_suffix("Seconds Out (Remaster) Disc 1"),
+            Some(("Seconds Out (Remaster)", 1))
+        );
+        assert_eq!(
+            split_disc_suffix("Live In Poland CD1"),
+            Some(("Live In Poland", 1))
+        );
+        assert_eq!(
+            split_disc_suffix("Live - The Way We Walk - 2009 Remaster - Disc 2"),
+            Some(("Live - The Way We Walk - 2009 Remaster", 2))
+        );
     }
 
     #[test]
@@ -191,5 +299,27 @@ mod tests {
         );
         assert_eq!(folder_title("Live (Deluxe)"), "Live (Deluxe)");
         assert_eq!(folder_title("Album [FLAC] [24-96]"), "Album");
+    }
+
+    #[test]
+    fn composer_credits_split() {
+        let v = |s: &str| super::split_composers(vec![s.to_owned()]);
+        assert_eq!(
+            v("Jerry Leiber - Mike Stoller/Richard Penniman"),
+            ["Jerry Leiber", "Mike Stoller", "Richard Penniman"]
+        );
+        assert_eq!(
+            v("John Lennon, Paul McCartney"),
+            ["John Lennon", "Paul McCartney"]
+        );
+        assert_eq!(
+            v("Rudolph Isley - O'Kelly Isley, Jr."),
+            ["Rudolph Isley", "O'Kelly Isley, Jr."]
+        );
+        assert_eq!(
+            v("Phil Medley and Bert Berns"),
+            ["Phil Medley and Bert Berns"]
+        );
+        assert_eq!(v("Ludwig van Beethoven"), ["Ludwig van Beethoven"]);
     }
 }

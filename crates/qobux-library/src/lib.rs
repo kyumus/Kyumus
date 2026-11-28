@@ -3,6 +3,7 @@
 //! live updates from the file system.
 
 mod art;
+mod browse;
 mod folders;
 mod grouping;
 pub mod normalize;
@@ -17,6 +18,10 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension};
 
+pub use browse::{
+    AlbumQuery, AlbumScope, ArtistInfo, ArtistRole, ArtistSummary, FormatFilter, GenreSummary,
+    TrackListRow, Work, WorkRecording, work_title,
+};
 pub use folders::{AUDIO_EXTENSIONS, AlbumFolder, album_folders, is_audio};
 pub use qobux_art::{ArtCache, Palette};
 pub use query::{
@@ -42,9 +47,34 @@ pub enum Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// Bump whenever the rules in `grouping` change, so existing indexes are
-/// regrouped on their next full scan.
-const GROUPING_VERSION: u32 = 3;
+/// Bump whenever the rules in `grouping` or the way tags are read change, so
+/// existing indexes are re-read and regrouped on their next full scan.
+const GROUPING_VERSION: u32 = 8;
+
+/// Where the library keeps its database and caches.
+#[derive(Debug, Clone)]
+pub struct Paths {
+    pub db: PathBuf,
+    pub cache: PathBuf,
+}
+
+impl Paths {
+    /// `$XDG_DATA_HOME/qobux/library.db` and `$XDG_CACHE_HOME/qobux`, unless
+    /// `data_dir` overrides both. `None` if there is no home directory.
+    pub fn resolve(data_dir: Option<PathBuf>) -> Option<Self> {
+        if let Some(d) = data_dir {
+            return Some(Self {
+                db: d.join("library.db"),
+                cache: d.join("cache"),
+            });
+        }
+        let dirs = directories::ProjectDirs::from("io.github", "qobux", "Qobux")?;
+        Some(Self {
+            db: dirs.data_dir().join("library.db"),
+            cache: dirs.cache_dir().to_path_buf(),
+        })
+    }
+}
 
 pub struct Library {
     conn: Connection,
@@ -60,6 +90,8 @@ impl Library {
             std::fs::create_dir_all(parent)?;
         }
         let mut conn = Connection::open(db_path)?;
+        // The app reads through one connection while another scans.
+        conn.busy_timeout(std::time::Duration::from_secs(10))?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", true)?;
@@ -72,6 +104,11 @@ impl Library {
                 .map(|s| (*s).to_owned())
                 .collect(),
         })
+    }
+
+    /// Open the library at `paths`.
+    pub fn open_at(paths: &Paths) -> Result<Self> {
+        Self::open(&paths.db, &paths.cache)
     }
 
     pub fn art_cache(&self) -> &ArtCache {

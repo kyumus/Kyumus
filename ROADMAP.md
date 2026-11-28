@@ -91,7 +91,9 @@ Each phase ends with a demoable build. Rough sizes assume one developer working 
 
 **Exit:** a 50k-track library scans cold in under 2 minutes and rescans in seconds. Grouping is correct on a test corpus that includes compilations, multi-disc classical sets and mixed-resolution albums.
 
-### Phase 2: GTK shell and browsing *(4 weeks)*
+### Phase 2: GTK shell and browsing *(4 weeks)*: done 2026-11-28
+
+> **Outcome** ([report](docs/phase-2-report.md)): all sections, album/artist/composer/genre pages, works, search and the bounded cover pipeline are built. At 100k tracks the grid scrolls with 99% of frames under 16.7 ms, every page opens in under 100 ms, search takes under 16 ms, and memory stays at about 400 MB.
 
 - An `AdwApplication` with `AdwNavigationSplitView`. Sidebar sections: **Albums** (the default), **Artists**, **Composers**, **Genres**, **Tracks**, **Playlists**, and **Import**.
 - **Albums:** a large-tile cover grid, sortable (recently added, artist, year, title) and filterable by format (Hi-Res, CD quality, lossy).

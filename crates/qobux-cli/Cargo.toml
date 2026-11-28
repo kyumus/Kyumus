@@ -12,7 +12,6 @@ workspace = true
 [dependencies]
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
-directories = "6.0.0"
 qobux-library = { version = "0.1.0", path = "../qobux-library" }
 qobux-player = { path = "../qobux-player" }
 

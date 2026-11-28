@@ -32,9 +32,10 @@ pub struct AlbumGroup {
 /// disc subfolder.
 pub fn variant_root(dir: &str) -> &str {
     let p = Path::new(dir);
-    let is_disc = p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
-        normalize::disc_folder_number(n).is_some() || normalize::disc_suffix_number(n).is_some()
-    });
+    let is_disc = p
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| normalize::disc_folder_marker(n).is_some());
     match (is_disc, p.parent().and_then(Path::to_str)) {
         (true, Some(parent)) if !parent.is_empty() => parent,
         _ => dir,

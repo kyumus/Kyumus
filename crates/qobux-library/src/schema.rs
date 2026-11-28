@@ -126,8 +126,30 @@ CREATE VIRTUAL TABLE search USING fts5(
 /// Key-value settings owned by the library, e.g. the grouping signature.
 const V2: &str = "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);";
 
+/// Per-album aggregates kept up to date by the scanner, so album lists
+/// don't recompute each album's best copy on every query.
+const V3: &str = "
+ALTER TABLE albums ADD COLUMN best_variant_id INTEGER;
+ALTER TABLE albums ADD COLUMN track_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE albums ADD COLUMN variant_count INTEGER NOT NULL DEFAULT 0;
+";
+
+pub(crate) const REFRESH_ALBUM_AGGREGATES: &str = "
+UPDATE albums SET
+    best_variant_id = (SELECT id FROM variants v WHERE v.album_id = albums.id
+        ORDER BY v.lossless DESC, v.max_bit_depth DESC, v.max_sample_rate DESC, v.id LIMIT 1),
+    variant_count = (SELECT COUNT(*) FROM variants v WHERE v.album_id = albums.id);
+UPDATE albums SET
+    track_count = (SELECT COUNT(*) FROM tracks t WHERE t.variant_id = albums.best_variant_id);
+";
+
 pub fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(V1), M::up(V2)])
+    Migrations::new(vec![
+        M::up(V1),
+        M::up(V2),
+        M::up(V3),
+        M::up(REFRESH_ALBUM_AGGREGATES),
+    ])
 }
 
 #[cfg(test)]

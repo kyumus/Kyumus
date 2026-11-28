@@ -6,7 +6,9 @@ use std::time::{Duration, SystemTime};
 
 use lofty::config::WriteOptions;
 use lofty::tag::{ItemKey, ItemValue, Tag, TagExt, TagItem, TagType};
-use qobux_library::{AlbumSort, Library, Progress, SearchKind};
+use qobux_library::{
+    AlbumQuery, AlbumScope, AlbumSort, ArtistRole, FormatFilter, Library, Progress, SearchKind,
+};
 
 fn wav(path: &Path, rate: u32, bits: u16) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -406,4 +408,60 @@ fn removing_a_root_removes_its_music() {
     let root = fs::canonicalize(&f.music).unwrap();
     assert!(f.lib.remove_root(&root).unwrap());
     assert_eq!(f.lib.stats().unwrap().tracks, 0);
+}
+
+#[test]
+fn browse_queries() {
+    let mut f = fixture();
+    f.lib.scan(&quiet).unwrap();
+    let list = |filter, scope| {
+        f.lib
+            .album_list(&AlbumQuery {
+                sort: AlbumSort::Title,
+                filter,
+                scope,
+            })
+            .unwrap()
+    };
+
+    let all = list(FormatFilter::All, AlbumScope::All);
+    assert_eq!(all.len(), 4);
+    let hires = list(FormatFilter::HiRes, AlbumScope::All);
+    assert_eq!(hires.len(), 1);
+    assert_eq!(hires[0].title.to_lowercase(), "out of time");
+    assert_eq!(hires[0].tracks, 2, "counted from the best copy");
+    assert_eq!(hires[0].variants, 2);
+    assert_eq!(list(FormatFilter::Cd, AlbumScope::All).len(), 3);
+    assert!(list(FormatFilter::Lossy, AlbumScope::All).is_empty());
+
+    let artists = f.lib.artists(ArtistRole::AlbumArtist).unwrap();
+    let rem = artists.iter().find(|a| a.name == "R.E.M.").unwrap();
+    assert_eq!(rem.albums, 1);
+    assert!(rem.art.is_some(), "newest album cover");
+    assert_eq!(list(FormatFilter::All, AlbumScope::Artist(rem.id)).len(), 1);
+
+    // Otis Redding only appears on the compilation.
+    let otis = f
+        .lib
+        .search("otis", 5)
+        .unwrap()
+        .into_iter()
+        .find(|h| h.kind == SearchKind::Artist)
+        .unwrap();
+    assert_eq!(otis.detail, "appears on 1");
+    let info = f.lib.artist(otis.id).unwrap().unwrap();
+    assert_eq!((info.albums, info.appears_on), (0, 1));
+    assert_eq!(list(FormatFilter::All, AlbumScope::AppearsOn(otis.id)).len(), 1);
+
+    // One row per track of each album's best copy, in album order.
+    let tracks = f.lib.track_list(0, None).unwrap();
+    assert_eq!(tracks.len(), 7, "the CD copy of Out of Time is skipped");
+    let page = f.lib.track_list(2, Some(3)).unwrap();
+    assert_eq!(
+        page.iter().map(|t| t.id).collect::<Vec<_>>(),
+        tracks[2..5].iter().map(|t| t.id).collect::<Vec<_>>()
+    );
+    let losing = tracks.iter().find(|t| t.title == "Losing My Religion").unwrap();
+    assert_eq!(losing.quality.bit_depth, Some(24));
+    assert_eq!(f.lib.album_of_track(losing.id).unwrap(), Some(hires[0].id));
 }

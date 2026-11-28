@@ -1680,7 +1680,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
- "directories",
  "qobux-library",
  "qobux-player",
 ]
@@ -1692,6 +1691,7 @@ dependencies = [
  "anyhow",
  "async-channel",
  "gtk4",
+ "image",
  "libadwaita",
  "qobux-art",
  "qobux-library",
@@ -1702,6 +1702,7 @@ dependencies = [
 name = "qobux-library"
 version = "0.1.0"
 dependencies = [
+ "directories",
  "image",
  "lofty",
  "notify",

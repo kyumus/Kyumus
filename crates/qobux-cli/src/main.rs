@@ -58,7 +58,7 @@ enum OutputKind {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
-        Command::Library(cmd) => library::run(cmd, &library::Paths::resolve(cli.data_dir)?),
+        Command::Library(cmd) => library::run(cmd, &library::resolve_paths(cli.data_dir)?),
         Command::Devices => devices(),
         Command::Play {
             output,

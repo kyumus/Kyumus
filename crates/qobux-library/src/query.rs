@@ -89,6 +89,9 @@ pub struct VariantDetail {
 #[derive(Debug, Clone)]
 pub struct AlbumDetail {
     pub summary: AlbumSummary,
+    /// Credited album artists as (artist ID, name), in credit order. Empty
+    /// for compilations.
+    pub artists: Vec<(i64, String)>,
     pub genres: Vec<String>,
     pub release_type: Option<String>,
     /// Best variant first.
@@ -116,6 +119,10 @@ pub struct SearchHit {
     pub id: i64,
     pub label: String,
     pub detail: String,
+    /// The album to open: the album itself, or a track's album.
+    pub album_id: Option<i64>,
+    /// The album's cover, or an artist's newest cover.
+    pub art: Option<ArtRef>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -136,19 +143,30 @@ pub struct Stats {
     pub codecs: Vec<(String, u64)>,
 }
 
-const ALBUM_SUMMARY_SQL: &str = "
+pub(crate) const ALBUM_SUMMARY_SQL: &str = "
     SELECT a.id, a.title, a.artist_display, a.year, a.is_compilation,
-           (SELECT COUNT(*) FROM tracks t WHERE t.variant_id = best.id),
-           (SELECT COUNT(*) FROM variants v WHERE v.album_id = a.id),
+           a.track_count, a.variant_count,
            best.codec, best.lossless, best.max_sample_rate, best.max_bit_depth,
            art.hash, art.palette
       FROM albums a
-      JOIN variants best ON best.id = (
-            SELECT id FROM variants v WHERE v.album_id = a.id
-             ORDER BY v.lossless DESC, v.max_bit_depth DESC, v.max_sample_rate DESC LIMIT 1)
+      JOIN variants best ON best.id = a.best_variant_id
       LEFT JOIN artwork art ON art.id = a.art_id";
 
-fn album_summary(r: &Row) -> rusqlite::Result<AlbumSummary> {
+pub(crate) fn art_ref(hash: Option<String>, palette: Option<String>) -> Option<ArtRef> {
+    hash.map(|hash| ArtRef {
+        hash,
+        palette: Palette::parse(palette.as_deref().unwrap_or("")),
+    })
+}
+
+/// `hash U+001F palette`, as packed by a scalar subquery.
+fn packed_art(packed: Option<String>) -> Option<ArtRef> {
+    let packed = packed?;
+    let (hash, palette) = packed.split_once('\u{1f}')?;
+    art_ref(Some(hash.to_owned()), Some(palette.to_owned()))
+}
+
+pub(crate) fn album_summary(r: &Row) -> rusqlite::Result<AlbumSummary> {
     let hash: Option<String> = r.get(11)?;
     let palette: Option<String> = r.get(12)?;
     Ok(AlbumSummary {
@@ -266,8 +284,17 @@ impl Library {
                 })?
                 .collect::<rusqlite::Result<_>>()?;
         }
+        let artists = self
+            .conn
+            .prepare_cached(
+                "SELECT ar.id, ar.name FROM album_artists aa JOIN artists ar ON ar.id = aa.artist_id
+                  WHERE aa.album_id = ?1 ORDER BY aa.position",
+            )?
+            .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
         Ok(Some(AlbumDetail {
             summary,
+            artists,
             genres,
             release_type,
             variants,
@@ -294,26 +321,49 @@ impl Library {
 
         let mut artists = self.conn.prepare_cached(
             "SELECT ar.id, ar.name,
-                    (SELECT COUNT(*) FROM album_artists aa WHERE aa.artist_id = ar.id)
+                    (SELECT COUNT(*) FROM album_artists aa WHERE aa.artist_id = ar.id),
+                    (SELECT COUNT(DISTINCT v.album_id) FROM track_artists ta
+                       JOIN tracks t ON t.id = ta.track_id JOIN variants v ON v.id = t.variant_id
+                      WHERE ta.artist_id = ar.id),
+                    COALESCE(
+                      (SELECT art.hash || char(31) || art.palette
+                         FROM album_artists aa JOIN albums a2 ON a2.id = aa.album_id
+                         JOIN artwork art ON art.id = a2.art_id
+                        WHERE aa.artist_id = ar.id
+                        ORDER BY a2.year IS NULL, a2.year DESC LIMIT 1),
+                      (SELECT art.hash || char(31) || art.palette
+                         FROM track_artists ta JOIN tracks t ON t.id = ta.track_id
+                         JOIN variants v ON v.id = t.variant_id
+                         JOIN albums a2 ON a2.id = v.album_id
+                         JOIN artwork art ON art.id = a2.art_id
+                        WHERE ta.artist_id = ar.id LIMIT 1))
                FROM search s JOIN artists ar ON ar.id = s.ref_id
               WHERE search MATCH ?1 AND s.kind = 'artist'
               ORDER BY rank LIMIT ?2",
         )?;
         for row in artists.query_map(params![fts, limit_per_kind], |r| {
             let albums: u32 = r.get(2)?;
+            let appears: u32 = r.get(3)?;
             Ok(SearchHit {
                 kind: SearchKind::Artist,
                 id: r.get(0)?,
                 label: r.get(1)?,
-                detail: format!("{albums} album{}", if albums == 1 { "" } else { "s" }),
+                detail: if albums > 0 || appears == 0 {
+                    format!("{albums} album{}", if albums == 1 { "" } else { "s" })
+                } else {
+                    format!("appears on {appears}")
+                },
+                album_id: None,
+                art: packed_art(r.get(4)?),
             })
         })? {
             out.push(row?);
         }
 
         let mut albums = self.conn.prepare_cached(
-            "SELECT a.id, a.title, a.artist_display, a.year
+            "SELECT a.id, a.title, a.artist_display, a.year, art.hash, art.palette
                FROM search s JOIN albums a ON a.id = s.ref_id
+               LEFT JOIN artwork art ON art.id = a.art_id
               WHERE search MATCH ?1 AND s.kind = 'album'
               ORDER BY rank LIMIT ?2",
         )?;
@@ -325,6 +375,8 @@ impl Library {
                 id: r.get(0)?,
                 label: r.get(1)?,
                 detail: year.map_or(artist.clone(), |y| format!("{artist} · {y}")),
+                album_id: Some(r.get(0)?),
+                art: art_ref(r.get(4)?, r.get(5)?),
             })
         })? {
             out.push(row?);
@@ -332,11 +384,12 @@ impl Library {
 
         // One hit per (title, album) even when several variants hold the track.
         let mut tracks = self.conn.prepare_cached(
-            "SELECT MIN(t.id), t.title, t.artist_display, a.title
+            "SELECT MIN(t.id), t.title, t.artist_display, a.title, a.id, art.hash, art.palette
                FROM search s
                JOIN tracks t ON t.id = s.ref_id
                JOIN variants v ON v.id = t.variant_id
                JOIN albums a ON a.id = v.album_id
+               LEFT JOIN artwork art ON art.id = a.art_id
               WHERE search MATCH ?1 AND s.kind = 'track'
               GROUP BY lower(t.title), a.id
               ORDER BY MIN(rank) LIMIT ?2",
@@ -347,6 +400,8 @@ impl Library {
                 id: r.get(0)?,
                 label: r.get(1)?,
                 detail: format!("{} · {}", r.get::<_, String>(2)?, r.get::<_, String>(3)?),
+                album_id: Some(r.get(4)?),
+                art: art_ref(r.get(5)?, r.get(6)?),
             })
         })? {
             out.push(row?);

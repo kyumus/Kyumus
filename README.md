@@ -2,7 +2,7 @@
 
 An art-first, bit-perfect music player for Linux, written in Rust with GTK4 and libadwaita. It plays music you own, including Qobuz purchases downloaded from qobuz.com.
 
-Status: Phase 1 (library core). See [ROADMAP.md](ROADMAP.md), [docs/phase-0-report.md](docs/phase-0-report.md) and [docs/phase-1-report.md](docs/phase-1-report.md).
+Status: Phase 2 (browsing app). See [ROADMAP.md](ROADMAP.md) and the reports in [docs/](docs/).
 
 ## Layout
 
@@ -11,15 +11,15 @@ Status: Phase 1 (library core). See [ROADMAP.md](ROADMAP.md), [docs/phase-0-repo
 | `qobux-player` | GStreamer playback, output modes, signal-path / bit-perfect checks |
 | `qobux-library` | Scanning, album/variant grouping, SQLite + FTS5 index, cover selection, folder watching |
 | `qobux-art` | Cover finding, decoding, caching and palettes |
-| `qobux-gtk` | The app (`qobux` binary) |
+| `qobux-gtk` | The app (`qobux` binary): browsing, search, album and artist pages |
 | `qobux-cli` | Command-line tools: `library …`, `devices`, `play`, `gen-tones` |
 
 ## Building
 
-Needs GTK ≥ 4.14, libadwaita ≥ 1.6, GStreamer ≥ 1.24 (with base and good plugins) and Rust ≥ 1.90.
+Needs GTK ≥ 4.16, libadwaita ≥ 1.7, GStreamer ≥ 1.24 (with base and good plugins) and Rust ≥ 1.90.
 
 ```sh
-cargo run --release -p qobux-gtk -- ~/Music
+cargo run --release -p qobux-gtk   # first run asks for your music folder
 cargo run -p qobux-cli -- devices
 
 # Library index (stored in ~/.local/share/qobux and ~/.cache/qobux)

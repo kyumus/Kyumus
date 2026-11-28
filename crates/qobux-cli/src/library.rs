@@ -7,7 +7,10 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use clap::{Subcommand, ValueEnum};
-use qobux_library::{AlbumSort, Library, Phase, Progress, ScanReport, SearchKind, Watcher};
+use qobux_library::{
+    AlbumQuery, AlbumScope, AlbumSort, ArtistRole, FormatFilter, Library, Phase, Progress,
+    ScanReport, SearchKind, Watcher,
+};
 
 #[derive(Subcommand)]
 pub enum LibraryCommand {
@@ -29,7 +32,25 @@ pub enum LibraryCommand {
         limit: u32,
         #[arg(long, default_value_t = 0)]
         offset: u32,
+        /// Only albums whose best copy is in this format class.
+        #[arg(long, value_enum, default_value_t = Format::All)]
+        format: Format,
+        /// Only albums by this artist ID.
+        #[arg(long)]
+        artist: Option<i64>,
+        /// Only albums with tracks in this genre ID.
+        #[arg(long)]
+        genre: Option<i64>,
     },
+    /// List album artists (or composers) with album counts.
+    Artists {
+        #[arg(long)]
+        composers: bool,
+    },
+    /// List genres with album counts.
+    Genres,
+    /// A composer's works and the albums recording them.
+    Works { composer: i64 },
     /// Show one album with its variants and tracks.
     Album { id: i64 },
     /// Search artists, albums and tracks.
@@ -43,6 +64,14 @@ pub enum LibraryCommand {
 }
 
 #[derive(Clone, Copy, ValueEnum)]
+pub enum Format {
+    All,
+    Hires,
+    Cd,
+    Lossy,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
 pub enum Sort {
     Artist,
     Title,
@@ -50,28 +79,10 @@ pub enum Sort {
     Added,
 }
 
-pub struct Paths {
-    pub db: PathBuf,
-    pub cache: PathBuf,
-}
+pub use qobux_library::Paths;
 
-impl Paths {
-    /// `$XDG_DATA_HOME/qobux/library.db` and `$XDG_CACHE_HOME/qobux`, unless
-    /// `--data-dir` overrides both.
-    pub fn resolve(data_dir: Option<PathBuf>) -> Result<Self> {
-        if let Some(d) = data_dir {
-            return Ok(Self {
-                db: d.join("library.db"),
-                cache: d.join("cache"),
-            });
-        }
-        let dirs = directories::ProjectDirs::from("io.github", "qobux", "Qobux")
-            .context("no home directory to keep the library in")?;
-        Ok(Self {
-            db: dirs.data_dir().join("library.db"),
-            cache: dirs.cache_dir().to_path_buf(),
-        })
-    }
+pub fn resolve_paths(data_dir: Option<PathBuf>) -> Result<Paths> {
+    Paths::resolve(data_dir).context("no home directory to keep the library in")
 }
 
 pub fn run(cmd: LibraryCommand, paths: &Paths) -> Result<()> {
@@ -115,6 +126,9 @@ pub fn run(cmd: LibraryCommand, paths: &Paths) -> Result<()> {
             sort,
             limit,
             offset,
+            format,
+            artist,
+            genre,
         } => {
             let sort = match sort {
                 Sort::Artist => AlbumSort::Artist,
@@ -122,7 +136,26 @@ pub fn run(cmd: LibraryCommand, paths: &Paths) -> Result<()> {
                 Sort::Year => AlbumSort::Year,
                 Sort::Added => AlbumSort::RecentlyAdded,
             };
-            for a in lib.albums(sort, limit, offset)? {
+            let filter = match format {
+                Format::All => FormatFilter::All,
+                Format::Hires => FormatFilter::HiRes,
+                Format::Cd => FormatFilter::Cd,
+                Format::Lossy => FormatFilter::Lossy,
+            };
+            let scope = match (artist, genre) {
+                (Some(id), _) => AlbumScope::Artist(id),
+                (_, Some(id)) => AlbumScope::Genre(id),
+                _ => AlbumScope::All,
+            };
+            let start = std::time::Instant::now();
+            let all = lib.album_list(&AlbumQuery {
+                sort,
+                filter,
+                scope,
+            })?;
+            let took = start.elapsed();
+            let total = all.len();
+            for a in all.into_iter().skip(offset as usize).take(limit as usize) {
                 let year = a.year.map_or("    ".into(), |y| y.to_string());
                 let hires = if a.best.is_hi_res() { "Hi-Res" } else { "" };
                 let more = if a.variants > 1 {
@@ -139,6 +172,50 @@ pub fn run(cmd: LibraryCommand, paths: &Paths) -> Result<()> {
                     a.best.to_string()
                 );
             }
+            eprintln!("{total} albums in {took:.2?}");
+        }
+        LibraryCommand::Artists { composers } => {
+            let start = std::time::Instant::now();
+            let role = if composers {
+                ArtistRole::Composer
+            } else {
+                ArtistRole::AlbumArtist
+            };
+            let artists = lib.artists(role)?;
+            let took = start.elapsed();
+            for a in &artists {
+                let art = if a.art.is_some() { ' ' } else { '·' };
+                println!("{:>6} {art} {:<40.40} {:>4}", a.id, a.name, a.albums);
+            }
+            eprintln!("{} artists in {took:.2?}", artists.len());
+        }
+        LibraryCommand::Genres => {
+            let start = std::time::Instant::now();
+            let genres = lib.genres()?;
+            let took = start.elapsed();
+            for g in &genres {
+                println!("{:>6}  {:<40.40} {:>4}", g.id, g.name, g.albums);
+            }
+            eprintln!("{} genres in {took:.2?}", genres.len());
+        }
+        LibraryCommand::Works { composer } => {
+            let start = std::time::Instant::now();
+            let works = lib.works(composer)?;
+            let took = start.elapsed();
+            for w in &works {
+                println!("{}", w.title);
+                for r in &w.recordings {
+                    let year = r.year.map_or("    ".into(), |y| y.to_string());
+                    println!(
+                        "    {year}  {} — {}  ({} track{})",
+                        r.artist,
+                        r.album,
+                        r.tracks,
+                        if r.tracks == 1 { "" } else { "s" }
+                    );
+                }
+            }
+            eprintln!("{} works in {took:.2?}", works.len());
         }
         LibraryCommand::Album { id } => album(&lib, id)?,
         LibraryCommand::Search { query, limit } => {

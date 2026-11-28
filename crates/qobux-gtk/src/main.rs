@@ -1,68 +1,110 @@
-//! Qobux GTK application. Phase 0: a scrolling grid of album covers from a
-//! local folder, to settle the Tokio ↔ GLib and GObject patterns.
+//! Qobux: an art-first, bit-perfect player for the music you own.
 //!
-//! Usage: `qobux [MUSIC_FOLDER]` (defaults to `~/Music`).
+//! Usage: `qobux [--data-dir DIR]`
+//!
+//! Development options (for screenshots and timing):
+//! `--open album:ID|artist:ID|genre:ID|section:NAME|search:TEXT` (repeatable),
+//! `--size WxH`, `--dark`, `--light`, `--screenshot FILE.png` (then quit),
+//! `--no-scan` (leave the index as it is), `--open bench:` (scroll benchmark),
+//! and `QOBUX_DEBUG=1` to print page timings.
 
-mod album_object;
+mod accent;
+mod covers;
+mod ctx;
+mod db;
+mod format;
+mod pages;
+mod widgets;
+mod window;
 
+use std::cell::RefCell;
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
-use std::time::{Duration, Instant};
+use std::rc::Rc;
+use std::time::Duration;
 
 use adw::prelude::*;
 use adw::{gio, glib};
-use gtk::gdk;
-use qobux_art::Rgba;
-use qobux_library::AlbumFolder;
-use tokio::sync::Semaphore;
+use gtk::{gdk, graphene};
+use qobux_library::Paths;
 
-use crate::album_object::AlbumObject;
+use crate::db::{Command, Db, Scanner};
+use crate::window::Section;
 
 /// Placeholder ID until the project picks its own reverse-DNS name.
 const APP_ID: &str = "io.github.qobux.Qobux";
-/// Decoded cover size in pixels. 2× the tile size so HiDPI stays sharp.
-const COVER_PX: u32 = 400;
-const TILE_PX: i32 = 200;
-/// Parallel cover decodes.
-const DECODERS: usize = 8;
+const CSS: &str = include_str!("style.css");
 
-const CSS: &str = "
-.album-cover {
-    border-radius: 12px;
-    background-color: alpha(currentColor, 0.08);
-}
-.album-tile { padding: 6px; }
-";
-
-enum Msg {
-    Albums(Vec<AlbumFolder>, Duration),
-    Cover(u32, Rgba),
-    Done(Duration),
+#[derive(Default, Clone)]
+struct Opts {
+    data_dir: Option<PathBuf>,
+    open: Vec<String>,
+    size: Option<(i32, i32)>,
+    scheme: Option<adw::ColorScheme>,
+    screenshot: Option<PathBuf>,
+    no_scan: bool,
 }
 
-/// One Tokio runtime for background work. GTK owns the main thread; results
-/// come back through an `async_channel` read by `glib::spawn_future_local`.
-fn runtime() -> &'static tokio::runtime::Runtime {
-    static RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
-    RT.get_or_init(|| {
-        tokio::runtime::Builder::new_multi_thread()
-            .thread_name("qobux-worker")
-            .build()
-            .expect("tokio runtime")
-    })
+fn parse_args() -> Result<Opts, String> {
+    let mut o = Opts::default();
+    let mut args = std::env::args().skip(1);
+    while let Some(a) = args.next() {
+        let mut value = |name: &str| args.next().ok_or(format!("{name} needs a value"));
+        match a.as_str() {
+            "--data-dir" => o.data_dir = Some(value("--data-dir")?.into()),
+            "--open" => o.open.push(value("--open")?),
+            "--screenshot" => o.screenshot = Some(value("--screenshot")?.into()),
+            "--size" => {
+                let v = value("--size")?;
+                let (w, h) = v.split_once('x').ok_or("--size is WxH")?;
+                o.size = Some((
+                    w.parse().map_err(|_| "bad width")?,
+                    h.parse().map_err(|_| "bad height")?,
+                ));
+            }
+            "--no-scan" => o.no_scan = true,
+            "--dark" => o.scheme = Some(adw::ColorScheme::ForceDark),
+            "--light" => o.scheme = Some(adw::ColorScheme::ForceLight),
+            "-h" | "--help" => {
+                println!("usage: qobux [--data-dir DIR]");
+                std::process::exit(0);
+            }
+            other => return Err(format!("unknown option {other}")),
+        }
+    }
+    Ok(o)
 }
 
 fn main() -> glib::ExitCode {
-    let root = std::env::args_os()
-        .nth(1)
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Music")))
-        .unwrap_or_else(|| PathBuf::from("."));
-
-    let app = adw::Application::builder().application_id(APP_ID).build();
+    let opts = match parse_args() {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("qobux: {e}");
+            return glib::ExitCode::FAILURE;
+        }
+    };
+    let mut flags = gio::ApplicationFlags::empty();
+    if opts.screenshot.is_some() {
+        // Don't hand off to an already-running instance.
+        flags |= gio::ApplicationFlags::NON_UNIQUE;
+    }
+    let app = adw::Application::builder()
+        .application_id(APP_ID)
+        .flags(flags)
+        .build();
     app.connect_startup(|_| load_css());
-    app.connect_activate(move |app| build_window(app, root.clone()));
-    // Arguments are handled above, so GApplication doesn't need to see them.
+    let window: Rc<RefCell<Option<Rc<window::Window>>>> = Rc::default();
+    app.connect_activate(move |app| {
+        if let Some(w) = window.borrow().as_ref() {
+            w.present();
+            return;
+        }
+        match start(app, &opts) {
+            Ok(w) => {
+                window.replace(Some(w));
+            }
+            Err(e) => fatal(app, &format!("{e:#}")),
+        }
+    });
     app.run_with_args::<&str>(&[])
 }
 
@@ -74,167 +116,193 @@ fn load_css() {
         &provider,
         gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
     );
+    accent::init();
 }
 
-fn build_window(app: &adw::Application, root: PathBuf) {
-    let store = gio::ListStore::new::<AlbumObject>();
-    let title = adw::WindowTitle::new("Albums", &root.to_string_lossy());
+fn start(app: &adw::Application, opts: &Opts) -> anyhow::Result<Rc<window::Window>> {
+    if let Some(scheme) = opts.scheme {
+        adw::StyleManager::default().set_color_scheme(scheme);
+    }
+    let paths = Paths::resolve(opts.data_dir.clone())
+        .ok_or_else(|| anyhow::anyhow!("no home directory to keep the library in"))?;
+    let db = Db::open(&paths)?;
+    covers::init(qobux_library::ArtCache::new(paths.cache.join("covers"))?);
+    let (scanner, events) = Scanner::start(paths);
+    if !opts.no_scan {
+        scanner.send(Command::ScanAll);
+    }
 
-    let header = adw::HeaderBar::new();
-    header.set_title_widget(Some(&title));
+    let win = window::build(app, db, scanner);
+    if let Some((w, h)) = opts.size {
+        win.ctx.window.set_default_size(w, h);
+    }
+    win.show_section(Section::Albums);
+    win.present();
 
-    let grid = gtk::GridView::builder()
-        .model(&gtk::NoSelection::new(Some(store.clone())))
-        .factory(&tile_factory())
-        .min_columns(2)
-        .max_columns(16)
+    let w = win.clone();
+    glib::spawn_future_local(async move {
+        while let Ok(event) = events.recv().await {
+            w.handle(event);
+        }
+    });
+
+    if !opts.open.is_empty() || opts.screenshot.is_some() {
+        script(win.clone(), opts.open.clone(), opts.screenshot.clone());
+    }
+    Ok(win)
+}
+
+/// Development helper: open pages in order, then optionally save a
+/// screenshot of the window and quit.
+fn script(win: Rc<window::Window>, open: Vec<String>, shot: Option<PathBuf>) {
+    glib::spawn_future_local(async move {
+        glib::timeout_future(Duration::from_millis(600)).await;
+        for spec in open {
+            let (kind, arg) = spec.split_once(':').unwrap_or((spec.as_str(), ""));
+            let id = arg.parse::<i64>().ok();
+            match (kind, id) {
+                ("album", Some(id)) => ctx::open_album(&win.ctx, id),
+                ("artist", Some(id)) => ctx::open_artist(&win.ctx, id),
+                ("genre", Some(id)) => ctx::open_genre(&win.ctx, id, "Genre"),
+                ("section", _) => match Section::from_name(arg) {
+                    Some(s) => win.show_section(s),
+                    None => eprintln!("unknown section {arg}"),
+                },
+                ("search", _) => win.search_entry.set_text(arg),
+                ("bench", _) => bench_scroll(&win).await,
+                _ => eprintln!("cannot open {spec}"),
+            }
+            glib::timeout_future(Duration::from_millis(500)).await;
+        }
+        let Some(path) = shot else { return };
+        // Let covers decode and fades finish.
+        glib::timeout_future(Duration::from_millis(1500)).await;
+        match screenshot(&win.ctx.window, &path) {
+            Ok(()) => eprintln!("saved {}", path.display()),
+            Err(e) => eprintln!("screenshot failed: {e:#}"),
+        }
+        if let Some(app) = win.ctx.window.application() {
+            app.quit();
+        }
+    });
+}
+
+/// Development helper: scroll the visible page's grid top to bottom over
+/// ten seconds, then report frame timing and memory.
+async fn bench_scroll(win: &window::Window) {
+    let Some(scroller) = win
+        .ctx
+        .nav
+        .visible_page()
+        .and_then(|p| find::<gtk::ScrolledWindow>(p.upcast_ref()))
+    else {
+        return eprintln!("bench: no scrolling view");
+    };
+    let adj = scroller.vadjustment();
+    let frames: Rc<RefCell<Vec<i64>>> = Rc::default();
+    let (tx, rx) = async_channel::bounded::<()>(1);
+    let start = Rc::new(std::cell::Cell::new(None::<i64>));
+    let f = frames.clone();
+    scroller.add_tick_callback(move |_, clock| {
+        let now = clock.frame_time();
+        let t0 = *start.get().get_or_insert(now);
+        start.set(Some(t0));
+        f.borrow_mut().push(now);
+        let progress = (now - t0) as f64 / 10_000_000.0;
+        adj.set_value(progress.min(1.0) * (adj.upper() - adj.page_size()));
+        if progress >= 1.0 {
+            let _ = tx.try_send(());
+            glib::ControlFlow::Break
+        } else {
+            glib::ControlFlow::Continue
+        }
+    });
+    let _ = rx.recv().await;
+    let frames = frames.borrow();
+    let gaps: Vec<f64> = frames
+        .windows(2)
+        .map(|w| (w[1] - w[0]) as f64 / 1000.0)
+        .collect();
+    let mut sorted = gaps.clone();
+    sorted.sort_by(f64::total_cmp);
+    let pct = |p: f64| {
+        sorted
+            .get(((sorted.len() as f64 - 1.0) * p) as usize)
+            .copied()
+            .unwrap_or(0.0)
+    };
+    let secs = gaps.iter().sum::<f64>() / 1000.0;
+    let rss = std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|s| {
+            s.lines()
+                .find(|l| l.starts_with("VmRSS"))
+                .map(str::to_owned)
+        })
+        .unwrap_or_default();
+    eprintln!(
+        "bench: {} frames in {secs:.1} s = {:.1} fps; frame ms p50 {:.1}, p95 {:.1}, p99 {:.1}, max {:.1}; {}",
+        gaps.len(),
+        gaps.len() as f64 / secs,
+        pct(0.5),
+        pct(0.95),
+        pct(0.99),
+        pct(1.0),
+        rss.split_whitespace().skip(1).collect::<Vec<_>>().join(" ")
+    );
+}
+
+fn find<T: IsA<gtk::Widget>>(w: &gtk::Widget) -> Option<T> {
+    if let Some(t) = w.downcast_ref::<T>() {
+        return Some(t.clone());
+    }
+    let mut child = w.first_child();
+    while let Some(c) = child {
+        if let Some(t) = find::<T>(&c) {
+            return Some(t);
+        }
+        child = c.next_sibling();
+    }
+    None
+}
+
+fn screenshot(window: &adw::ApplicationWindow, path: &std::path::Path) -> anyhow::Result<()> {
+    let content = window
+        .content()
+        .ok_or_else(|| anyhow::anyhow!("window has no content"))?;
+    let (w, h) = (content.width() as f32, content.height() as f32);
+    let snapshot = gtk::Snapshot::new();
+    let bg = if adw::StyleManager::default().is_dark() {
+        gdk::RGBA::new(0.133, 0.133, 0.149, 1.0)
+    } else {
+        gdk::RGBA::new(0.98, 0.98, 0.984, 1.0)
+    };
+    snapshot.append_color(&bg, &graphene::Rect::new(0.0, 0.0, w, h));
+    gtk::WidgetPaintable::new(Some(&content)).snapshot(&snapshot, w as f64, h as f64);
+    let node = snapshot
+        .to_node()
+        .ok_or_else(|| anyhow::anyhow!("nothing drawn"))?;
+    let renderer = window
+        .renderer()
+        .ok_or_else(|| anyhow::anyhow!("window not realized"))?;
+    let texture = renderer.render_texture(&node, Some(&graphene::Rect::new(0.0, 0.0, w, h)));
+    texture.save_to_png(path)?;
+    Ok(())
+}
+
+fn fatal(app: &adw::Application, msg: &str) {
+    eprintln!("qobux: {msg}");
+    let status = adw::StatusPage::builder()
+        .icon_name("dialog-error-symbolic")
+        .title("Qobux Could Not Start")
+        .description(glib::markup_escape_text(msg).as_str())
         .build();
-    let scroller = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .child(&grid)
-        .vexpand(true)
-        .build();
-
-    let view = adw::ToolbarView::new();
-    view.add_top_bar(&header);
-    view.set_content(Some(&scroller));
-
-    let window = adw::ApplicationWindow::builder()
+    adw::ApplicationWindow::builder()
         .application(app)
         .title("Qobux")
-        .default_width(1280)
-        .default_height(860)
-        .content(&view)
-        .build();
-    window.present();
-
-    let rx = spawn_scan(root);
-    glib::spawn_future_local(async move {
-        while let Ok(msg) = rx.recv().await {
-            match msg {
-                Msg::Albums(albums, took) => {
-                    let items: Vec<AlbumObject> = albums
-                        .iter()
-                        .map(|a| {
-                            let (artist, title) = a.guess_artist_title();
-                            AlbumObject::new(&artist, &title)
-                        })
-                        .collect();
-                    store.extend_from_slice(&items);
-                    title.set_subtitle(&format!("{} albums", items.len()));
-                    eprintln!("scan: {} album folders in {took:.2?}", items.len());
-                }
-                Msg::Cover(index, rgba) => {
-                    if let Some(album) = store.item(index).and_downcast::<AlbumObject>() {
-                        album.set_cover(Some(texture(rgba)));
-                    }
-                }
-                Msg::Done(took) => eprintln!("covers: all decoded in {took:.2?}"),
-            }
-        }
-    });
-}
-
-fn texture(rgba: Rgba) -> gdk::Texture {
-    let stride = rgba.width as usize * 4;
-    gdk::MemoryTexture::new(
-        rgba.width as i32,
-        rgba.height as i32,
-        gdk::MemoryFormat::R8g8b8a8,
-        &glib::Bytes::from_owned(rgba.pixels),
-        stride,
-    )
-    .upcast()
-}
-
-/// Walk the folder, then decode covers in parallel. Runs entirely on the
-/// Tokio runtime and reports back over the returned channel.
-fn spawn_scan(root: PathBuf) -> async_channel::Receiver<Msg> {
-    let (tx, rx) = async_channel::unbounded();
-    runtime().spawn(async move {
-        let start = Instant::now();
-        let albums = tokio::task::spawn_blocking(move || qobux_library::album_folders(&root))
-            .await
-            .unwrap_or_default();
-        if tx
-            .send(Msg::Albums(albums.clone(), start.elapsed()))
-            .await
-            .is_err()
-        {
-            return;
-        }
-
-        let permits = Arc::new(Semaphore::new(DECODERS));
-        let mut jobs = Vec::with_capacity(albums.len());
-        for (i, album) in albums.into_iter().enumerate() {
-            let Ok(permit) = permits.clone().acquire_owned().await else {
-                break;
-            };
-            let tx = tx.clone();
-            jobs.push(tokio::task::spawn_blocking(move || {
-                let _permit = permit;
-                match qobux_art::load_album_square(&album.path, &album.first_track, COVER_PX) {
-                    Ok(rgba) => {
-                        let _ = tx.send_blocking(Msg::Cover(i as u32, rgba));
-                    }
-                    Err(e) => eprintln!("cover: {}: {e:#}", album.name),
-                }
-            }));
-        }
-        for job in jobs {
-            let _ = job.await;
-        }
-        let _ = tx.send(Msg::Done(start.elapsed())).await;
-    });
-    rx
-}
-
-fn tile_factory() -> gtk::SignalListItemFactory {
-    let factory = gtk::SignalListItemFactory::new();
-    factory.connect_setup(|_, item| {
-        let item = item.downcast_ref::<gtk::ListItem>().expect("ListItem");
-
-        let picture = gtk::Picture::builder()
-            .content_fit(gtk::ContentFit::Cover)
-            .can_shrink(true)
-            .width_request(TILE_PX)
-            .height_request(TILE_PX)
-            .overflow(gtk::Overflow::Hidden)
-            .css_classes(["album-cover"])
-            .build();
-        let title = gtk::Label::builder()
-            .xalign(0.0)
-            .ellipsize(gtk::pango::EllipsizeMode::End)
-            .css_classes(["heading"])
-            .build();
-        let artist = gtk::Label::builder()
-            .xalign(0.0)
-            .ellipsize(gtk::pango::EllipsizeMode::End)
-            .css_classes(["dim-label", "caption"])
-            .build();
-
-        let tile = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(4)
-            .css_classes(["album-tile"])
-            .build();
-        tile.append(&picture);
-        tile.append(&title);
-        tile.append(&artist);
-        item.set_child(Some(&tile));
-
-        // Expressions follow the item as the view recycles tiles, so there is
-        // no manual bind/unbind bookkeeping.
-        let album = item.property_expression("item");
-        album
-            .chain_property::<AlbumObject>("cover")
-            .bind(&picture, "paintable", gtk::Widget::NONE);
-        album
-            .chain_property::<AlbumObject>("title")
-            .bind(&title, "label", gtk::Widget::NONE);
-        album
-            .chain_property::<AlbumObject>("artist")
-            .bind(&artist, "label", gtk::Widget::NONE);
-    });
-    factory
+        .default_width(600)
+        .default_height(400)
+        .content(&status)
+        .build()
+        .present();
 }

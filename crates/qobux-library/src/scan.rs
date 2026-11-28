@@ -472,7 +472,7 @@ impl<'a> Writer<'a> {
             .tx
             .prepare_cached(
                 "INSERT INTO artists(key, name, sort_name) VALUES (?1, ?2, ?3)
-             ON CONFLICT(key) DO UPDATE SET key = key RETURNING id",
+             ON CONFLICT(key) DO UPDATE SET sort_name = excluded.sort_name RETURNING id",
             )?
             .query_row(params![key, name, normalize::sort_name(name)], |r| r.get(0))?;
         self.artists.insert(key, id);
@@ -643,6 +643,7 @@ fn collect_garbage(tx: &Transaction) -> Result<()> {
          DELETE FROM genres WHERE NOT EXISTS (SELECT 1 FROM track_genres WHERE genre_id = genres.id);
          DELETE FROM artwork WHERE NOT EXISTS (SELECT 1 FROM albums WHERE art_id = artwork.id);",
     )?;
+    tx.execute_batch(crate::schema::REFRESH_ALBUM_AGGREGATES)?;
     Ok(())
 }
 
