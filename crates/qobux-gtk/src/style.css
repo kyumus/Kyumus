@@ -242,3 +242,26 @@ row.playing label.caption {
 .import-track {
   padding: 6px 12px;
 }
+
+/* Playlists */
+.playlist-row { min-height: 42px; }
+.playlist-row.missing > :not(button) { opacity: 0.5; }
+
+/* Lyrics */
+.lyrics { padding: 0 6px; }
+.lyric-line { padding: 4px 10px; border-radius: 10px; font-weight: 600; }
+.lyric-line label { font-size: 1.25em; }
+.lyric-line.synced { opacity: 0.45; transition: opacity 250ms ease-out; }
+.lyric-line.synced.past { opacity: 0.3; }
+.lyric-line.synced.current { opacity: 1; }
+.lyric-line.gap { min-height: 12px; }
+@media (prefers-reduced-motion: reduce) {
+  .lyric-line.synced { transition: none; }
+}
+
+/* High contrast (the window gets .high-contrast): no faded text. */
+.high-contrast .lyric-line.synced, .high-contrast .lyric-line.synced.past { opacity: 0.8; }
+.high-contrast .lyric-line.synced.current { opacity: 1; }
+.high-contrast .lyric-line.synced.current label { text-decoration-line: underline; }
+.high-contrast .playlist-row.missing > :not(button) { opacity: 0.85; }
+.high-contrast .drop-zone { border-color: currentColor; }

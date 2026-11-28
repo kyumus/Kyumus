@@ -9,6 +9,7 @@ use qobux_library::TrackListRow;
 
 use crate::ctx::{self, Ctx};
 use crate::format;
+use crate::i18n::tr;
 
 const FIRST_CHUNK: usize = 400;
 const CHUNK: usize = 10_000;
@@ -157,7 +158,7 @@ pub fn page(ctx: &Ctx) -> adw::NavigationPage {
     view.add_top_bar(&header);
     view.set_content(Some(&scroller));
     let page = adw::NavigationPage::builder()
-        .title("Tracks")
+        .title(tr("Tracks"))
         .tag("tracks")
         .child(&view)
         .build();

@@ -23,6 +23,8 @@ pub struct Settings {
     pub replaygain: String,
     pub volume: f64,
     pub repeat: String,
+    /// Look tracks without lyrics up on LRCLIB.
+    pub lyrics_online: bool,
 }
 
 impl Default for Settings {
@@ -32,6 +34,7 @@ impl Default for Settings {
             replaygain: "off".into(),
             volume: 1.0,
             repeat: "off".into(),
+            lyrics_online: false,
         }
     }
 }
@@ -317,6 +320,11 @@ impl Playback {
         }
         self.save();
         Ok(())
+    }
+
+    pub fn set_lyrics_online(&self, on: bool) {
+        self.0.settings.borrow_mut().lyrics_online = on;
+        self.save();
     }
 
     pub fn set_volume(&self, v: f64) {

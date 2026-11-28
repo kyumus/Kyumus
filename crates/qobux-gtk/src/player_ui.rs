@@ -16,9 +16,11 @@ use qobux_player::{
 use crate::covers::covers;
 use crate::ctx::{self, Ctx};
 use crate::format;
+use crate::i18n::tr;
 use crate::playback::Playback;
 use crate::widgets::backdrop::Backdrop;
 use crate::widgets::cover::CoverImage;
+use crate::widgets::rowkeys::{self, RowKey, RowKeys};
 
 const BAR_COVER: i32 = 48;
 const SHEET_COVER: i32 = 340;
@@ -31,6 +33,8 @@ pub struct PlayerUi {
     pub columns: gtk::Box,
     /// Parts of the bar hidden on narrow windows.
     pub wide_only: Vec<gtk::Widget>,
+    /// Chooses the sheet's queue or lyrics pane ("queue", "lyrics").
+    pub pane: adw::ToggleGroup,
 }
 
 /// Everything that shows "now playing", updated from playback events.
@@ -55,6 +59,7 @@ struct View {
     queue_store: gio::ListStore,
     queue_current: Rc<Cell<Option<usize>>>,
     queue_heading: gtk::Label,
+    lyrics: Rc<crate::lyrics_ui::LyricsView>,
     shown_album: Cell<Option<i64>>,
     accent: RefCell<Option<String>>,
     sheet_root: gtk::Widget,
@@ -66,6 +71,7 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
     // ---- bar ----
     let bar_cover = CoverImage::new(BAR_COVER);
     bar_cover.set_valign(gtk::Align::Center);
+    bar_cover.set_crossfade(true);
     let bar_title = label(&["heading"]);
     let bar_artist = label(&["dim-label", "caption"]);
     let names = gtk::Box::builder()
@@ -104,6 +110,7 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
     let bar_shuffle = shuffle_button(&player);
     let bar_repeat = repeat_button(&player);
     let volume_scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 1.0, 0.02);
+    volume_scale.update_property(&[gtk::accessible::Property::Label("Volume")]);
     volume_scale.set_width_request(160);
     volume_scale.set_value(player.engine().volume());
     {
@@ -138,6 +145,7 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
     // ---- sheet ----
     let sheet_cover = CoverImage::new(SHEET_COVER);
     sheet_cover.add_css_class("hero-cover");
+    sheet_cover.set_crossfade(true);
     sheet_cover.set_halign(gtk::Align::Center);
     let sheet_title = gtk::Label::builder()
         .wrap(true)
@@ -205,21 +213,53 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
     let queue_current: Rc<Cell<Option<usize>>> = Rc::default();
     let queue_view = queue_list(&player, &queue_store, &queue_current);
     let queue_heading = gtk::Label::builder()
-        .label("Queue")
         .xalign(0.0)
         .hexpand(true)
-        .css_classes(["title-4"])
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .css_classes(["dim-label", "caption"])
         .build();
+    let lyrics = crate::lyrics_ui::LyricsView::new(&player);
+    let pane = adw::ToggleGroup::builder().css_classes(["round"]).build();
+    pane.add(
+        adw::Toggle::builder()
+            .name("queue")
+            .label(tr("Queue"))
+            .build(),
+    );
+    pane.add(
+        adw::Toggle::builder()
+            .name("lyrics")
+            .label(tr("Lyrics"))
+            .build(),
+    );
+    pane.set_active_name(Some("queue"));
     let clear = gtk::Button::builder()
-        .label("Clear")
+        .label(tr("Clear"))
         .css_classes(["flat"])
         .build();
     {
         let player = player.clone();
         clear.connect_clicked(move |_| player.engine().clear());
     }
+    let save = gtk::Button::builder()
+        .icon_name("document-save-symbolic")
+        .tooltip_text(tr("Save Queue as Playlist"))
+        .css_classes(["flat"])
+        .build();
+    {
+        let ctx = ctx.clone();
+        save.connect_clicked(move |_| {
+            let ids: Vec<i64> = ctx.player.queue().0.iter().map(|t| t.id).collect();
+            if ids.is_empty() {
+                return;
+            }
+            crate::pages::playlists::add_to_playlist(&ctx, ids);
+        });
+    }
     let queue_header = gtk::Box::builder().spacing(6).build();
+    queue_header.append(&pane);
     queue_header.append(&queue_heading);
+    queue_header.append(&save);
     queue_header.append(&clear);
     // Natural height = the whole queue, so the sheet opens as tall as the
     // window allows; the list scrolls inside whatever it gets.
@@ -236,8 +276,30 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
         .hexpand(true)
         .css_classes(["queue-column"])
         .build();
+    let panes = gtk::Stack::builder()
+        .transition_type(gtk::StackTransitionType::Crossfade)
+        .vexpand(true)
+        .build();
+    panes.add_named(&queue_scroll, Some("queue"));
+    panes.add_named(&lyrics.root, Some("lyrics"));
+    {
+        let (panes, heading, save, clear) = (
+            panes.clone(),
+            queue_heading.clone(),
+            save.clone(),
+            clear.clone(),
+        );
+        pane.connect_active_name_notify(move |g| {
+            let name = g.active_name().unwrap_or_else(|| "queue".into());
+            panes.set_visible_child_name(&name);
+            let queue = name == "queue";
+            heading.set_visible(queue);
+            save.set_visible(queue);
+            clear.set_visible(queue);
+        });
+    }
     right.append(&queue_header);
-    right.append(&queue_scroll);
+    right.append(&panes);
 
     let columns = gtk::Box::builder()
         .spacing(36)
@@ -280,6 +342,7 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
         queue_store,
         queue_current,
         queue_heading,
+        lyrics,
         shown_album: Cell::new(None),
         accent: RefCell::default(),
         sheet_root: sheet.clone().upcast(),
@@ -336,6 +399,7 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
         sheet: sheet.upcast(),
         columns,
         wide_only: vec![tail.upcast(), seek_root.upcast()],
+        pane,
     }
 }
 
@@ -396,7 +460,7 @@ fn transport(player: &Playback, large: bool) -> (gtk::Box, gtk::Button) {
 fn shuffle_button(player: &Playback) -> gtk::ToggleButton {
     let b = gtk::ToggleButton::builder()
         .icon_name("media-playlist-shuffle-symbolic")
-        .tooltip_text("Shuffle")
+        .tooltip_text(tr("Shuffle"))
         .valign(gtk::Align::Center)
         .css_classes(["flat", "circular"])
         .active(player.engine().shuffle())
@@ -433,6 +497,7 @@ impl SeekBar {
     fn new(player: &Playback, large: bool) -> Self {
         let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 1.0, 1.0);
         scale.set_hexpand(true);
+        scale.update_property(&[gtk::accessible::Property::Label("Position")]);
         scale.add_css_class("seek");
         let time = |xalign| {
             gtk::Label::builder()
@@ -536,6 +601,8 @@ impl View {
 
     fn show_track(&self) {
         let current = self.player.current();
+        self.lyrics
+            .show_track(current.as_ref().map(|(_, t)| t.clone()));
         let t = current.as_ref().map(|(_, t)| t);
         let title = t.map_or("", |t| t.title.as_str());
         let artist = t.map_or("", |t| t.artist.as_str());
@@ -557,7 +624,11 @@ impl View {
             self.bar_cover.set_art(art.as_ref());
             self.sheet_cover.set_art(art.as_ref());
             self.show_accent(art.as_ref());
-            self.backdrop.set_texture(None);
+            // Keep the old backdrop until the new one is ready, then
+            // crossfade.
+            if art.is_none() {
+                self.backdrop.set_texture(None);
+            }
             if let Some(art) = art {
                 let backdrop = self.backdrop.downgrade();
                 glib::spawn_future_local(async move {
@@ -673,9 +744,9 @@ impl View {
         self.queue_store
             .splice(0, self.queue_store.n_items(), &objs);
         self.queue_heading.set_label(&if n == 0 {
-            "Queue".to_owned()
+            String::new()
         } else {
-            format!("Queue · {}", format::count(n as u32, "track"))
+            format::count(n as u32, "track")
         });
         self.show_modes();
     }
@@ -713,10 +784,13 @@ fn describe(p: &SignalPath, output: &Output, rg: ReplayGain, volume: f64) -> Pat
     let src = p.source.as_ref().map(short_format).unwrap_or_default();
     let mut lines = Vec::new();
     if let Some(s) = &p.source {
-        lines.push(format!("Source  {s}"));
+        lines.push(crate::i18n::trf("Source  {s}", &[("s", &s)]));
     }
     match &p.hardware {
-        Some((dev, f)) => lines.push(format!("Device  {f}  ({dev})")),
+        Some((dev, f)) => lines.push(crate::i18n::trf(
+            "Device  {f}  ({dev})",
+            &[("f", &f), ("dev", &dev)],
+        )),
         None => lines.push("Device  not reported".into()),
     }
     let mut changes: Vec<String> = match &p.verdict {
@@ -737,7 +811,7 @@ fn describe(p: &SignalPath, output: &Output, rg: ReplayGain, volume: f64) -> Pat
         (
             format!("{src} · {first}"),
             "converted",
-            format!("Converted: {}", changes.join(", ")),
+            crate::i18n::trf("Converted: {0}", &[("0", &changes.join(", "))]),
         )
     } else if p.verdict.is_none() {
         (
@@ -748,17 +822,17 @@ fn describe(p: &SignalPath, output: &Output, rg: ReplayGain, volume: f64) -> Pat
     } else {
         match output {
             Output::Alsa { .. } => (
-                format!("{src} · Bit-perfect"),
+                crate::i18n::trf("{src} · Bit-perfect", &[("src", &src)]),
                 "ok",
                 "Bit-perfect: exclusive access, every sample unchanged".into(),
             ),
             Output::PipeWire => (
-                format!("{src} · Rate-matched"),
+                crate::i18n::trf("{src} · Rate-matched", &[("src", &src)]),
                 "ok",
                 "Rate-matched through PipeWire: no resampling or volume, but not exclusive".into(),
             ),
             _ => (
-                format!("{src} · Unaltered"),
+                crate::i18n::trf("{src} · Unaltered", &[("src", &src)]),
                 "neutral",
                 "Unaltered right now; standard mode may convert when needed".into(),
             ),
@@ -779,8 +853,10 @@ fn queue_list(
     current: &Rc<Cell<Option<usize>>>,
 ) -> gtk::ListView {
     let factory = gtk::SignalListItemFactory::new();
+    let keys = RowKeys::default();
     {
         let player = player.clone();
+        let keys = keys.clone();
         factory.connect_setup(move |_, item| {
             let item = item.downcast_ref::<gtk::ListItem>().expect("ListItem");
             let cover = CoverImage::new(QUEUE_COVER);
@@ -806,6 +882,7 @@ fn queue_list(
             row.append(&time);
             row.append(&remove);
             item.set_child(Some(&row));
+            keys.register(&row, item);
 
             let weak = item.downgrade();
             let p = player.clone();
@@ -853,6 +930,16 @@ fn queue_list(
             ) else {
                 return;
             };
+            {
+                let t = obj.borrow::<QueueTrack>();
+                let label = format!(
+                    "{}, {}, {}",
+                    t.title,
+                    t.artist,
+                    format::track_time(t.duration_ms)
+                );
+                item.set_accessible_label(&label);
+            }
             let t = obj.borrow::<QueueTrack>();
             let mut child = row.first_child();
             if let Some(cover) = child.as_ref().and_then(|c| c.downcast_ref::<CoverImage>()) {
@@ -892,16 +979,39 @@ fn queue_list(
         .build();
     let p = player.clone();
     list.connect_activate(move |_, pos| p.engine().play_index(pos as usize));
+    {
+        let (p, cur, store, weak) = (
+            player.clone(),
+            current.clone(),
+            store.clone(),
+            list.downgrade(),
+        );
+        keys.attach(&list, move |key, pos| {
+            let len = store.n_items();
+            let i = pos as usize;
+            match key {
+                // The playing entry stays.
+                RowKey::Remove if cur.get() == Some(i) => return,
+                RowKey::Remove => p.engine().remove(i),
+                RowKey::Up if pos > 0 => p.engine().move_entry(i, i - 1),
+                RowKey::Down if pos + 1 < len => p.engine().move_entry(i, i + 1),
+                _ => return,
+            }
+            if let (Some(to), Some(list)) = (rowkeys::focus_after(key, pos, len), weak.upgrade()) {
+                list.scroll_to(to, gtk::ListScrollFlags::FOCUS, None);
+            }
+        });
+    }
     list
 }
 
 /// What queue changes a track or album offers in menus.
 pub fn queue_menu(play_next: &str, add: &str, target: &glib::Variant) -> gio::Menu {
     let menu = gio::Menu::new();
-    let item = gio::MenuItem::new(Some("Play Next"), None);
+    let item = gio::MenuItem::new(Some(&tr("Play Next")), None);
     item.set_action_and_target_value(Some(play_next), Some(target));
     menu.append_item(&item);
-    let item = gio::MenuItem::new(Some("Add to Queue"), None);
+    let item = gio::MenuItem::new(Some(&tr("Add to Queue")), None);
     item.set_action_and_target_value(Some(add), Some(target));
     menu.append_item(&item);
     menu

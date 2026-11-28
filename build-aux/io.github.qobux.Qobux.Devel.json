@@ -29,6 +29,7 @@
       "build-commands": [
         "cargo build --release --locked -p qobux-gtk",
         "install -Dm755 target/release/qobux /app/bin/qobux",
+        "po/build-mo.sh /app/share/locale",
         "install -Dm644 data/io.github.qobux.Qobux.desktop /app/share/applications/io.github.qobux.Qobux.desktop"
       ],
       "sources": [{ "type": "dir", "path": "..", "skip": ["target", "build-dir", ".flatpak-builder", "repo"] }]

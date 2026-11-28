@@ -23,7 +23,19 @@ pub fn grid_view<T: 'static>(
     let factory = gtk::SignalListItemFactory::new();
     factory.connect_setup(move |_, item| {
         let item = item.downcast_ref::<gtk::ListItem>().expect("ListItem");
-        item.set_child(Some(&Tile::new(size, round)));
+        let tile = Tile::new(size, round);
+        // Remember the pressed (or focused) cover, so an album opened from
+        // it can grow out of it.
+        let click = gtk::GestureClick::new();
+        click.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let t = tile.downgrade();
+        click.connect_pressed(move |_, _, _, _| {
+            if let Some(t) = t.upgrade() {
+                super::flight::set_origin(t.cover());
+            }
+        });
+        tile.add_controller(click);
+        item.set_child(Some(&tile));
     });
     factory.connect_bind(move |_, item| {
         let item = item.downcast_ref::<gtk::ListItem>().expect("ListItem");
@@ -85,7 +97,13 @@ pub fn wrap<T: 'static>(
             .css_classes(["flat", "tile-button"])
             .build();
         let activate = activate.clone();
-        button.connect_clicked(move |_| activate(&item));
+        let t = tile.downgrade();
+        button.connect_clicked(move |_| {
+            if let Some(t) = t.upgrade() {
+                super::flight::set_origin(t.cover());
+            }
+            activate(&item);
+        });
         wrap.append(&button);
     }
     wrap

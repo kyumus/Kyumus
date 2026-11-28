@@ -8,6 +8,7 @@ use lofty::config::WriteOptions;
 use lofty::tag::{ItemKey, ItemValue, Tag, TagExt, TagItem, TagType};
 use qobux_library::{
     AlbumQuery, AlbumScope, AlbumSort, ArtistRole, FormatFilter, Library, Progress, SearchKind,
+    SmartFormat, SmartRule, SmartSort, read_m3u, write_m3u,
 };
 
 fn wav(path: &Path, rate: u32, bits: u16) {
@@ -480,4 +481,87 @@ fn browse_queries() {
     assert!(q[0].path.is_absolute());
     assert_eq!(losing.quality.bit_depth, Some(24));
     assert_eq!(f.lib.album_of_track(losing.id).unwrap(), Some(hires[0].id));
+}
+
+#[test]
+fn playlists_and_smart_rules() {
+    let mut f = fixture();
+    f.lib.scan(&quiet).unwrap();
+    let id = album_id(&f.lib, "Out of Time").unwrap();
+    let detail = f.lib.album(id).unwrap().unwrap();
+    // Best copy first: the hi-res one.
+    let hi: Vec<i64> = detail.variants[0].tracks.iter().map(|t| t.id).collect();
+    let cd: Vec<i64> = detail.variants[1].tracks.iter().map(|t| t.id).collect();
+
+    let pl = f.lib.create_playlist("Mix", None).unwrap();
+    assert_eq!(
+        f.lib.add_to_playlist(pl, &[hi[1], cd[0], 999_999]).unwrap(),
+        2
+    );
+    f.lib.add_to_playlist(pl, &[hi[1]]).unwrap(); // duplicates allowed
+    f.lib.move_in_playlist(pl, 2, 0).unwrap();
+    f.lib.remove_from_playlist(pl, &[1]).unwrap();
+    let d = f.lib.playlist(pl).unwrap().unwrap();
+    let titles: Vec<&str> = d
+        .items
+        .iter()
+        .map(|i| i.track.as_ref().unwrap().title.as_str())
+        .collect();
+    assert_eq!(titles, ["Losing My Religion", "Radio Song"]);
+    assert_eq!(d.track_ids(), [hi[1], cd[0]]);
+
+    // A missing file keeps its place but isn't playable.
+    let gone = d.items[1].path.clone();
+    let moved = gone.with_file_name("moved.wav");
+    fs::rename(&gone, &moved).unwrap();
+    f.lib.scan(&quiet).unwrap();
+    let d = f.lib.playlist(pl).unwrap().unwrap();
+    assert_eq!(d.items.len(), 2);
+    assert!(d.items[1].track.is_none());
+    // Relinking (as a Qobux rename does) restores it.
+    assert_eq!(f.lib.relink(&[(gone, moved.clone())]).unwrap(), 1);
+    let d = f.lib.playlist(pl).unwrap().unwrap();
+    assert_eq!(d.items[1].track.as_ref().unwrap().title, "Radio Song");
+
+    // M3U round trip, relative to the file's folder.
+    let m3u = f.music.join("Mix.m3u8");
+    write_m3u(&m3u, &d.items).unwrap();
+    let text = fs::read_to_string(&m3u).unwrap();
+    assert!(text.starts_with("#EXTM3U\n#EXTINF:"), "{text}");
+    assert!(!text.contains(&*f.music.to_string_lossy()), "{text}");
+    let back = read_m3u(&m3u).unwrap();
+    assert_eq!(back.name, "Mix");
+    assert_eq!(
+        back.paths,
+        d.items.iter().map(|i| i.path.clone()).collect::<Vec<_>>()
+    );
+
+    // Smart: hi-res only lists the purchase's tracks, once per album.
+    let rule = SmartRule {
+        format: SmartFormat::HiRes,
+        sort: SmartSort::Album,
+        ..Default::default()
+    };
+    assert_eq!(f.lib.smart_track_ids(&rule).unwrap(), hi);
+    let cd_rule = SmartRule {
+        format: SmartFormat::Cd,
+        artist: Some("aretha".into()),
+        ..Default::default()
+    };
+    let think = f.lib.smart_track_ids(&cd_rule).unwrap();
+    assert_eq!(think.len(), 1);
+    let all = SmartRule {
+        added_within_days: Some(36_500),
+        limit: Some(3),
+        ..Default::default()
+    };
+    assert_eq!(f.lib.smart_track_ids(&all).unwrap().len(), 3);
+    let smart = f.lib.create_playlist("Hi-Res", Some(&rule)).unwrap();
+    let list = f.lib.playlists().unwrap();
+    let s = list.iter().find(|p| p.id == smart).unwrap();
+    assert!(s.smart);
+    assert_eq!(s.count, 2);
+    f.lib.delete_playlist(pl).unwrap();
+    assert!(f.lib.playlist(pl).unwrap().is_none());
+    assert!(f.lib.playlist_paths(pl).unwrap().is_empty());
 }

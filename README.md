@@ -2,7 +2,7 @@
 
 An art-first, bit-perfect music player for Linux, written in Rust with GTK4 and libadwaita. It plays music you own, including Qobuz purchases downloaded from qobuz.com.
 
-Status: Phase 4 (import and organise: Qobuz purchase zips, naming templates, tag editor, covers, ReplayGain, all with undo). See [ROADMAP.md](ROADMAP.md) and the reports in [docs/](docs/).
+Status: Phase 5 (polish: playlists and smart playlists, synced lyrics, cover motion, themes and accent colour, keyboard and screen-reader support, gettext translations). See [ROADMAP.md](ROADMAP.md) and the reports in [docs/](docs/).
 
 ## Layout
 
@@ -34,7 +34,17 @@ cargo run --release -p qobux-cli -- import --dry-run ~/Downloads/album.zip
 cargo run --release -p qobux-cli -- import ~/Downloads/album.zip
 cargo run --release -p qobux-cli -- import --undo
 cargo run --release -p qobux-cli -- replaygain ~/Music/Artist/Album   # add --write to tag
+
+# Playlists (M3U/M3U8 in and out) and smart playlists
+cargo run --release -p qobux-cli -- playlist import ~/Evening.m3u8
+cargo run --release -p qobux-cli -- playlist smart "Hi-Res This Month" --format hi-res --days 30
+cargo run --release -p qobux-cli -- playlist export 1 ~/Evening.m3u8
+
+# Lyrics: embedded or .lrc, or ask LRCLIB with --online
+cargo run --release -p qobux-cli -- lyrics ~/Music/Artist/Album/01.flac --online
 ```
+
+Translations live in `po/`. `po/update-pot.sh` regenerates `po/qobux.pot` (needs GNU gettext ≥ 0.24 for Rust) and merges it into each language listed in `po/LINGUAS`; `po/build-mo.sh DIR` compiles them. The app looks for catalogs in `<prefix>/share/locale`, or in `$QOBUX_LOCALEDIR`.
 
 Flatpak (development manifest):
 

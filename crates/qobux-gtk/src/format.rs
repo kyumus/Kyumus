@@ -22,12 +22,23 @@ pub fn khz(rate: u32) -> String {
     }
 }
 
-/// `1 album`, `12 albums`.
+/// `1 album`, `12 albums`, in the user's language.
 pub fn count(n: u32, noun: &str) -> String {
-    if n == 1 {
-        format!("1 {noun}")
-    } else {
-        format!("{n} {noun}s")
+    use crate::i18n::ntr;
+    match noun {
+        "album" => ntr("{n} album", "{n} albums", n),
+        "artist" => ntr("{n} artist", "{n} artists", n),
+        "copy" => ntr("{n} copy", "{n} copies", n),
+        "day" => ntr("{n} day", "{n} days", n),
+        "file" => ntr("{n} file", "{n} files", n),
+        "genre" => ntr("{n} genre", "{n} genres", n),
+        "movement" => ntr("{n} movement", "{n} movements", n),
+        "recording" => ntr("{n} recording", "{n} recordings", n),
+        "track" => ntr("{n} track", "{n} tracks", n),
+        "Track" => ntr("{n} Track", "{n} Tracks", n),
+        "work" => ntr("{n} work", "{n} works", n),
+        _ if n == 1 => format!("1 {noun}"),
+        _ => format!("{n} {noun}s"),
     }
 }
 
@@ -45,9 +56,9 @@ pub fn track_time(ms: u64) -> String {
 pub fn total_time(ms: u64) -> String {
     let min = (ms + 30_000) / 60_000;
     if min >= 60 {
-        format!("{} h {} min", min / 60, min % 60)
+        crate::i18n::trf("{h} h {m} min", &[("h", &(min / 60)), ("m", &(min % 60))])
     } else {
-        format!("{min} min")
+        crate::i18n::trf("{m} min", &[("m", &min)])
     }
 }
 
@@ -69,5 +80,6 @@ mod tests {
         assert_eq!(total_time(2_640_000), "44 min");
         assert_eq!(total_time(4_320_000), "1 h 12 min");
         assert_eq!(count(1, "album"), "1 album");
+        assert_eq!(count(2, "copy"), "2 copies");
     }
 }

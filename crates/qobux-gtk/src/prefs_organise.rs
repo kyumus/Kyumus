@@ -9,6 +9,7 @@ use adw::prelude::*;
 use qobux_import::{NamingSettings, Template, VARIABLES, Var};
 
 use crate::ctx::Ctx;
+use crate::i18n::tr;
 
 /// A sample album and track to preview templates with.
 fn example(v: Var) -> String {
@@ -32,30 +33,31 @@ fn preview(s: &NamingSettings) -> Result<String, String> {
     let dir = folder.render(example, s.portable);
     let one = dir.join(track.render(example, s.portable));
     let two = dir.join(multi.render(example, s.portable));
-    Ok(format!(
-        "{}.flac\n{}.flac  (multi-disc)",
-        one.display(),
-        two.display()
+    Ok(crate::i18n::trf(
+        "{0}.flac\n{1}.flac  (multi-disc)",
+        &[("0", &one.display()), ("1", &two.display())],
     ))
 }
 
 pub fn page(ctx: &Ctx) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::builder()
-        .title("Organise")
+        .title(tr("Organise"))
         .name("organise")
         .icon_name("folder-symbolic")
         .build();
 
     // Destination.
     let dest = adw::ComboRow::builder()
-        .title("Import Into")
-        .subtitle("The music folder imported albums are filed under")
+        .title(tr("Import Into"))
+        .subtitle(tr("The music folder imported albums are filed under"))
         .build();
     let trash = adw::SwitchRow::builder()
-        .title("Move Imported Zips to the Trash")
+        .title(tr("Move Imported Zips to the Trash"))
         .active(ctx.import.borrow().trash_zip)
         .build();
-    let where_group = adw::PreferencesGroup::builder().title("Importing").build();
+    let where_group = adw::PreferencesGroup::builder()
+        .title(tr("Importing"))
+        .build();
     where_group.add(&dest);
     where_group.add(&trash);
     page.add(&where_group);
@@ -73,7 +75,7 @@ pub fn page(ctx: &Ctx) -> adw::PreferencesPage {
         glib::spawn_future_local(async move {
             let roots: Vec<PathBuf> = ctx.db.query(|lib| lib.roots()).await.unwrap_or_default();
             if roots.is_empty() {
-                dest.set_subtitle("Add a music folder first");
+                dest.set_subtitle(&tr("Add a music folder first"));
                 dest.set_sensitive(false);
                 return;
             }
@@ -96,19 +98,19 @@ pub fn page(ctx: &Ctx) -> adw::PreferencesPage {
     // Templates.
     let naming = ctx.import.borrow().naming.clone();
     let folder = adw::EntryRow::builder()
-        .title("Folder")
+        .title(tr("Folder"))
         .text(&naming.folder)
         .build();
     let track = adw::EntryRow::builder()
-        .title("Track")
+        .title(tr("Track"))
         .text(&naming.track)
         .build();
     let multi = adw::EntryRow::builder()
-        .title("Track, Multi-Disc Albums")
+        .title(tr("Track, Multi-Disc Albums"))
         .text(&naming.multi_disc_track)
         .build();
     let portable = adw::SwitchRow::builder()
-        .title("Portable Names")
+        .title(tr("Portable Names"))
         .subtitle(glib::markup_escape_text(
             "Avoid characters Windows and some players reject (: ? * \" < > |)",
         ))
@@ -122,15 +124,15 @@ pub fn page(ctx: &Ctx) -> adw::PreferencesPage {
         .css_classes(["monospace", "caption", "template-preview"])
         .build();
     let reset = gtk::Button::builder()
-        .label("Reset")
+        .label(tr("Reset"))
         .valign(gtk::Align::Center)
         .css_classes(["flat"])
         .build();
     let names = adw::PreferencesGroup::builder()
-        .title("Naming")
-        .description(
+        .title(tr("Naming"))
+        .description(tr(
             "Use {variables} below; / makes a subfolder. Used for imports and Rename Files.",
-        )
+        ))
         .header_suffix(&reset)
         .build();
     names.add(&folder);
@@ -138,7 +140,9 @@ pub fn page(ctx: &Ctx) -> adw::PreferencesPage {
     names.add(&multi);
     names.add(&portable);
     page.add(&names);
-    let preview_group = adw::PreferencesGroup::builder().title("Preview").build();
+    let preview_group = adw::PreferencesGroup::builder()
+        .title(tr("Preview"))
+        .build();
     preview_group.add(&shown);
     page.add(&preview_group);
 
@@ -204,8 +208,8 @@ pub fn page(ctx: &Ctx) -> adw::PreferencesPage {
 
     // Reference.
     let vars = adw::ExpanderRow::builder()
-        .title("Variables")
-        .subtitle("Names follow qobuz-dl's, so its templates work here")
+        .title(tr("Variables"))
+        .subtitle(tr("Names follow qobuz-dl's, so its templates work here"))
         .build();
     for (_, aliases, desc, ex) in VARIABLES {
         let row = adw::ActionRow::builder()

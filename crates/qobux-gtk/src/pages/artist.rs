@@ -72,7 +72,10 @@ fn build(ctx: &Ctx, d: Data) -> adw::NavigationPage {
         counts.push(format::count(d.albums.len() as u32, "album"));
     }
     if !d.appears_on.is_empty() {
-        counts.push(format!("appears on {}", d.appears_on.len()));
+        counts.push(crate::i18n::trf(
+            "appears on {0}",
+            &[("0", &d.appears_on.len())],
+        ));
     }
     if !d.works.is_empty() {
         counts.push(format::count(d.works.len() as u32, "work"));

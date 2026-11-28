@@ -16,6 +16,7 @@ use qobux_player::loudness::{self, format_gain, format_peak};
 
 use crate::ctx::{Ctx, open_album_page};
 use crate::db::{Command, runtime};
+use crate::i18n::tr;
 use crate::import_settings::journal_dir;
 
 /// The copy of an album being changed.
@@ -57,10 +58,11 @@ fn finish(
             None
         }
     };
+    ctx.relink(&j, false);
     rescan_and_reopen(ctx, dirs.clone(), track);
     let toast = adw::Toast::builder()
         .title(message)
-        .button_label("Undo")
+        .button_label(tr("Undo"))
         .timeout(8)
         .build();
     let ctx2 = ctx.clone();
@@ -73,9 +75,11 @@ fn finish(
             undo_track.clone(),
         );
         glib::spawn_future_local(async move {
-            let r = runtime().spawn_blocking(move || undo(&j)).await;
+            let j2 = j.clone();
+            let r = runtime().spawn_blocking(move || undo(&j2)).await;
             match r {
                 Ok(Ok(())) => {
+                    ctx.relink(&j, true);
                     if let Some(f) = file {
                         let _ = std::fs::remove_file(f);
                     }
@@ -131,7 +135,10 @@ fn field_row(field: Field, values: &[Option<Vec<String>>]) -> FieldRow {
         .title(if same {
             field.label().to_owned()
         } else {
-            format!("{} · mixed, left as is unless changed", field.label())
+            crate::i18n::trf(
+                "{0} · mixed, left as is unless changed",
+                &[("0", &field.label())],
+            )
         })
         .text(if same {
             tags::join(&first)
@@ -140,7 +147,7 @@ fn field_row(field: Field, values: &[Option<Vec<String>>]) -> FieldRow {
         })
         .build();
     if field.multi() {
-        entry.set_tooltip_text(Some("Separate several with “;”"));
+        entry.set_tooltip_text(Some(&tr("Separate several with “;”")));
     }
     let dirty = Rc::new(Cell::new(false));
     let d = dirty.clone();
@@ -154,9 +161,9 @@ fn field_row(field: Field, values: &[Option<Vec<String>>]) -> FieldRow {
 
 /// The tag editor: album-wide fields for every track, then each track.
 pub fn edit_tags(ctx: &Ctx, t: &Target) {
-    let cancel = gtk::Button::with_label("Cancel");
+    let cancel = gtk::Button::with_label(&tr("Cancel"));
     let save = gtk::Button::builder()
-        .label("Save")
+        .label(tr("Save"))
         .sensitive(false)
         .css_classes(["suggested-action"])
         .build();
@@ -178,7 +185,7 @@ pub fn edit_tags(ctx: &Ctx, t: &Target) {
     view.add_top_bar(&header);
     view.set_content(Some(&stack));
     let dialog = adw::Dialog::builder()
-        .title(format!("Edit Tags · {}", t.title))
+        .title(crate::i18n::trf("Edit Tags · {0}", &[("0", &t.title)]))
         .content_width(620)
         .content_height(780)
         .child(&view)
@@ -207,7 +214,7 @@ pub fn edit_tags(ctx: &Ctx, t: &Target) {
         if let Some(Err(e)) = read.iter().find(|r| r.is_err()) {
             let status = adw::StatusPage::builder()
                 .icon_name("dialog-warning-symbolic")
-                .title("These Files Can't Be Edited")
+                .title(tr("These Files Can't Be Edited"))
                 .description(glib::markup_escape_text(e))
                 .build();
             stack.add_named(&status, Some("error"));
@@ -218,10 +225,10 @@ pub fn edit_tags(ctx: &Ctx, t: &Target) {
 
         let page = adw::PreferencesPage::new();
         let album = adw::PreferencesGroup::builder()
-            .title("Album")
-            .description(format!(
-                "Applies to all {} tracks of this copy",
-                values.len()
+            .title(tr("Album"))
+            .description(crate::i18n::trf(
+                "Applies to all {0} tracks of this copy",
+                &[("0", &values.len())],
             ))
             .build();
         let mut album_rows = Vec::new();
@@ -233,7 +240,7 @@ pub fn edit_tags(ctx: &Ctx, t: &Target) {
         }
         page.add(&album);
 
-        let tracks = adw::PreferencesGroup::builder().title("Tracks").build();
+        let tracks = adw::PreferencesGroup::builder().title(tr("Tracks")).build();
         let mut track_rows: Vec<Vec<FieldRow>> = Vec::new();
         for (i, (v, tr)) in values.iter().zip(&t.tracks).enumerate() {
             let exp = adw::ExpanderRow::builder()
@@ -255,10 +262,10 @@ pub fn edit_tags(ctx: &Ctx, t: &Target) {
         }
         page.add(&tracks);
         let note = adw::PreferencesGroup::builder()
-            .description(
+            .description(tr(
                 "Only the fields you change are written; the old values are kept so the \
                  edit can be undone.",
-            )
+            ))
             .build();
         page.add(&note);
         stack.add_named(&page, Some("form"));
@@ -290,7 +297,10 @@ pub fn edit_tags(ctx: &Ctx, t: &Target) {
             let n = changes.len();
             let (ctx, t, dialog) = (ctx2.clone(), t2.clone(), dialog2.clone());
             glib::spawn_future_local(async move {
-                let (title, dir) = (format!("Tags · {}", t.title), t.dir.clone());
+                let (title, dir) = (
+                    crate::i18n::trf("Tags · {0}", &[("0", &t.title)]),
+                    t.dir.clone(),
+                );
                 let r = runtime()
                     .spawn_blocking(move || tags::write(&changes, &title, &dir))
                     .await;
@@ -299,7 +309,10 @@ pub fn edit_tags(ctx: &Ctx, t: &Target) {
                     Ok(Ok(j)) => finish(
                         &ctx,
                         j,
-                        &format!("Updated tags in {}", crate::format::count(n as u32, "file")),
+                        &crate::i18n::trf(
+                            "Updated tags in {0}",
+                            &[("0", &crate::format::count(n as u32, "file"))],
+                        ),
                         vec![t.dir.clone()],
                         t.first(),
                         t.first(),
@@ -353,7 +366,10 @@ fn confirm_cover(ctx: &Ctx, t: &Target, bytes: Vec<u8>, heading: &str, body: &st
         .close_response("cancel")
         .default_response("use")
         .build();
-    dialog.add_responses(&[("cancel", "Cancel"), ("use", "Use This Cover")]);
+    dialog.add_responses(&[
+        ("cancel", tr("Cancel").as_str()),
+        ("use", tr("Use This Cover").as_str()),
+    ]);
     dialog.set_response_appearance("use", adw::ResponseAppearance::Suggested);
     let (ctx2, t) = (ctx.clone(), t.clone());
     dialog.connect_response(None, move |_, r| {
@@ -362,7 +378,10 @@ fn confirm_cover(ctx: &Ctx, t: &Target, bytes: Vec<u8>, heading: &str, body: &st
         }
         let (ctx, t, bytes) = (ctx2.clone(), t.clone(), bytes.clone());
         glib::spawn_future_local(async move {
-            let (dir, title) = (t.dir.clone(), format!("Cover · {}", t.title));
+            let (dir, title) = (
+                t.dir.clone(),
+                crate::i18n::trf("Cover · {0}", &[("0", &t.title)]),
+            );
             let r = runtime()
                 .spawn_blocking(move || artwork::set_cover(&dir, &bytes, &title))
                 .await;
@@ -392,7 +411,7 @@ pub fn choose_cover(ctx: &Ctx, t: &Target) {
     let filters = gio::ListStore::new::<gtk::FileFilter>();
     filters.append(&filter);
     let dialog = gtk::FileDialog::builder()
-        .title("Choose a Cover")
+        .title(tr("Choose a Cover"))
         .modal(true)
         .filters(&filters)
         .initial_folder(&gio::File::for_path(&t.dir))
@@ -408,9 +427,9 @@ pub fn choose_cover(ctx: &Ctx, t: &Target) {
                 &t,
                 bytes,
                 "Use This Cover?",
-                &format!(
-                    "For {} by {}. The current cover goes to the trash.",
-                    t.title, t.artist
+                &crate::i18n::trf(
+                    "For {0} by {1}. The current cover goes to the trash.",
+                    &[("0", &t.title), ("1", &t.artist)],
                 ),
             ),
             Err(e) => fail(&ctx2, "Could not read the image", e),
@@ -420,7 +439,7 @@ pub fn choose_cover(ctx: &Ctx, t: &Target) {
 
 pub fn find_cover(ctx: &Ctx, t: &Target) {
     let toast = adw::Toast::builder()
-        .title("Looking on the Cover Art Archive…")
+        .title(tr("Looking on the Cover Art Archive…"))
         .timeout(0)
         .build();
     crate::ctx::add_toast(ctx, toast.clone());
@@ -448,9 +467,9 @@ pub fn find_cover(ctx: &Ctx, t: &Target) {
                     "barcode" => "the album's barcode",
                     _ => "the artist and title",
                 };
-                let body = format!(
-                    "Found by {how}: {} — {}. The current cover goes to the trash.",
-                    f.artist, f.title
+                let body = crate::i18n::trf(
+                    "Found by {how}: {0} — {1}. The current cover goes to the trash.",
+                    &[("how", &how), ("0", &f.artist), ("1", &f.title)],
                 );
                 confirm_cover(&ctx, &t, f.bytes, "Use This Cover?", &body);
             }
@@ -464,9 +483,9 @@ pub fn find_cover(ctx: &Ctx, t: &Target) {
 // ---------------------------------------------------------------- loudness
 
 pub fn analyse_loudness(ctx: &Ctx, t: &Target) {
-    let close = gtk::Button::with_label("Close");
+    let close = gtk::Button::with_label(&tr("Close"));
     let write = gtk::Button::builder()
-        .label("Write Tags")
+        .label(tr("Write Tags"))
         .sensitive(false)
         .css_classes(["suggested-action"])
         .build();
@@ -481,7 +500,7 @@ pub fn analyse_loudness(ctx: &Ctx, t: &Target) {
         .margin_end(24)
         .build();
     let status = gtk::Label::builder()
-        .label("Measuring loudness…")
+        .label(tr("Measuring loudness…"))
         .css_classes(["dim-label"])
         .build();
     let waiting = gtk::Box::builder()
@@ -497,7 +516,7 @@ pub fn analyse_loudness(ctx: &Ctx, t: &Target) {
     view.add_top_bar(&header);
     view.set_content(Some(&stack));
     let dialog = adw::Dialog::builder()
-        .title(format!("Loudness · {}", t.title))
+        .title(crate::i18n::trf("Loudness · {0}", &[("0", &t.title)]))
         .content_width(600)
         .content_height(640)
         .child(&view)
@@ -531,22 +550,22 @@ pub fn analyse_loudness(ctx: &Ctx, t: &Target) {
         let r = match r {
             Ok(Ok(r)) => r,
             Ok(Err(e)) => {
-                status.set_label(&format!("Could not measure: {e}"));
+                status.set_label(&crate::i18n::trf("Could not measure: {e}", &[("e", &e)]));
                 return;
             }
             Err(e) => {
-                status.set_label(&format!("Could not measure: {e}"));
+                status.set_label(&crate::i18n::trf("Could not measure: {e}", &[("e", &e)]));
                 return;
             }
         };
         let page = adw::PreferencesPage::new();
         let album = adw::PreferencesGroup::builder()
-            .title("Album")
-            .description(
+            .title(tr("Album"))
+            .description(tr(
                 "Measured to EBU R128; gains bring each to ReplayGain 2.0's −18 LUFS. \
                  Qobux applies them in standard output when ReplayGain is on in \
                  Preferences; bit-perfect output never changes volume.",
-            )
+            ))
             .build();
         let row = |title: &str, lufs: f64, gain: f64, peak: f64| {
             let r = adw::ActionRow::builder()
@@ -563,7 +582,7 @@ pub fn analyse_loudness(ctx: &Ctx, t: &Target) {
         };
         album.add(&row(&t.title, r.lufs, r.gain(), r.peak));
         page.add(&album);
-        let tracks = adw::PreferencesGroup::builder().title("Tracks").build();
+        let tracks = adw::PreferencesGroup::builder().title(tr("Tracks")).build();
         for (tl, tr) in r.tracks.iter().zip(&t.tracks) {
             tracks.add(&row(&tr.title, tl.lufs, tl.gain(), tl.peak));
         }
@@ -586,7 +605,10 @@ pub fn analyse_loudness(ctx: &Ctx, t: &Target) {
             let changes = tags::replaygain_changes(&gains, r.gain(), r.peak);
             let (ctx, t, dialog) = (ctx2.clone(), t2.clone(), dialog2.clone());
             glib::spawn_future_local(async move {
-                let (title, dir) = (format!("ReplayGain · {}", t.title), t.dir.clone());
+                let (title, dir) = (
+                    crate::i18n::trf("ReplayGain · {0}", &[("0", &t.title)]),
+                    t.dir.clone(),
+                );
                 let res = runtime()
                     .spawn_blocking(move || tags::write(&changes, &title, &dir))
                     .await;
@@ -617,7 +639,10 @@ pub fn rename_files(ctx: &Ctx, t: &Target) {
     let naming = match Naming::new(&settings) {
         Ok(n) => n,
         Err((which, e)) => {
-            ctx.toast(&format!("The {which} naming template has a problem: {e}"));
+            ctx.toast(&crate::i18n::trf(
+                "The {which} naming template has a problem: {e}",
+                &[("which", &which), ("e", &e)],
+            ));
             return;
         }
     };
@@ -655,7 +680,12 @@ pub fn rename_files(ctx: &Ctx, t: &Target) {
             .await;
         let (p, root) = match planned {
             Ok(Ok(x)) => x,
-            Ok(Err(e)) => return ctx.toast(&format!("Could not plan the rename: {e}")),
+            Ok(Err(e)) => {
+                return ctx.toast(&crate::i18n::trf(
+                    "Could not plan the rename: {e}",
+                    &[("e", &e)],
+                ));
+            }
             Err(e) => return ctx.error("Could not plan the rename", &e),
         };
         if p.files.is_empty() {
@@ -672,10 +702,9 @@ pub fn rename_files(ctx: &Ctx, t: &Target) {
         let rel = |x: &Path| x.strip_prefix(&root).unwrap_or(x).display().to_string();
         let mut lines = Vec::new();
         if p.album_dir != t.dir {
-            lines.push(format!(
-                "Folder\n  {}\n→ {}\n",
-                rel(&t.dir),
-                rel(&p.album_dir)
+            lines.push(crate::i18n::trf(
+                "Folder\n  {0}\n→ {1}\n",
+                &[("0", &rel(&t.dir)), ("1", &rel(&p.album_dir))],
             ));
         }
         // Files by name, relative to their album folder.
@@ -687,7 +716,10 @@ pub fn rename_files(ctx: &Ctx, t: &Target) {
             }
         }
         if p.files.len() > 60 {
-            lines.push(format!("… and {} more", p.files.len() - 60));
+            lines.push(crate::i18n::trf(
+                "… and {0} more",
+                &[("0", &(p.files.len() - 60))],
+            ));
         }
         list.set_label(&lines.join("\n"));
         list.set_margin_top(10);
@@ -704,25 +736,28 @@ pub fn rename_files(ctx: &Ctx, t: &Target) {
             .hscrollbar_policy(gtk::PolicyType::Never)
             .build();
         let body = if conflicts > 0 {
-            format!(
-                "{} can't be renamed: a file with the new name is already there.",
-                crate::format::count(conflicts as u32, "file")
+            crate::i18n::trf(
+                "{0} can't be renamed: a file with the new name is already there.",
+                &[("0", &crate::format::count(conflicts as u32, "file"))],
             )
         } else {
-            format!(
-                "{} will be renamed by your naming templates. This can be undone.",
-                crate::format::count(p.files.len() as u32, "file")
+            crate::i18n::trf(
+                "{0} will be renamed by your naming templates. This can be undone.",
+                &[("0", &crate::format::count(p.files.len() as u32, "file"))],
             )
         };
         let dialog = adw::AlertDialog::builder()
-            .heading("Rename Files?")
+            .heading(tr("Rename Files?"))
             .prefer_wide_layout(true)
             .body(body)
             .extra_child(&scroller)
             .close_response("cancel")
             .default_response("rename")
             .build();
-        dialog.add_responses(&[("cancel", "Cancel"), ("rename", "Rename")]);
+        dialog.add_responses(&[
+            ("cancel", tr("Cancel").as_str()),
+            ("rename", tr("Rename").as_str()),
+        ]);
         dialog.set_response_appearance("rename", adw::ResponseAppearance::Suggested);
         dialog.set_response_enabled("rename", conflicts == 0);
         let p = Rc::new(p);
@@ -739,7 +774,10 @@ pub fn rename_files(ctx: &Ctx, t: &Target) {
                     .find(|f| f.src == t.first())
                     .map_or(t.first(), |f| f.dst.clone());
                 let dirs = vec![t.dir.clone(), p.album_dir.clone()];
-                let (plan2, title) = ((*p).clone(), format!("Rename · {}", t.title));
+                let (plan2, title) = (
+                    (*p).clone(),
+                    crate::i18n::trf("Rename · {0}", &[("0", &t.title)]),
+                );
                 let res = runtime()
                     .spawn_blocking(move || {
                         let mut j = apply(&plan2, Mode::Move, &title, &[], &|_, _| {})?;

@@ -9,6 +9,7 @@ use adw::prelude::*;
 use qobux_library::{SearchHit, SearchKind};
 
 use crate::ctx::{self, Ctx};
+use crate::i18n::tr;
 use crate::widgets::cover::CoverImage;
 use crate::widgets::grid;
 use crate::widgets::tile::Tile;
@@ -41,8 +42,8 @@ impl SearchPage {
             .build();
         let none = adw::StatusPage::builder()
             .icon_name("system-search-symbolic")
-            .title("No Results")
-            .description("Try a different search")
+            .title(tr("No Results"))
+            .description(tr("Try a different search"))
             .build();
         let stack = gtk::Stack::new();
         stack.add_named(&scroller, Some("results"));
@@ -52,7 +53,7 @@ impl SearchPage {
         view.add_top_bar(&adw::HeaderBar::new());
         view.set_content(Some(&stack));
         let page = adw::NavigationPage::builder()
-            .title("Search")
+            .title(tr("Search"))
             .tag("search")
             .child(&view)
             .build();

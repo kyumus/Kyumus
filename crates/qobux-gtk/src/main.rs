@@ -9,18 +9,22 @@
 //! and `QOBUX_DEBUG=1` to print page timings.
 
 mod accent;
+mod appearance;
 mod covers;
 mod ctx;
 mod db;
 mod edit;
 mod format;
+mod i18n;
 mod import_settings;
+mod lyrics_ui;
 mod mpris;
 mod pages;
 mod playback;
 mod player_ui;
 mod prefs;
 mod prefs_organise;
+mod shortcuts;
 mod widgets;
 mod window;
 
@@ -82,6 +86,7 @@ fn parse_args() -> Result<Opts, String> {
 }
 
 fn main() -> glib::ExitCode {
+    i18n::init();
     let opts = match parse_args() {
         Ok(o) => o,
         Err(e) => {
@@ -134,11 +139,17 @@ fn start(app: &adw::Application, opts: &Opts) -> anyhow::Result<Rc<window::Windo
         .ok_or_else(|| anyhow::anyhow!("no home directory to keep the library in"))?;
     let db = Db::open(&paths)?;
     covers::init(qobux_library::ArtCache::new(paths.cache.join("covers"))?);
+    lyrics_ui::init(paths.cache.clone());
     let data_dir = paths
         .db
         .parent()
         .map(std::path::Path::to_path_buf)
         .unwrap_or_default();
+    appearance::Appearance::load(&data_dir).apply();
+    // Development flags win over the saved style.
+    if let Some(scheme) = opts.scheme {
+        adw::StyleManager::default().set_color_scheme(scheme);
+    }
     let player = playback::Playback::new(db.clone(), data_dir.join("player.json"))?;
     let (scanner, events) = Scanner::start(paths);
     if !opts.no_scan {
@@ -177,6 +188,18 @@ fn script(win: Rc<window::Window>, open: Vec<String>, shot: Option<PathBuf>) {
             let id = arg.parse::<i64>().ok();
             match (kind, id) {
                 ("album", Some(id)) => ctx::open_album(&win.ctx, id),
+                ("fly", Some(id)) => {
+                    // As if the first cover on the page were clicked.
+                    if let Some(c) = win
+                        .ctx
+                        .nav
+                        .visible_page()
+                        .and_then(|p| find::<crate::widgets::cover::CoverImage>(p.upcast_ref()))
+                    {
+                        crate::widgets::flight::set_origin(&c);
+                    }
+                    ctx::open_album(&win.ctx, id);
+                }
                 ("artist", Some(id)) => ctx::open_artist(&win.ctx, id),
                 ("genre", Some(id)) => ctx::open_genre(&win.ctx, id, "Genre"),
                 ("section", _) => match Section::from_name(arg) {
@@ -199,12 +222,19 @@ fn script(win: Rc<window::Window>, open: Vec<String>, shot: Option<PathBuf>) {
                         eprintln!("play: {e:#}");
                     }
                 }
+                ("playlist", Some(id)) => pages::playlists::open_playlist(&win.ctx, id),
+                ("m3u", _) => pages::playlists::import_m3u_file(&win.ctx, arg.into()),
                 ("prefs", _) => crate::prefs::show(&win.ctx, (!arg.is_empty()).then_some(arg)),
                 ("import", _) => pages::import::preview(&win.ctx, arg.into()),
                 ("action", _) => {
                     let page = win.ctx.nav.visible_page();
+                    // NAME() activates with a unit target, as menu items do.
+                    let (name, target) = match arg.strip_suffix("()") {
+                        Some(n) => (n, Some(().to_variant())),
+                        None => (arg, None),
+                    };
                     if page
-                        .and_then(|p| p.activate_action(arg, None).ok())
+                        .and_then(|p| p.activate_action(name, target.as_ref()).ok())
                         .is_none()
                     {
                         eprintln!("no action {arg} here");

@@ -18,26 +18,29 @@ use qobux_library::AlbumDetail;
 use crate::ctx::{self, Ctx};
 use crate::db::{Command, runtime};
 use crate::format;
+use crate::i18n::tr;
 use crate::import_settings::journal_dir;
 
 pub fn page(ctx: &Ctx) -> adw::NavigationPage {
     let downloads = adw::PreferencesGroup::builder()
-        .title("In Downloads")
+        .title(tr("In Downloads"))
         .build();
     let refresh = gtk::Button::builder()
         .icon_name("view-refresh-symbolic")
-        .tooltip_text("Look Again")
+        .tooltip_text(tr("Look Again"))
         .valign(gtk::Align::Center)
         .css_classes(["flat"])
         .build();
     downloads.set_header_suffix(Some(&refresh));
     let recent = adw::PreferencesGroup::builder()
-        .title("Recent Changes")
-        .description("Imports, and tag, cover and file name changes made in Qobux")
+        .title(tr("Recent Changes"))
+        .description(tr(
+            "Imports, and tag, cover and file name changes made in Qobux",
+        ))
         .build();
 
     let drop_hint = gtk::Label::builder()
-        .label("Drop a zip or folder of music here, or choose one above.\nQobuz purchases download from qobuz.com as zips.")
+        .label(tr("Drop a zip or folder of music here, or choose one above.\nQobuz purchases download from qobuz.com as zips."))
         .justify(gtk::Justification::Center)
         .wrap(true)
         .css_classes(["dim-label", "drop-zone"])
@@ -64,8 +67,8 @@ pub fn page(ctx: &Ctx) -> adw::NavigationPage {
         .vexpand(true)
         .build();
 
-    let open_zip = gtk::Button::builder().label("Open Zip…").build();
-    let open_folder = gtk::Button::builder().label("Open Folder…").build();
+    let open_zip = gtk::Button::builder().label(tr("Open Zip…")).build();
+    let open_folder = gtk::Button::builder().label(tr("Open Folder…")).build();
     let header = adw::HeaderBar::new();
     header.pack_start(&open_zip);
     header.pack_start(&open_folder);
@@ -73,7 +76,7 @@ pub fn page(ctx: &Ctx) -> adw::NavigationPage {
     view.add_top_bar(&header);
     view.set_content(Some(&scroller));
     let page = adw::NavigationPage::builder()
-        .title("Import")
+        .title(tr("Import"))
         .tag("import")
         .child(&view)
         .build();
@@ -194,8 +197,8 @@ fn fill_downloads(ctx: &Ctx, group: &adw::PreferencesGroup, rows: &Rc<RefCell<Ve
         }
         if found.is_empty() {
             let row = adw::ActionRow::builder()
-                .title("Nothing to import")
-                .subtitle("Zips and folders of music you download appear here")
+                .title(tr("Nothing to import"))
+                .subtitle(tr("Zips and folders of music you download appear here"))
                 .build();
             group.add(&row);
             rows.borrow_mut().push(row.upcast());
@@ -229,7 +232,7 @@ fn fill_downloads(ctx: &Ctx, group: &adw::PreferencesGroup, rows: &Rc<RefCell<Ve
                 "folder-music-symbolic"
             }));
             let button = gtk::Button::builder()
-                .label("Import…")
+                .label(tr("Import…"))
                 .valign(gtk::Align::Center)
                 .css_classes(["suggested-action", "pill"])
                 .build();
@@ -279,7 +282,7 @@ fn fill_recent(ctx: &Ctx, group: &adw::PreferencesGroup) {
             .subtitle_lines(1)
             .build();
         let button = gtk::Button::builder()
-            .label("Undo")
+            .label(tr("Undo"))
             .valign(gtk::Align::Center)
             .build();
         row.add_suffix(&button);
@@ -297,16 +300,18 @@ fn undo_import(ctx: &Ctx, file: PathBuf, j: Journal) {
     let ctx = ctx.clone();
     glib::spawn_future_local(async move {
         let title = j.title.clone();
+        let j2 = j.clone();
         let r = runtime()
             .spawn_blocking(move || {
-                undo(&j)?;
+                undo(&j2)?;
                 let _ = std::fs::remove_file(&file);
                 Ok::<_, qobux_import::Error>(())
             })
             .await;
         match r {
             Ok(Ok(())) => {
-                ctx.toast(&format!("Undid {title}"));
+                ctx.relink(&j, true);
+                ctx.toast(&crate::i18n::trf("Undid {title}", &[("title", &title)]));
                 ctx.scanner.send(Command::ScanAll);
             }
             Ok(Err(e)) => ctx.error("Could not undo", &e.into()),
@@ -369,7 +374,7 @@ pub fn preview(ctx: &Ctx, path: PathBuf) {
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let status = gtk::Label::builder()
-        .label(format!("Reading {name}…"))
+        .label(crate::i18n::trf("Reading {name}…", &[("name", &name)]))
         .wrap(true)
         .build();
     let bar = gtk::ProgressBar::builder().show_text(false).build();
@@ -387,9 +392,9 @@ pub fn preview(ctx: &Ctx, path: PathBuf) {
     let stack = gtk::Stack::new();
     stack.add_named(&waiting, Some("wait"));
 
-    let cancel = gtk::Button::with_label("Cancel");
+    let cancel = gtk::Button::with_label(&tr("Cancel"));
     let import = gtk::Button::builder()
-        .label("Import")
+        .label(tr("Import"))
         .sensitive(false)
         .css_classes(["suggested-action"])
         .build();
@@ -403,7 +408,7 @@ pub fn preview(ctx: &Ctx, path: PathBuf) {
     view.add_top_bar(&header);
     view.set_content(Some(&stack));
     let dialog = adw::Dialog::builder()
-        .title(format!("Import {name}"))
+        .title(crate::i18n::trf("Import {name}", &[("name", &name)]))
         .content_width(640)
         .content_height(720)
         .child(&view)
@@ -440,8 +445,9 @@ pub fn preview(ctx: &Ctx, path: PathBuf) {
     let naming = match Naming::new(&settings.naming) {
         Ok(n) => Rc::new(n),
         Err((which, e)) => {
-            status.set_label(&format!(
-                "The {which} naming template has a problem: {e}. Fix it in Preferences."
+            status.set_label(&crate::i18n::trf(
+                "The {which} naming template has a problem: {e}. Fix it in Preferences.",
+                &[("which", &which), ("e", &e)],
             ));
             bar.set_visible(false);
             return;
@@ -469,7 +475,9 @@ pub fn preview(ctx: &Ctx, path: PathBuf) {
         let root = match destination(&ctx).await {
             Some(r) => r,
             None => {
-                status.set_label("Add a music folder first: Qobux files imports into it.");
+                status.set_label(&tr(
+                    "Add a music folder first: Qobux files imports into it.",
+                ));
                 bar.set_visible(false);
                 return;
             }
@@ -495,18 +503,24 @@ pub fn preview(ctx: &Ctx, path: PathBuf) {
         let src = match opened {
             Ok(Ok(s)) => s,
             Ok(Err(e)) => {
-                status.set_label(&format!("Could not import {name}: {e}"));
+                status.set_label(&crate::i18n::trf(
+                    "Could not import {name}: {e}",
+                    &[("name", &name), ("e", &e)],
+                ));
                 bar.set_visible(false);
                 return;
             }
             Err(e) => {
-                status.set_label(&format!("Could not import {name}: {e}"));
+                status.set_label(&crate::i18n::trf(
+                    "Could not import {name}: {e}",
+                    &[("name", &name), ("e", &e)],
+                ));
                 bar.set_visible(false);
                 return;
             }
         };
         // 2. Group and match against the library.
-        status.set_label("Matching with your library…");
+        status.set_label(&tr("Matching with your library…"));
         bar.pulse();
         let shared = Rc::new(RefCell::new(Some(src)));
         let src = shared.borrow_mut().take().expect("just set");
@@ -536,11 +550,17 @@ pub fn preview(ctx: &Ctx, path: PathBuf) {
             Ok((s, Ok(a))) => (s, a),
             Ok((s, Err(e))) => {
                 runtime().spawn_blocking(move || s.discard());
-                status.set_label(&format!("Could not read the library: {e}"));
+                status.set_label(&crate::i18n::trf(
+                    "Could not read the library: {e}",
+                    &[("e", &e)],
+                ));
                 return;
             }
             Err(e) => {
-                status.set_label(&format!("Could not read the library: {e}"));
+                status.set_label(&crate::i18n::trf(
+                    "Could not read the library: {e}",
+                    &[("e", &e)],
+                ));
                 return;
             }
         };
@@ -576,8 +596,8 @@ pub fn preview(ctx: &Ctx, path: PathBuf) {
         let options = adw::PreferencesGroup::new();
         if kind == Kind::Folder {
             let row = adw::SwitchRow::builder()
-                .title("Keep the original folder")
-                .subtitle("Copy the files rather than moving them")
+                .title(tr("Keep the original folder"))
+                .subtitle(tr("Copy the files rather than moving them"))
                 .active(true)
                 .build();
             let m = mode_copy.clone();
@@ -586,7 +606,7 @@ pub fn preview(ctx: &Ctx, path: PathBuf) {
         } else {
             mode_copy.set(false);
             let row = adw::SwitchRow::builder()
-                .title("Move the zip to the trash afterwards")
+                .title(tr("Move the zip to the trash afterwards"))
                 .active(trash_zip.get())
                 .build();
             let t = trash_zip.clone();
@@ -670,7 +690,7 @@ pub fn preview(ctx: &Ctx, path: PathBuf) {
                         match r {
                             Ok(j) => {
                                 let _ = j.save(&jdir);
-                                done.push((p.album_dir.clone(), title, key));
+                                done.push((p.album_dir.clone(), title, key, j.moves()));
                             }
                             Err(e) => {
                                 src.discard();
@@ -698,13 +718,25 @@ pub fn preview(ctx: &Ctx, path: PathBuf) {
                 return;
             }
             let dirs: Vec<PathBuf> = done.iter().map(|(d, ..)| d.clone()).collect();
-            let titles: Vec<String> = done.iter().map(|(_, t, _)| t.clone()).collect();
-            let keys: Vec<String> = done.into_iter().map(|(_, _, k)| k).collect();
+            let titles: Vec<String> = done.iter().map(|(_, t, ..)| t.clone()).collect();
+            let moves: Vec<(PathBuf, PathBuf)> =
+                done.iter().flat_map(|(.., m)| m.iter().cloned()).collect();
+            let keys: Vec<String> = done.into_iter().map(|(_, _, k, _)| k).collect();
+            if !moves.is_empty() {
+                let db = ctx.db.clone();
+                glib::spawn_future_local(async move {
+                    let _ = db.write(move |lib| lib.relink(&moves)).await;
+                });
+            }
             ctx.scanner.send(Command::ScanPaths(dirs));
             ctx.toast(&if titles.len() == 1 {
-                format!("Imported {}", titles[0])
+                crate::i18n::trf("Imported {0}", &[("0", &titles[0])])
             } else {
-                format!("Imported {} albums", titles.len())
+                crate::i18n::ntr(
+                    "Imported {n} album",
+                    "Imported {n} albums",
+                    titles.len() as u32,
+                )
             });
             open_when_indexed(&ctx, keys);
         });
@@ -865,9 +897,9 @@ fn album_card(c: &Rc<Choice>, root: &Path, naming: &Rc<Naming>) -> gtk::Box {
             _ => ("The copy you have is better.", "skip"),
         };
         let note = gtk::Label::builder()
-            .label(format!(
-                "Already in your library as {}. {verdict}",
-                quals.join(" and ")
+            .label(crate::i18n::trf(
+                "Already in your library as {0}. {verdict}",
+                &[("0", &quals.join(" and ")), ("verdict", &verdict)],
             ))
             .xalign(0.0)
             .wrap(true)
@@ -930,7 +962,7 @@ fn album_card(c: &Rc<Choice>, root: &Path, naming: &Rc<Naming>) -> gtk::Box {
     c.dest.add_css_class("monospace");
     c.dest.add_css_class("caption");
     let dest_title = gtk::Label::builder()
-        .label("Goes to")
+        .label(tr("Goes to"))
         .xalign(0.0)
         .css_classes(["heading"])
         .build();
@@ -982,7 +1014,7 @@ fn album_card(c: &Rc<Choice>, root: &Path, naming: &Rc<Naming>) -> gtk::Box {
 
 fn show_dest(c: &Choice, root: &Path, naming: &Naming) {
     if c.action.get() == Existing::Skip {
-        c.dest.set_label("—");
+        c.dest.set_label(&tr("—"));
         return;
     }
     let (p, _) = plan_for(c, root, naming);
@@ -994,7 +1026,10 @@ fn show_dest(c: &Choice, root: &Path, naming: &Naming) {
         }
     }
     if p.files.len() > 3 {
-        lines.push(format!("  … {} more", p.files.len() - 3));
+        lines.push(crate::i18n::trf(
+            "  … {0} more",
+            &[("0", &(p.files.len() - 3))],
+        ));
     }
     c.dest.set_label(&lines.join("\n"));
     c.dest

@@ -6,7 +6,9 @@ mod art;
 mod browse;
 mod folders;
 mod grouping;
+pub mod lyrics;
 pub mod normalize;
+mod playlists;
 mod query;
 mod scan;
 mod schema;
@@ -24,6 +26,10 @@ pub use browse::{
 };
 pub use folders::{AUDIO_EXTENSIONS, AlbumFolder, album_folders, is_audio};
 pub use grouping::AlbumGroup;
+pub use playlists::{
+    M3u, PlaylistDetail, PlaylistItem, PlaylistSummary, SmartFormat, SmartRule, SmartSort,
+    read_m3u, write_m3u,
+};
 pub use qobux_art::{ArtCache, Palette};
 pub use query::{
     AlbumDetail, AlbumSort, AlbumSummary, ArtRef, Quality, SearchHit, SearchKind, Stats, TrackRow,

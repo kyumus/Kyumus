@@ -144,6 +144,8 @@ Each phase ends with a demoable build. Rough sizes assume one developer working 
 - Accessibility: labels on every control, screen-reader checks with Orca.
 - Translations via gettext.
 
+> **Outcome** ([report](docs/phase-5-report.md)): playlists with drag or keyboard reordering, M3U/M3U8 import and export, and smart playlists built from rules (format, recently added, genre, artist, composer, years). Playlists follow files that Qobux renames or imports. Lyrics come from a sidecar `.lrc`, embedded tags or, if switched on, LRCLIB. They are cached and shown in a synced view that highlights and scrolls with the music; clicking a line seeks. Covers fly from the grid into the album page, art changes crossfade, and both are skipped when animations are off. There is an Appearance page (system, light or dark style; accent from the cover or the system), and high contrast was checked. An AT-SPI audit found no unnamed controls on the main screens. All 278 UI strings go through gettext and were checked with a test French catalog. Not done: listening with Orca itself, and no translations are shipped yet.
+
 ### Phase 6: Release *(2 weeks)*
 
 - Flathub-ready manifest and metainfo with screenshots. Portal-based access to music folders, and device access for `hw:` output.

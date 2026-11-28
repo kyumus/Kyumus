@@ -18,6 +18,14 @@ struct State {
 
 thread_local! {
     static STATE: OnceCell<State> = const { OnceCell::new() };
+    static FOLLOW: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// Take accents from covers (true) or leave the system accent alone.
+pub fn set_follow_cover(on: bool) {
+    if FOLLOW.with(|f| f.replace(on)) != on {
+        reload();
+    }
 }
 
 pub fn init() {
@@ -28,6 +36,7 @@ pub fn init() {
         gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1,
     );
     adw::StyleManager::default().connect_dark_notify(|_| reload());
+    adw::StyleManager::default().connect_high_contrast_notify(|_| reload());
     STATE.with(|s| {
         let _ = s.set(State {
             provider,
@@ -57,7 +66,10 @@ fn reload() {
     STATE.with(|s| {
         let Some(s) = s.get() else { return };
         let mut css = String::new();
-        for (class, c) in s.colors.borrow().iter() {
+        let follow = FOLLOW.with(std::cell::Cell::get);
+        // High contrast keeps libadwaita's own accent.
+        let hc = adw::StyleManager::default().is_high_contrast();
+        for (class, c) in s.colors.borrow().iter().filter(|_| follow && !hc) {
             let bg = solid_bg(*c);
             let fg = if luminance(bg) > 0.36 {
                 "rgb(0 0 0 / 80%)"

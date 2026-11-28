@@ -143,12 +143,32 @@ UPDATE albums SET
     track_count = (SELECT COUNT(*) FROM tracks t WHERE t.variant_id = albums.best_variant_id);
 ";
 
+/// Playlists. Entries are paths so they outlive rescans; `smart` holds a
+/// JSON rule for smart playlists (which have no entries).
+const V4: &str = "
+CREATE TABLE playlists (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL,
+    smart      TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE TABLE playlist_entries (
+    playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+    position    INTEGER NOT NULL,
+    path        TEXT NOT NULL,
+    PRIMARY KEY (playlist_id, position)
+);
+CREATE INDEX playlist_entries_path ON playlist_entries(path);
+";
+
 pub fn migrations() -> Migrations<'static> {
     Migrations::new(vec![
         M::up(V1),
         M::up(V2),
         M::up(V3),
         M::up(REFRESH_ALBUM_AGGREGATES),
+        M::up(V4),
     ])
 }
 

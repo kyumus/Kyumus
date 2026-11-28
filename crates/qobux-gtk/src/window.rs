@@ -12,6 +12,7 @@ use qobux_library::{ArtistRole, Phase, ScanReport, Stats};
 
 use crate::ctx::{self, Ctx};
 use crate::db::{Command, Db, Event, Scanner};
+use crate::i18n::{N_, tr};
 use crate::pages::{self, search::SearchPage};
 use crate::playback::Playback;
 use crate::player_ui;
@@ -28,13 +29,25 @@ pub enum Section {
 }
 
 const SECTIONS: [(Section, &str, &str); 7] = [
-    (Section::Albums, "Albums", "media-optical-cd-audio-symbolic"),
-    (Section::Artists, "Artists", "system-users-symbolic"),
-    (Section::Composers, "Composers", "document-edit-symbolic"),
-    (Section::Genres, "Genres", "view-grid-symbolic"),
-    (Section::Tracks, "Tracks", "audio-x-generic-symbolic"),
-    (Section::Playlists, "Playlists", "view-list-bullet-symbolic"),
-    (Section::Import, "Import", "folder-download-symbolic"),
+    (
+        Section::Albums,
+        N_("Albums"),
+        "media-optical-cd-audio-symbolic",
+    ),
+    (Section::Artists, N_("Artists"), "system-users-symbolic"),
+    (
+        Section::Composers,
+        N_("Composers"),
+        "document-edit-symbolic",
+    ),
+    (Section::Genres, N_("Genres"), "view-grid-symbolic"),
+    (Section::Tracks, N_("Tracks"), "audio-x-generic-symbolic"),
+    (
+        Section::Playlists,
+        N_("Playlists"),
+        "view-list-bullet-symbolic",
+    ),
+    (Section::Import, N_("Import"), "folder-download-symbolic"),
 ];
 
 impl Section {
@@ -74,11 +87,12 @@ pub fn build(
 
     // Sidebar: search, sections, scan status.
     let search_entry = gtk::SearchEntry::builder()
-        .placeholder_text("Search Library")
+        .placeholder_text(tr("Search Library"))
         .margin_start(12)
         .margin_end(12)
         .margin_bottom(6)
         .build();
+    search_entry.update_property(&[gtk::accessible::Property::Label("Search Library")]);
     let sidebar = gtk::ListBox::builder()
         .css_classes(["navigation-sidebar"])
         .build();
@@ -88,7 +102,7 @@ pub fn build(
         row.append(&gtk::Image::from_icon_name(icon));
         row.append(
             &gtk::Label::builder()
-                .label(label)
+                .label(tr(label))
                 .xalign(0.0)
                 .hexpand(true)
                 .build(),
@@ -98,7 +112,9 @@ pub fn build(
             .build();
         row.append(&count);
         counts.insert(section, count);
-        sidebar.append(&gtk::ListBoxRow::builder().child(&row).build());
+        let item = gtk::ListBoxRow::builder().child(&row).build();
+        item.update_property(&[gtk::accessible::Property::Label(&tr(label))]);
+        sidebar.append(&item);
     }
 
     let scan_label = gtk::Label::builder()
@@ -123,21 +139,24 @@ pub fn build(
         .build();
 
     let menu = gio::Menu::new();
-    menu.append(Some("_Add Music Folder…"), Some("win.add-folder"));
-    menu.append(Some("_Music Folders"), Some("win.folders"));
-    menu.append(Some("_Rescan Library"), Some("win.rescan"));
+    menu.append(Some(&tr("_Add Music Folder…")), Some("win.add-folder"));
+    menu.append(Some(&tr("_Music Folders")), Some("win.folders"));
+    menu.append(Some(&tr("_Rescan Library")), Some("win.rescan"));
     let prefs_section = gio::Menu::new();
-    prefs_section.append(Some("_Preferences"), Some("win.preferences"));
+    prefs_section.append(Some(&tr("_Preferences")), Some("win.preferences"));
     menu.append_section(None, &prefs_section);
     let about = gio::Menu::new();
-    about.append(Some("_Keyboard Shortcuts"), Some("win.show-help-overlay"));
-    about.append(Some("_About Qobux"), Some("win.about"));
+    about.append(
+        Some(&tr("_Keyboard Shortcuts")),
+        Some("win.show-help-overlay"),
+    );
+    about.append(Some(&tr("_About Qobux")), Some("win.about"));
     menu.append_section(None, &about);
     let menu_button = gtk::MenuButton::builder()
         .icon_name("open-menu-symbolic")
         .menu_model(&menu)
         .primary(true)
-        .tooltip_text("Main Menu")
+        .tooltip_text(tr("Main Menu"))
         .build();
     let sidebar_header = adw::HeaderBar::new();
     sidebar_header.set_title_widget(Some(&adw::WindowTitle::new("Qobux", "")));
@@ -157,13 +176,13 @@ pub fn build(
     let split = adw::NavigationSplitView::builder()
         .sidebar(
             &adw::NavigationPage::builder()
-                .title("Qobux")
+                .title(tr("Qobux"))
                 .child(&sidebar_view)
                 .build(),
         )
         .content(
             &adw::NavigationPage::builder()
-                .title("Library")
+                .title(tr("Library"))
                 .child(&nav)
                 .build(),
         )
@@ -178,17 +197,38 @@ pub fn build(
         .reveal_bottom_bar(false)
         .can_open(false)
         .build();
-    toasts.set_child(Some(&sheet));
+    // Covers fly over everything (see widgets::flight).
+    let flight = crate::widgets::flight::FlightLayer::default();
+    crate::widgets::flight::init(&flight);
+    let layers = gtk::Overlay::builder().child(&sheet).build();
+    layers.add_overlay(&flight);
+    toasts.set_child(Some(&layers));
 
     let window = adw::ApplicationWindow::builder()
         .application(app)
-        .title("Qobux")
+        .title(tr("Qobux"))
         .default_width(1360)
         .default_height(880)
         .width_request(360)
         .height_request(400)
         .content(&toasts)
         .build();
+    {
+        // Lets the stylesheet drop faded text in high contrast.
+        let style = adw::StyleManager::default();
+        let mark = {
+            let w = window.clone();
+            move |s: &adw::StyleManager| {
+                if s.is_high_contrast() {
+                    w.add_css_class("high-contrast");
+                } else {
+                    w.remove_css_class("high-contrast");
+                }
+            }
+        };
+        mark(&style);
+        style.connect_high_contrast_notify(mark);
+    }
     let narrow = adw::Breakpoint::new(
         adw::BreakpointCondition::parse("max-width: 640sp").expect("valid condition"),
     );
@@ -205,6 +245,24 @@ pub fn build(
         toasts,
     );
     let player_ui = player_ui::build(&ctx, &sheet);
+    {
+        // Ctrl+L: lyrics in the now-playing sheet, or close it again.
+        let a = gio::SimpleAction::new("lyrics", None);
+        let (sheet, pane) = (sheet.clone(), player_ui.pane.clone());
+        a.connect_activate(move |_, _| {
+            if !sheet.can_open() {
+                return;
+            }
+            let showing = sheet.is_open() && pane.active_name().as_deref() == Some("lyrics");
+            if showing {
+                sheet.set_open(false);
+            } else {
+                pane.set_active_name(Some("lyrics"));
+                sheet.set_open(true);
+            }
+        });
+        window.add_action(&a);
+    }
     sheet.set_bottom_bar(Some(&player_ui.bar));
     sheet.set_sheet(Some(&player_ui.sheet));
     narrow.add_setter(
@@ -319,12 +377,19 @@ impl Window {
                 .application_name("Qobux")
                 .application_icon("audio-x-generic")
                 .version(env!("CARGO_PKG_VERSION"))
-                .comments("An art-first, bit-perfect player for the music you own.")
+                .comments(tr(
+                    "An art-first, bit-perfect player for the music you own.",
+                ))
                 .license_type(gtk::License::Gpl30)
                 .build()
                 .present(Some(&w));
         });
         window.add_action(&about);
+
+        let keys = gio::SimpleAction::new("show-help-overlay", None);
+        let w = window.clone();
+        keys.connect_activate(move |_, _| crate::shortcuts::show(&w));
+        window.add_action(&keys);
 
         let prefs = gio::SimpleAction::new("preferences", None);
         let ctx = self.ctx.clone();
@@ -355,6 +420,8 @@ impl Window {
             app.set_accels_for_action("win.play-pause", &["<Ctrl>space", "AudioPlay"]);
             app.set_accels_for_action("win.next", &["<Ctrl>n", "AudioNext"]);
             app.set_accels_for_action("win.previous", &["<Ctrl>b", "AudioPrev"]);
+            app.set_accels_for_action("win.lyrics", &["<Ctrl>l"]);
+            app.set_accels_for_action("win.show-help-overlay", &["<Ctrl>question"]);
         }
     }
 
@@ -395,12 +462,7 @@ impl Window {
             Section::Composers => pages::people::artists_page(ctx, ArtistRole::Composer),
             Section::Genres => pages::people::genres_page(ctx),
             Section::Tracks => pages::tracks::page(ctx),
-            Section::Playlists => pages::coming_later(
-                "Playlists",
-                "playlists",
-                "view-list-bullet-symbolic",
-                "Playlists arrive in a later version",
-            ),
+            Section::Playlists => pages::playlists::page(ctx),
             Section::Import => pages::import::page(ctx),
         }
     }
@@ -488,7 +550,7 @@ fn summary(r: &ScanReport) -> Option<String> {
 
 fn choose_folder(ctx: &Ctx) {
     let dialog = gtk::FileDialog::builder()
-        .title("Add Music Folder")
+        .title(tr("Add Music Folder"))
         .modal(true)
         .build();
     if let Some(music) = glib::user_special_dir(glib::UserDirectory::Music) {
@@ -517,11 +579,11 @@ fn folders_dialog(ctx: &Ctx) {
             Err(e) => return ctx.error("Could not list music folders", &e),
         };
         let group = adw::PreferencesGroup::builder()
-            .title("Music Folders")
-            .description("Qobux indexes these folders and watches them for changes. Removing a folder only removes it from the library; no files are touched.")
+            .title(tr("Music Folders"))
+            .description(tr("Qobux indexes these folders and watches them for changes. Removing a folder only removes it from the library; no files are touched."))
             .build();
         let dialog = adw::PreferencesDialog::builder()
-            .title("Music Folders")
+            .title(tr("Music Folders"))
             .content_width(560)
             .build();
         for root in roots {
@@ -531,7 +593,7 @@ fn folders_dialog(ctx: &Ctx) {
             row.add_prefix(&gtk::Image::from_icon_name("folder-music-symbolic"));
             let remove = gtk::Button::builder()
                 .icon_name("user-trash-symbolic")
-                .tooltip_text("Remove from Library")
+                .tooltip_text(tr("Remove from Library"))
                 .valign(gtk::Align::Center)
                 .css_classes(["flat"])
                 .build();
@@ -546,7 +608,7 @@ fn folders_dialog(ctx: &Ctx) {
             group.add(&row);
         }
         let add = gtk::Button::builder()
-            .label("Add Folder…")
+            .label(tr("Add Folder…"))
             .halign(gtk::Align::Start)
             .margin_top(12)
             .css_classes(["pill"])
@@ -569,7 +631,7 @@ fn folders_dialog(ctx: &Ctx) {
 
 fn welcome_page(ctx: &Ctx) -> adw::NavigationPage {
     let add = gtk::Button::builder()
-        .label("Add Music Folder…")
+        .label(tr("Add Music Folder…"))
         .halign(gtk::Align::Center)
         .css_classes(["pill", "suggested-action"])
         .build();
@@ -584,7 +646,7 @@ fn welcome_page(ctx: &Ctx) -> adw::NavigationPage {
     buttons.append(&add);
     if let Some(music) = music_default {
         let use_music = gtk::Button::builder()
-            .label(format!("Use {}", music.display()))
+            .label(crate::i18n::trf("Use {0}", &[("0", &music.display())]))
             .halign(gtk::Align::Center)
             .css_classes(["pill"])
             .build();
@@ -594,15 +656,15 @@ fn welcome_page(ctx: &Ctx) -> adw::NavigationPage {
     }
     let status = adw::StatusPage::builder()
         .icon_name("folder-music-symbolic")
-        .title("Welcome to Qobux")
-        .description("Add the folders where your music lives. Qobux indexes them, keeps watching for changes, and never modifies your files.")
+        .title(tr("Welcome to Qobux"))
+        .description(tr("Add the folders where your music lives. Qobux indexes them, keeps watching for changes, and never modifies your files."))
         .child(&buttons)
         .build();
     let view = adw::ToolbarView::new();
     view.add_top_bar(&adw::HeaderBar::new());
     view.set_content(Some(&status));
     adw::NavigationPage::builder()
-        .title("Welcome")
+        .title(tr("Welcome"))
         .tag("welcome")
         .child(&view)
         .build()

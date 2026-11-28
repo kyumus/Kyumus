@@ -26,6 +26,10 @@ mod imp {
         pub alpha: Cell<f64>,
         pub pending: RefCell<Option<glib::JoinHandle<()>>>,
         pub fade: RefCell<Option<adw::TimedAnimation>>,
+        /// Crossfade from the old art when the art changes.
+        pub crossfade: Cell<bool>,
+        /// The art being faded out.
+        pub previous: RefCell<Option<gdk::Texture>>,
     }
 
     impl Default for CoverImage {
@@ -39,6 +43,8 @@ mod imp {
                 alpha: Cell::new(1.0),
                 pending: RefCell::default(),
                 fade: RefCell::default(),
+                crossfade: Cell::new(false),
+                previous: RefCell::default(),
             }
         }
     }
@@ -91,6 +97,9 @@ mod imp {
             };
             snapshot.push_rounded_clip(&gsk::RoundedRect::from_rect(rect, radius));
             snapshot.append_color(&self.placeholder.get(), &rect);
+            if let Some(prev) = self.previous.borrow().as_ref() {
+                snapshot.append_scaled_texture(prev, gsk::ScalingFilter::Linear, &rect);
+            }
             if let Some(texture) = self.texture.borrow().as_ref() {
                 let alpha = self.alpha.get();
                 if alpha < 1.0 {
@@ -153,10 +162,33 @@ impl CoverImage {
         self.queue_draw();
     }
 
+    /// The art shown now, if loaded.
+    pub fn texture(&self) -> Option<gdk::Texture> {
+        self.imp().texture.borrow().clone()
+    }
+
+    /// Crossfade from the old cover when the art changes (for covers that
+    /// follow what's playing, not list cells that get reused).
+    pub fn set_crossfade(&self, on: bool) {
+        self.imp().crossfade.set(on);
+    }
+
     /// Show `art`, or the no-art placeholder.
     pub fn set_art(&self, art: Option<&ArtRef>) {
         let imp = self.imp();
         let hash = art.map(|a| a.hash.clone());
+        if imp.crossfade.get() && *imp.hash.borrow() != hash {
+            // Finish any fade first: its end clears `previous`.
+            if let Some(a) = imp.fade.take() {
+                a.skip();
+            }
+            let old = if hash.is_some() && self.is_mapped() {
+                imp.texture.borrow().clone()
+            } else {
+                None
+            };
+            imp.previous.replace(old);
+        }
         imp.placeholder.set(
             art.and_then(|a| a.palette.colors.first().copied())
                 .map_or(NO_ART, rgba),
@@ -186,8 +218,12 @@ impl CoverImage {
         let loader = covers();
         if let Some(t) = loader.cached(&hash, size) {
             imp.texture.replace(Some(t));
-            imp.alpha.set(1.0);
-            self.queue_draw();
+            if imp.previous.borrow().is_some() {
+                self.fade_in();
+            } else {
+                imp.alpha.set(1.0);
+                self.queue_draw();
+            }
             return;
         }
         // Keep showing a lower-resolution copy if we have one.
@@ -196,8 +232,12 @@ impl CoverImage {
             .find_map(|s| loader.cached(&hash, *s));
         let had_fallback = fallback.is_some();
         imp.texture.replace(fallback);
-        imp.alpha.set(1.0);
-        self.queue_draw();
+        if had_fallback && imp.previous.borrow().is_some() {
+            self.fade_in();
+        } else {
+            imp.alpha.set(1.0);
+            self.queue_draw();
+        }
 
         let weak = self.downgrade();
         let handle = glib::spawn_future_local(async move {
@@ -217,9 +257,20 @@ impl CoverImage {
         }
         imp.texture.replace(texture);
         if !fade || !self.is_mapped() {
+            imp.previous.replace(None);
             imp.alpha.set(1.0);
             self.queue_draw();
             return;
+        }
+        self.fade_in();
+    }
+
+    /// Fade the current texture in over the placeholder (or old art).
+    /// Animations are skipped when the system asks for reduced motion.
+    fn fade_in(&self) {
+        let imp = self.imp();
+        if let Some(a) = imp.fade.take() {
+            a.skip();
         }
         imp.alpha.set(0.0);
         let weak = self.downgrade();
@@ -231,6 +282,13 @@ impl CoverImage {
         });
         let anim = adw::TimedAnimation::new(self, 0.0, 1.0, FADE_MS, target);
         anim.set_easing(adw::Easing::EaseOutCubic);
+        let weak = self.downgrade();
+        anim.connect_done(move |_| {
+            if let Some(c) = weak.upgrade() {
+                c.imp().previous.replace(None);
+                c.queue_draw();
+            }
+        });
         anim.play();
         imp.fade.replace(Some(anim));
     }

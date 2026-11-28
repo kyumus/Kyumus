@@ -54,6 +54,24 @@ impl Db {
     }
 }
 
+impl Db {
+    /// Run `f` with write access off the main thread.
+    pub async fn write<T, F>(&self, f: F) -> anyhow::Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut Library) -> qobux_library::Result<T> + Send + 'static,
+    {
+        let lib = self.lib.clone();
+        let out = runtime()
+            .spawn_blocking(move || {
+                let mut lib = lib.lock().unwrap_or_else(|e| e.into_inner());
+                f(&mut lib)
+            })
+            .await?;
+        Ok(out?)
+    }
+}
+
 pub enum Command {
     ScanAll,
     ScanPaths(Vec<PathBuf>),
@@ -103,7 +121,12 @@ fn run(
     };
     let mut lib = match Library::open_at(&paths) {
         Ok(lib) => lib,
-        Err(e) => return emit(Event::Error(format!("Could not open the library: {e}"))),
+        Err(e) => {
+            return emit(Event::Error(crate::i18n::trf(
+                "Could not open the library: {e}",
+                &[("e", &e)],
+            )));
+        }
     };
     let mut watcher: Option<Watcher> = None;
     let mut roots_changed = true;
@@ -121,16 +144,19 @@ fn run(
                         roots_changed = true;
                         full = true;
                     }
-                    Err(e) => emit(Event::Error(format!("Could not add {}: {e}", p.display()))),
+                    Err(e) => emit(Event::Error(crate::i18n::trf(
+                        "Could not add {0}: {e}",
+                        &[("0", &p.display()), ("e", &e)],
+                    ))),
                 },
                 Command::RemoveRoot(p) => match lib.remove_root(&p) {
                     Ok(_) => {
                         roots_changed = true;
                         full = true;
                     }
-                    Err(e) => emit(Event::Error(format!(
-                        "Could not remove {}: {e}",
-                        p.display()
+                    Err(e) => emit(Event::Error(crate::i18n::trf(
+                        "Could not remove {0}: {e}",
+                        &[("0", &p.display()), ("e", &e)],
                     ))),
                 },
             }
@@ -144,7 +170,12 @@ fn run(
             watcher = Watcher::new(&roots, Duration::from_secs(2), move |dirs| {
                 let _ = tx.send(Command::ScanPaths(dirs));
             })
-            .map_err(|e| emit(Event::Error(format!("Not watching for changes: {e}"))))
+            .map_err(|e| {
+                emit(Event::Error(crate::i18n::trf(
+                    "Not watching for changes: {e}",
+                    &[("e", &e)],
+                )))
+            })
             .ok();
         }
         let _ = &watcher;
@@ -167,7 +198,10 @@ fn run(
         };
         match result {
             Ok(report) => emit(Event::Finished(report)),
-            Err(e) => emit(Event::Error(format!("Scan failed: {e}"))),
+            Err(e) => emit(Event::Error(crate::i18n::trf(
+                "Scan failed: {e}",
+                &[("e", &e)],
+            ))),
         }
     }
 }

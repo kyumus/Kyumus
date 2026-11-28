@@ -15,6 +15,7 @@ use crate::covers::covers;
 use crate::ctx::{self, Ctx};
 use crate::edit;
 use crate::format;
+use crate::i18n::tr;
 use crate::player_ui::queue_menu;
 use crate::widgets::backdrop::Backdrop;
 use crate::widgets::cover::CoverImage;
@@ -27,6 +28,7 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
     // Hero: cover beside the details.
     let cover = CoverImage::new(HERO);
     cover.add_css_class("hero-cover");
+    cover.set_widget_name(crate::widgets::flight::HERO_NAME);
     cover.set_valign(gtk::Align::End);
     cover.set_art(a.art.as_ref());
 
@@ -105,7 +107,7 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
         .build();
     let open_folder = gtk::Button::builder()
         .icon_name("folder-open-symbolic")
-        .tooltip_text("Open Folder")
+        .tooltip_text(tr("Open Folder"))
         .css_classes(["flat", "circular"])
         .build();
     let booklet_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -160,7 +162,7 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         row.append(
             &gtk::Label::builder()
-                .label("Copies")
+                .label(tr("Copies"))
                 .css_classes(["heading"])
                 .build(),
         );
@@ -185,7 +187,10 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
             let ctx = ctx.clone();
             launcher.launch(window.as_ref(), gio::Cancellable::NONE, move |r| {
                 if let Err(e) = r {
-                    ctx.toast(&format!("Could not open the folder: {e}"));
+                    ctx.toast(&crate::i18n::trf(
+                        "Could not open the folder: {e}",
+                        &[("e", &e)],
+                    ));
                 }
             });
         });
@@ -304,7 +309,7 @@ fn artist_links(ctx: &Ctx, d: &AlbumDetail) -> gtk::Widget {
         if i > 0 {
             row.append(
                 &gtk::Label::builder()
-                    .label("·")
+                    .label(tr("·"))
                     .css_classes(["title-4", "dim-label"])
                     .build(),
             );
@@ -332,7 +337,7 @@ fn badges(d: &AlbumDetail) -> gtk::Box {
     if best.is_hi_res() {
         row.append(
             &gtk::Label::builder()
-                .label("Hi-Res")
+                .label(tr("Hi-Res"))
                 .css_classes(["quality-badge", "hires"])
                 .build(),
         );
@@ -365,7 +370,7 @@ fn play_buttons() -> gtk::Box {
         .child(
             &adw::ButtonContent::builder()
                 .icon_name("media-playback-start-symbolic")
-                .label("Play")
+                .label(tr("Play"))
                 .build(),
         )
         .action_name("album.play")
@@ -375,7 +380,7 @@ fn play_buttons() -> gtk::Box {
         .child(
             &adw::ButtonContent::builder()
                 .icon_name("media-playlist-shuffle-symbolic")
-                .label("Shuffle")
+                .label(tr("Shuffle"))
                 .build(),
         )
         .action_name("album.shuffle")
@@ -383,7 +388,7 @@ fn play_buttons() -> gtk::Box {
         .build();
     let more = gtk::MenuButton::builder()
         .icon_name("view-more-symbolic")
-        .tooltip_text("More")
+        .tooltip_text(tr("More"))
         .menu_model(&more_menu())
         .valign(gtk::Align::Center)
         .css_classes(["circular", "flat"])
@@ -396,16 +401,17 @@ fn play_buttons() -> gtk::Box {
 
 fn more_menu() -> gio::Menu {
     let menu = gio::Menu::new();
-    menu.append_section(
-        None,
-        &queue_menu("album.play-next-all", "album.add-all", &().to_variant()),
-    );
+    let queue = queue_menu("album.play-next-all", "album.add-all", &().to_variant());
+    let item = gio::MenuItem::new(Some(&tr("Add to Playlist…")), None);
+    item.set_action_and_target_value(Some("album.add-to-playlist-all"), Some(&().to_variant()));
+    queue.append_item(&item);
+    menu.append_section(None, &queue);
     let edit = gio::Menu::new();
-    edit.append(Some("Edit Tags…"), Some("album.edit-tags"));
-    edit.append(Some("Change Cover…"), Some("album.change-cover"));
-    edit.append(Some("Find Cover Online…"), Some("album.find-cover"));
-    edit.append(Some("Measure Loudness…"), Some("album.loudness"));
-    edit.append(Some("Rename Files…"), Some("album.rename"));
+    edit.append(Some(&tr("Edit Tags…")), Some("album.edit-tags"));
+    edit.append(Some(&tr("Change Cover…")), Some("album.change-cover"));
+    edit.append(Some(&tr("Find Cover Online…")), Some("album.find-cover"));
+    edit.append(Some(&tr("Measure Loudness…")), Some("album.loudness"));
+    edit.append(Some(&tr("Rename Files…")), Some("album.rename"));
     menu.append_section(None, &edit);
     menu
 }
@@ -519,6 +525,9 @@ fn actions(ctx: &Ctx, ids: Vec<Vec<i64>>, shown: Rc<Cell<usize>>) -> gio::Simple
         let p = ctx.player.clone();
         spawn(ctx, async move { p.append(ids).await });
     });
+    whole("add-to-playlist-all", |ctx, ids| {
+        crate::pages::playlists::add_to_playlist(ctx, ids);
+    });
     let track = |name: &str, f: fn(&Ctx, Vec<i64>, i64)| {
         let a = gio::SimpleAction::new(name, Some(glib::VariantTy::INT64));
         let (ctx, ids) = (ctx.clone(), ids.clone());
@@ -550,6 +559,9 @@ fn actions(ctx: &Ctx, ids: Vec<Vec<i64>>, shown: Rc<Cell<usize>>) -> gio::Simple
     track("add", |ctx, _, id| {
         let p = ctx.player.clone();
         spawn(ctx, async move { p.append(vec![id]).await });
+    });
+    track("add-to-playlist", |ctx, _, id| {
+        crate::pages::playlists::add_to_playlist(ctx, vec![id]);
     });
     group
 }
@@ -609,7 +621,9 @@ fn track_list(
             if multi_disc {
                 column.append(
                     &gtk::Label::builder()
-                        .label(t.disc.map_or("Other".to_owned(), |n| format!("Disc {n}")))
+                        .label(t.disc.map_or("Other".to_owned(), |n| {
+                            crate::i18n::trf("Disc {n}", &[("n", &n)])
+                        }))
                         .xalign(0.0)
                         .margin_top(if i == 0 { 0 } else { 12 })
                         .css_classes(["heading", "disc-heading"])
@@ -689,8 +703,18 @@ fn track_list(
                 .child(&row)
                 .action_name("album.play-track")
                 .action_target(&t.id.to_variant())
-                .tooltip_text("Play")
+                .tooltip_text(tr("Play"))
                 .build();
+            // Read as "3. Home, 3:08", not as its tooltip.
+            r.update_property(&[
+                gtk::accessible::Property::Label(&format!(
+                    "{}{}, {}",
+                    t.track.map(|n| format!("{n}. ")).unwrap_or_default(),
+                    t.title,
+                    format::track_time(t.duration_ms)
+                )),
+                gtk::accessible::Property::Description("Play"),
+            ]);
             // Right-click (or long-press) for queue options. The menu is
             // made on demand and removed when it closes.
             let open = {
@@ -699,6 +723,12 @@ fn track_list(
                 move |x: f64, y: f64| {
                     let Some(r) = r.upgrade() else { return };
                     let menu = queue_menu("album.play-next", "album.add", &id.to_variant());
+                    let item = gio::MenuItem::new(Some(&tr("Add to Playlist…")), None);
+                    item.set_action_and_target_value(
+                        Some("album.add-to-playlist"),
+                        Some(&id.to_variant()),
+                    );
+                    menu.append_item(&item);
                     let popover = gtk::PopoverMenu::from_model(Some(&menu));
                     popover.set_parent(&r);
                     popover.set_has_arrow(false);

@@ -1,6 +1,8 @@
 mod cover;
 mod import;
 mod library;
+mod lyrics;
+mod playlist;
 mod replaygain;
 mod tags;
 
@@ -39,6 +41,11 @@ enum Command {
     /// Show or change tags (undo with `import --undo`).
     #[command(subcommand)]
     Tags(tags::TagsCommand),
+    /// Playlists: list, show, import/export M3U, smart playlists.
+    #[command(subcommand)]
+    Playlist(playlist::PlaylistCommand),
+    /// Show a track's lyrics (from an .lrc file, its tags, or --online).
+    Lyrics(lyrics::LyricsArgs),
     /// File a zip or folder of music (a Qobuz purchase, say) into the library.
     Import(import::ImportArgs),
     /// List playback devices, their capabilities, and PipeWire clock settings.
@@ -79,6 +86,8 @@ fn main() -> Result<()> {
         Command::ReplayGain(a) => replaygain::run(a, &library::resolve_paths(cli.data_dir)?),
         Command::Cover(c) => cover::run(c, &library::resolve_paths(cli.data_dir)?),
         Command::Tags(c) => tags::run(c, &library::resolve_paths(cli.data_dir)?),
+        Command::Playlist(c) => playlist::run(c, &library::resolve_paths(cli.data_dir)?),
+        Command::Lyrics(a) => lyrics::run(a),
         Command::Import(a) => import::run(a, &library::resolve_paths(cli.data_dir)?),
         Command::Devices => devices(),
         Command::Play {

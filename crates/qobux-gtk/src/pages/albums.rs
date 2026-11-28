@@ -10,21 +10,22 @@ use adw::{gio, glib};
 use qobux_library::{AlbumQuery, AlbumScope, AlbumSort, AlbumSummary, FormatFilter};
 
 use crate::ctx::{self, Ctx};
+use crate::i18n::{N_, tr};
 use crate::widgets::grid::{self, TILE};
 use crate::widgets::tile::Tile;
 
 const SORTS: [(&str, AlbumSort); 4] = [
-    ("Artist", AlbumSort::Artist),
-    ("Title", AlbumSort::Title),
-    ("Year", AlbumSort::Year),
-    ("Recently Added", AlbumSort::RecentlyAdded),
+    (N_("Artist"), AlbumSort::Artist),
+    (N_("Title"), AlbumSort::Title),
+    (N_("Year"), AlbumSort::Year),
+    (N_("Recently Added"), AlbumSort::RecentlyAdded),
 ];
 
 const FORMATS: [(&str, &str, FormatFilter); 4] = [
-    ("all", "All", FormatFilter::All),
-    ("hires", "Hi-Res", FormatFilter::HiRes),
-    ("cd", "CD", FormatFilter::Cd),
-    ("lossy", "Lossy", FormatFilter::Lossy),
+    ("all", N_("All"), FormatFilter::All),
+    ("hires", N_("Hi-Res"), FormatFilter::HiRes),
+    ("cd", N_("CD"), FormatFilter::Cd),
+    ("lossy", N_("Lossy"), FormatFilter::Lossy),
 ];
 
 pub fn page(ctx: &Ctx, scope: AlbumScope, title: &str, tag: &str) -> adw::NavigationPage {
@@ -42,8 +43,8 @@ pub fn page(ctx: &Ctx, scope: AlbumScope, title: &str, tag: &str) -> adw::Naviga
 
     let empty = adw::StatusPage::builder()
         .icon_name("media-optical-cd-audio-symbolic")
-        .title("No Albums")
-        .description("Nothing here matches the chosen format")
+        .title(tr("No Albums"))
+        .description(tr("Nothing here matches the chosen format"))
         .build();
     let stack = gtk::Stack::new();
     stack.add_named(&scroller, Some("grid"));
@@ -55,12 +56,13 @@ pub fn page(ctx: &Ctx, scope: AlbumScope, title: &str, tag: &str) -> adw::Naviga
         .valign(gtk::Align::Center)
         .build();
     for (name, label, _) in FORMATS {
-        formats.add(adw::Toggle::builder().name(name).label(label).build());
+        formats.add(adw::Toggle::builder().name(name).label(tr(label)).build());
     }
     formats.set_active_name(Some("all"));
-    let sort = gtk::DropDown::from_strings(&SORTS.map(|(l, _)| l));
+    let sort =
+        gtk::DropDown::from_strings(&SORTS.map(|(l, _)| tr(l)).each_ref().map(String::as_str));
     sort.set_valign(gtk::Align::Center);
-    sort.set_tooltip_text(Some("Sort Albums"));
+    sort.set_tooltip_text(Some(&tr("Sort Albums")));
 
     let heading = adw::WindowTitle::new(title, "");
     let header = adw::HeaderBar::new();

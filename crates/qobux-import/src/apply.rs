@@ -73,6 +73,17 @@ impl Journal {
         }
     }
 
+    /// Files this change moved, as (from, to).
+    pub fn moves(&self) -> Vec<(PathBuf, PathBuf)> {
+        self.done
+            .iter()
+            .filter_map(|d| match d {
+                Done::Moved { src, dst } => Some((src.clone(), dst.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
     pub fn save(&self, dir: &Path) -> io::Result<PathBuf> {
         fs::create_dir_all(dir)?;
         // Sortable and unique, even for several saves in one second.

@@ -10,6 +10,7 @@ use adw::glib;
 use adw::prelude::*;
 
 use crate::db::{Db, Scanner};
+use crate::i18n::tr;
 use crate::pages;
 use crate::playback::Playback;
 
@@ -27,6 +28,7 @@ pub struct Inner {
     pub nav: adw::NavigationView,
     pub toasts: adw::ToastOverlay,
     listeners: RefCell<Vec<Box<dyn Fn() -> bool>>>,
+    playlist_listeners: RefCell<Vec<Box<dyn Fn() -> bool>>>,
 }
 
 pub fn new(
@@ -48,6 +50,7 @@ pub fn new(
         nav,
         toasts,
         listeners: RefCell::default(),
+        playlist_listeners: RefCell::default(),
     })
 }
 
@@ -67,13 +70,56 @@ impl Inner {
         listeners.extend(added);
     }
 
-    pub fn toast(&self, text: &str) {
-        self.toasts.add_toast(adw::Toast::new(text));
+    /// Call `f` whenever a playlist is made, changed or deleted, until it
+    /// returns false.
+    pub fn on_playlists_changed(&self, f: impl Fn() -> bool + 'static) {
+        self.playlist_listeners.borrow_mut().push(Box::new(f));
     }
 
+    pub fn playlists_changed(&self) {
+        let current = self.playlist_listeners.take();
+        let kept: Vec<_> = current.into_iter().filter(|f| f()).collect();
+        let mut listeners = self.playlist_listeners.borrow_mut();
+        let added = std::mem::replace(&mut *listeners, kept);
+        listeners.extend(added);
+    }
+
+    /// Push a page unless the same one is already on top.
+    pub fn push_page(&self, page: &adw::NavigationPage) {
+        self.push(page);
+    }
+
+    /// Show `text`, translated if it's in the catalog.
+    pub fn toast(&self, text: &str) {
+        self.toasts.add_toast(adw::Toast::new(&tr(text)));
+    }
+
+    /// "What failed: why", with `what` translated.
     pub fn error(&self, what: &str, e: &anyhow::Error) {
         eprintln!("{what}: {e:#}");
-        self.toast(&format!("{what}: {e}"));
+        self.toasts.add_toast(adw::Toast::new(&format!(
+            "{}: {}",
+            tr(what),
+            glib::markup_escape_text(&e.to_string())
+        )));
+    }
+
+    /// Point playlist entries at files a change moved (or, after `undo`,
+    /// moved back).
+    pub fn relink(&self, j: &qobux_import::Journal, undo: bool) {
+        let mut moves = j.moves();
+        if moves.is_empty() {
+            return;
+        }
+        if undo {
+            moves = moves.into_iter().map(|(a, b)| (b, a)).collect();
+        }
+        let db = self.db.clone();
+        glib::spawn_future_local(async move {
+            if let Err(e) = db.write(move |lib| lib.relink(&moves)).await {
+                eprintln!("could not update playlists after a move: {e:#}");
+            }
+        });
     }
 
     /// Push a page unless the same one is already on top.
@@ -97,6 +143,12 @@ pub fn open_album(ctx: &Ctx, id: i64) {
 /// Open an album. With `refresh`, an album page on top of the stack (the
 /// one just edited) is swapped for the new one rather than stacked on.
 pub fn open_album_page(ctx: &Ctx, id: i64, refresh: bool) {
+    // Grow the album's cover out of the tile it was opened from.
+    let origin = if refresh {
+        None
+    } else {
+        crate::widgets::flight::take_origin()
+    };
     let ctx = ctx.clone();
     glib::spawn_future_local(async move {
         let start = Instant::now();
@@ -118,6 +170,11 @@ pub fn open_album_page(ctx: &Ctx, id: i64, refresh: bool) {
                     stack.pop();
                     stack.push(page);
                     ctx.nav.replace(&stack);
+                } else if let Some(from) = origin.filter(|o| o.is_mapped()) {
+                    ctx.nav.set_animate_transitions(false);
+                    ctx.push(&page);
+                    ctx.nav.set_animate_transitions(true);
+                    crate::widgets::flight::fly(&from, &page);
                 } else if !refresh {
                     ctx.push(&page);
                 }
