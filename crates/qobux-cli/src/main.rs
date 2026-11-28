@@ -1,3 +1,5 @@
+mod library;
+
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -9,12 +11,19 @@ use qobux_player::{Output, Player, SignalPath, Verdict, alsa, pipewire, testsign
 #[derive(Parser)]
 #[command(name = "qobux-cli", version, about = "Qobux command-line tools")]
 struct Cli {
+    /// Keep the library database and cover cache here instead of the XDG
+    /// data and cache folders.
+    #[arg(long, global = true)]
+    data_dir: Option<PathBuf>,
     #[command(subcommand)]
     command: Command,
 }
 
 #[derive(Subcommand)]
 enum Command {
+    /// Manage and query the music library index.
+    #[command(subcommand)]
+    Library(library::LibraryCommand),
     /// List playback devices, their capabilities, and PipeWire clock settings.
     Devices,
     /// Play files gaplessly and report the signal path for each track.
@@ -47,7 +56,9 @@ enum OutputKind {
 }
 
 fn main() -> Result<()> {
-    match Cli::parse().command {
+    let cli = Cli::parse();
+    match cli.command {
+        Command::Library(cmd) => library::run(cmd, &library::Paths::resolve(cli.data_dir)?),
         Command::Devices => devices(),
         Command::Play {
             output,
@@ -109,14 +120,13 @@ fn play(output: Output, preview: Option<Duration>, files: &[PathBuf]) -> Result<
     let player = Player::new(output.clone()).context("building player")?;
     player.load(files)?;
 
-    if output == Output::PipeWire {
-        if let Some(s) = pipewire::clock_settings() {
-            if let Some(f) = s.force_rate {
-                eprintln!(
-                    "warning: PipeWire clock.force-rate={f}; every stream will be resampled to {f} Hz"
-                );
-            }
-        }
+    if output == Output::PipeWire
+        && let Some(s) = pipewire::clock_settings()
+        && let Some(f) = s.force_rate
+    {
+        eprintln!(
+            "warning: PipeWire clock.force-rate={f}; every stream will be resampled to {f} Hz"
+        );
     }
 
     let bus = player.bus();
@@ -170,16 +180,16 @@ fn play(output: Output, preview: Option<Duration>, files: &[PathBuf]) -> Result<
             }
         }
 
-        if let (Some(limit), false) = (preview, skipped) {
-            if track_started.elapsed() >= limit {
-                if let Some(dur) = player.duration() {
-                    let target = dur.saturating_sub(gst::ClockTime::from_mseconds(2000));
-                    if player.position().is_some_and(|p| p < target) {
-                        player.seek(target)?;
-                    }
+        if let (Some(limit), false) = (preview, skipped)
+            && track_started.elapsed() >= limit
+        {
+            if let Some(dur) = player.duration() {
+                let target = dur.saturating_sub(gst::ClockTime::from_mseconds(2000));
+                if player.position().is_some_and(|p| p < target) {
+                    player.seek(target)?;
                 }
-                skipped = true;
             }
+            skipped = true;
         }
     }
     player.stop()?;

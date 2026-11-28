@@ -111,10 +111,10 @@ fn usb_capabilities(card: u32) -> Vec<StreamCapability> {
             }
         } else if let Some(b) = line.strip_prefix("Bits:") {
             // Significant bits within the container, e.g. 24 in S32_LE.
-            if let (Some(last), Ok(b)) = (caps.last_mut(), b.trim().parse::<u32>()) {
-                if let SampleFormat::Int { bits, .. } = &mut last.format {
-                    *bits = b;
-                }
+            if let (Some(last), Ok(b)) = (caps.last_mut(), b.trim().parse::<u32>())
+                && let SampleFormat::Int { bits, .. } = &mut last.format
+            {
+                *bits = b;
             }
         }
     }

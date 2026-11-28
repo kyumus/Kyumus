@@ -78,14 +78,16 @@ Each phase ends with a demoable build. Rough sizes assume one developer working 
 
 **Exit:** a written decision on output strategy and DSD scope, plus a GTK window showing a scrolling grid of local covers.
 
-### Phase 1: Library core *(3–4 weeks)*
+### Phase 1: Library core *(3–4 weeks)*: core done 2026-11-28
+
+> **Outcome** ([report](docs/phase-1-report.md)): incremental scanner, album/variant grouping, SQLite + FTS5 index, cover cache with palettes, watcher and `qobux-cli library`. The real library (16,909 tracks) scans cold in 5.0 s and rescans in ~0.1 s. Covers are cached as 256/512 px JPEG rather than WebP: the `image` crate only encodes lossless WebP, which is far larger.
 
 - Scanner: walk the configured folders in parallel and read tags and stream info (codec, bit depth, sample rate, channels, duration) with `lofty`. Incremental rescans use mtime and size.
 - SQLite schema: files, tracks, albums, artists, composers, genres and artwork, plus an FTS5 search index.
 - Album grouping that handles real-world mess: album artist vs. track artist, compilations (ported alias logic), multi-disc sets, and the same album in two formats or resolutions (shown as one album with format variants).
 - Live updates: `notify` watcher with debouncing, so files added, removed or changed show up without a rescan.
 - Artwork: folder images (`cover.jpg`, `folder.jpg`, `front.*`, also one level up for multi-disc sets), falling back to embedded pictures when the folder image is missing or broken. Pre-scaled into a disk cache (e.g. 256 and 512 px WebP), with a palette per album.
-- `qobux-cli scan|stats|search|album`.
+- `qobux-cli library add|scan|stats|albums|album|search|watch`.
 
 **Exit:** a 50k-track library scans cold in under 2 minutes and rescans in seconds. Grouping is correct on a test corpus that includes compilations, multi-disc classical sets and mixed-resolution albums.
 

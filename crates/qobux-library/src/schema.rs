@@ -1,0 +1,139 @@
+use rusqlite_migration::{M, Migrations};
+
+const V1: &str = "
+CREATE TABLE roots (
+    id   INTEGER PRIMARY KEY,
+    path TEXT NOT NULL UNIQUE
+);
+
+CREATE TABLE artists (
+    id        INTEGER PRIMARY KEY,
+    key       TEXT NOT NULL UNIQUE,
+    name      TEXT NOT NULL,
+    sort_name TEXT NOT NULL
+);
+
+CREATE TABLE artwork (
+    id      INTEGER PRIMARY KEY,
+    source  TEXT NOT NULL UNIQUE,   -- CoverSource::descriptor()
+    hash    TEXT NOT NULL,          -- ArtCache key; files are <hash>-<size>.jpg
+    palette TEXT NOT NULL           -- #rrggbb,... most common first
+);
+
+CREATE TABLE albums (
+    id             INTEGER PRIMARY KEY,
+    key            TEXT NOT NULL UNIQUE,
+    title          TEXT NOT NULL,
+    artist_display TEXT NOT NULL,
+    sort_title     TEXT NOT NULL,
+    sort_artist    TEXT NOT NULL,
+    year           INTEGER,
+    is_compilation INTEGER NOT NULL DEFAULT 0,
+    release_type   TEXT,
+    mb_release_id  TEXT,
+    added_at       INTEGER NOT NULL,  -- unix seconds; newest file mtime when first seen
+    art_id         INTEGER REFERENCES artwork(id) ON DELETE SET NULL,
+    art_dirty      INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX albums_sort_artist ON albums(sort_artist, year, sort_title);
+CREATE INDEX albums_added ON albums(added_at);
+
+CREATE TABLE album_artists (
+    album_id  INTEGER NOT NULL REFERENCES albums(id) ON DELETE CASCADE,
+    artist_id INTEGER NOT NULL REFERENCES artists(id),
+    position  INTEGER NOT NULL,
+    PRIMARY KEY (album_id, artist_id)
+);
+CREATE INDEX album_artists_artist ON album_artists(artist_id);
+
+-- One physical copy of an album: the folder it lives in.
+CREATE TABLE variants (
+    id              INTEGER PRIMARY KEY,
+    key             TEXT NOT NULL UNIQUE,
+    album_id        INTEGER NOT NULL REFERENCES albums(id) ON DELETE CASCADE,
+    dir             TEXT NOT NULL,
+    codec           TEXT,
+    lossless        INTEGER NOT NULL DEFAULT 0,
+    max_sample_rate INTEGER,
+    max_bit_depth   INTEGER,
+    art_sig         TEXT NOT NULL DEFAULT ''  -- fingerprint of image files beside the tracks
+);
+CREATE INDEX variants_album ON variants(album_id);
+CREATE INDEX variants_dir ON variants(dir);
+
+CREATE TABLE tracks (
+    id               INTEGER PRIMARY KEY,
+    path             TEXT NOT NULL UNIQUE,
+    dir              TEXT NOT NULL,
+    mtime            INTEGER NOT NULL,
+    size             INTEGER NOT NULL,
+    variant_id       INTEGER NOT NULL REFERENCES variants(id) ON DELETE CASCADE,
+    title            TEXT NOT NULL,
+    artist_display   TEXT NOT NULL,
+    disc             INTEGER,
+    disc_total       INTEGER,
+    track            INTEGER,
+    track_total      INTEGER,
+    year             INTEGER,
+    duration_ms      INTEGER NOT NULL,
+    codec            TEXT NOT NULL,
+    lossless         INTEGER NOT NULL,
+    sample_rate      INTEGER,
+    bit_depth        INTEGER,
+    channels         INTEGER,
+    bitrate          INTEGER,
+    work             TEXT,
+    movement         TEXT,
+    genre_display    TEXT,
+    composer_display TEXT,
+    tag_error        TEXT
+);
+CREATE INDEX tracks_dir ON tracks(dir);
+CREATE INDEX tracks_variant ON tracks(variant_id, disc, track);
+
+-- role: 0 = performer, 1 = composer
+CREATE TABLE track_artists (
+    track_id  INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+    artist_id INTEGER NOT NULL REFERENCES artists(id),
+    role      INTEGER NOT NULL,
+    position  INTEGER NOT NULL,
+    PRIMARY KEY (track_id, artist_id, role)
+);
+CREATE INDEX track_artists_artist ON track_artists(artist_id, role);
+
+CREATE TABLE genres (
+    id   INTEGER PRIMARY KEY,
+    key  TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL
+);
+
+CREATE TABLE track_genres (
+    track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+    genre_id INTEGER NOT NULL REFERENCES genres(id),
+    PRIMARY KEY (track_id, genre_id)
+);
+CREATE INDEX track_genres_genre ON track_genres(genre_id);
+
+CREATE VIRTUAL TABLE search USING fts5(
+    kind UNINDEXED,
+    ref_id UNINDEXED,
+    text,
+    tokenize = 'unicode61 remove_diacritics 2',
+    prefix = '2 3'
+);
+";
+
+/// Key-value settings owned by the library, e.g. the grouping signature.
+const V2: &str = "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);";
+
+pub fn migrations() -> Migrations<'static> {
+    Migrations::new(vec![M::up(V1), M::up(V2)])
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn migrations_are_valid() {
+        super::migrations().validate().unwrap();
+    }
+}

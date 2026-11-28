@@ -1,0 +1,212 @@
+//! Reading one audio file's tags and stream properties.
+
+use std::path::{Path, PathBuf};
+
+use lofty::config::ParseOptions;
+use lofty::file::{AudioFile, FileType, TaggedFileExt};
+use lofty::probe::Probe;
+use lofty::tag::{Accessor, ItemKey, Tag};
+
+use crate::normalize;
+
+/// A file found on disk, before its tags are read.
+#[derive(Debug, Clone)]
+pub struct FileEntry {
+    pub path: PathBuf,
+    pub path_str: String,
+    pub dir: String,
+    pub mtime: i64,
+    pub size: i64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StreamInfo {
+    pub codec: &'static str,
+    pub lossless: bool,
+    pub sample_rate: Option<u32>,
+    pub bit_depth: Option<u32>,
+    pub channels: Option<u32>,
+    /// kbit/s
+    pub bitrate: Option<u32>,
+    pub duration_ms: u64,
+}
+
+/// Everything the library needs from one file.
+#[derive(Debug, Clone, Default)]
+pub struct ScannedTrack {
+    pub path_str: String,
+    pub dir: String,
+    pub mtime: i64,
+    pub size: i64,
+    pub title: String,
+    pub artists: Vec<String>,
+    pub album: Option<String>,
+    pub album_artists: Vec<String>,
+    pub track: Option<u32>,
+    pub track_total: Option<u32>,
+    pub disc: Option<u32>,
+    pub disc_total: Option<u32>,
+    pub year: Option<i32>,
+    pub genres: Vec<String>,
+    pub composers: Vec<String>,
+    pub work: Option<String>,
+    pub movement: Option<String>,
+    pub compilation: bool,
+    pub release_types: Vec<String>,
+    pub mb_release_id: Option<String>,
+    pub stream: StreamInfo,
+    /// Set when tags couldn't be read; the file is still listed.
+    pub error: Option<String>,
+}
+
+pub fn read(file: &FileEntry) -> ScannedTrack {
+    let mut t = ScannedTrack {
+        path_str: file.path_str.clone(),
+        dir: file.dir.clone(),
+        mtime: file.mtime,
+        size: file.size,
+        ..Default::default()
+    };
+    if let Err(e) = read_into(&file.path, &mut t) {
+        t.error = Some(e.to_string());
+        t.stream.codec = codec_from_extension(&file.path);
+        t.stream.lossless = matches!(t.stream.codec, "FLAC" | "WAV" | "AIFF" | "DSD" | "WavPack");
+    }
+    if t.title.is_empty() {
+        t.title = file
+            .path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+    }
+    if t.disc.is_none() {
+        t.disc = Path::new(&t.dir)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| {
+                normalize::disc_folder_number(n).or_else(|| normalize::disc_suffix_number(n))
+            });
+    }
+    t
+}
+
+fn read_into(path: &Path, t: &mut ScannedTrack) -> Result<(), Box<dyn std::error::Error>> {
+    let tagged = Probe::open(path)?
+        .options(ParseOptions::new().read_cover_art(false))
+        .guess_file_type()?
+        .read()?;
+
+    let props = tagged.properties();
+    let file_type = tagged.file_type();
+    let bit_depth = props.bit_depth().map(u32::from);
+    let codec = match file_type {
+        FileType::Flac => "FLAC",
+        FileType::Mpeg => "MP3",
+        // ALAC carries a bit depth; AAC doesn't.
+        FileType::Mp4 if bit_depth.is_some() => "ALAC",
+        FileType::Mp4 | FileType::Aac => "AAC",
+        FileType::Wav => "WAV",
+        FileType::Aiff => "AIFF",
+        FileType::Opus => "Opus",
+        FileType::Vorbis => "Vorbis",
+        FileType::WavPack => "WavPack",
+        FileType::Ape => "APE",
+        FileType::Mpc => "Musepack",
+        FileType::Speex => "Speex",
+        _ => "Unknown",
+    };
+    t.stream = StreamInfo {
+        codec,
+        lossless: matches!(codec, "FLAC" | "ALAC" | "WAV" | "AIFF" | "WavPack" | "APE"),
+        sample_rate: props.sample_rate(),
+        bit_depth,
+        channels: props.channels().map(u32::from),
+        bitrate: props.audio_bitrate().or(props.overall_bitrate()),
+        duration_ms: props.duration().as_millis() as u64,
+    };
+
+    let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) else {
+        return Ok(());
+    };
+    t.title = tag.title().map(|s| s.trim().to_owned()).unwrap_or_default();
+    t.artists = first_non_empty(tag, &[ItemKey::TrackArtists, ItemKey::TrackArtist], &[]);
+    t.album = tag
+        .album()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+    t.album_artists = strings(tag, ItemKey::AlbumArtist, &[]);
+    t.track = tag.track();
+    t.track_total = tag.track_total();
+    t.disc = tag.disk();
+    t.disc_total = tag.disk_total();
+    t.year = [
+        ItemKey::OriginalReleaseDate,
+        ItemKey::ReleaseDate,
+        ItemKey::RecordingDate,
+        ItemKey::Year,
+    ]
+    .into_iter()
+    .find_map(|k| tag.get_string(k).and_then(normalize::year));
+    t.genres = strings(tag, ItemKey::Genre, &[';']);
+    t.composers = strings(tag, ItemKey::Composer, &[';']);
+    t.work = text(tag, ItemKey::Work);
+    t.movement = text(tag, ItemKey::Movement);
+    t.compilation = tag
+        .get_string(ItemKey::FlagCompilation)
+        .is_some_and(|v| matches!(v.trim(), "1" | "true" | "True" | "TRUE" | "yes"));
+    t.release_types = strings(tag, ItemKey::MusicBrainzReleaseType, &[';', ',', '/'])
+        .into_iter()
+        .map(|s| s.to_lowercase())
+        .collect();
+    t.mb_release_id = text(tag, ItemKey::MusicBrainzReleaseId);
+    Ok(())
+}
+
+fn text(tag: &Tag, key: ItemKey) -> Option<String> {
+    tag.get_string(key)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
+/// All values for `key`, split on NUL (ID3v2.4) and `extra` separators,
+/// trimmed and de-duplicated in order.
+fn strings(tag: &Tag, key: ItemKey, extra: &[char]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for v in tag.get_strings(key) {
+        for part in v.split(|c| c == '\0' || extra.contains(&c)) {
+            let part = part.trim();
+            if !part.is_empty() && !out.iter().any(|o| o == part) {
+                out.push(part.to_owned());
+            }
+        }
+    }
+    out
+}
+
+fn first_non_empty(tag: &Tag, keys: &[ItemKey], extra: &[char]) -> Vec<String> {
+    keys.iter()
+        .map(|k| strings(tag, *k, extra))
+        .find(|v| !v.is_empty())
+        .unwrap_or_default()
+}
+
+fn codec_from_extension(path: &Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("flac") => "FLAC",
+        Some("mp3") => "MP3",
+        Some("m4a" | "alac") => "AAC",
+        Some("wav") => "WAV",
+        Some("aif" | "aiff") => "AIFF",
+        Some("opus") => "Opus",
+        Some("ogg" | "oga") => "Vorbis",
+        Some("dsf" | "dff") => "DSD",
+        Some("wv") => "WavPack",
+        _ => "Unknown",
+    }
+}

@@ -1,101 +1,172 @@
-//! Qobux music library.
-//!
-//! Phase 0 holds only a folder walk used by the GTK spike. The tag-based
-//! scanner and SQLite index arrive in Phase 1.
+//! Qobux music library: scanning folders, grouping tracks into albums and
+//! variants, an SQLite index with full-text search, cover-art caching and
+//! live updates from the file system.
 
-use std::fs;
+mod art;
+mod folders;
+mod grouping;
+pub mod normalize;
+mod query;
+mod scan;
+mod schema;
+mod tags;
+mod watch;
+
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-pub const AUDIO_EXTENSIONS: &[&str] = &[
-    "flac", "alac", "m4a", "wav", "aif", "aiff", "mp3", "ogg", "oga", "opus", "dsf", "dff", "wv",
-];
+use rusqlite::{Connection, OptionalExtension};
 
-pub fn is_audio(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| AUDIO_EXTENSIONS.iter().any(|a| a.eq_ignore_ascii_case(e)))
+pub use folders::{AUDIO_EXTENSIONS, AlbumFolder, album_folders, is_audio};
+pub use qobux_art::{ArtCache, Palette};
+pub use query::{
+    AlbumDetail, AlbumSort, AlbumSummary, ArtRef, Quality, SearchHit, SearchKind, Stats, TrackRow,
+    VariantDetail,
+};
+pub use scan::{Phase, Progress, ScanReport};
+pub use watch::Watcher;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("database: {0}")]
+    Sqlite(#[from] rusqlite::Error),
+    #[error("database migration: {0}")]
+    Migration(#[from] rusqlite_migration::Error),
+    #[error("{0}")]
+    Io(#[from] std::io::Error),
+    #[error("file watcher: {0}")]
+    Notify(#[from] notify::Error),
+    #[error("path is not valid UTF-8: {}", .0.display())]
+    NonUtf8Path(PathBuf),
 }
 
-/// A folder that directly contains audio files.
-#[derive(Debug, Clone)]
-pub struct AlbumFolder {
-    pub path: PathBuf,
-    /// Folder name, used as a stand-in title until tags are read.
-    pub name: String,
-    pub first_track: PathBuf,
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// Bump whenever the rules in `grouping` change, so existing indexes are
+/// regrouped on their next full scan.
+const GROUPING_VERSION: u32 = 3;
+
+pub struct Library {
+    conn: Connection,
+    art: ArtCache,
+    aliases: HashSet<String>,
 }
 
-impl AlbumFolder {
-    /// Best-effort `(artist, title)` from a `Artist - Title (Year) [...]` folder name.
-    pub fn guess_artist_title(&self) -> (String, String) {
-        match self.name.split_once(" - ") {
-            Some((artist, title)) => (artist.trim().to_owned(), title.trim().to_owned()),
-            None => (String::new(), self.name.clone()),
+impl Library {
+    /// Open (creating or migrating) the library database at `db_path`, with
+    /// cached cover art under `cache_dir`.
+    pub fn open(db_path: &Path, cache_dir: &Path) -> Result<Self> {
+        if let Some(parent) = db_path.parent() {
+            std::fs::create_dir_all(parent)?;
         }
+        let mut conn = Connection::open(db_path)?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        conn.pragma_update(None, "foreign_keys", true)?;
+        schema::migrations().to_latest(&mut conn)?;
+        Ok(Self {
+            conn,
+            art: ArtCache::new(cache_dir.join("covers"))?,
+            aliases: normalize::VARIOUS_ARTISTS_ALIASES
+                .iter()
+                .map(|s| (*s).to_owned())
+                .collect(),
+        })
+    }
+
+    pub fn art_cache(&self) -> &ArtCache {
+        &self.art
+    }
+
+    /// Replace the compilation alias list (album artist names, compared
+    /// case-insensitively) used for grouping. Takes effect on the next scan.
+    pub fn set_various_artists_aliases<I: IntoIterator<Item = S>, S: AsRef<str>>(
+        &mut self,
+        names: I,
+    ) {
+        self.aliases = names
+            .into_iter()
+            .map(|s| normalize::key(s.as_ref()))
+            .collect();
+    }
+
+    pub fn roots(&self) -> Result<Vec<PathBuf>> {
+        let mut stmt = self.conn.prepare("SELECT path FROM roots ORDER BY path")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(rows
+            .collect::<rusqlite::Result<Vec<_>>>()?
+            .into_iter()
+            .map(PathBuf::from)
+            .collect())
+    }
+
+    /// Add a music folder. Returns false if it was already a root.
+    pub fn add_root(&self, path: &Path) -> Result<bool> {
+        let path = std::fs::canonicalize(path)?;
+        let s = utf8(&path)?;
+        Ok(self
+            .conn
+            .execute("INSERT OR IGNORE INTO roots(path) VALUES (?1)", [s])?
+            > 0)
+    }
+
+    /// Remove a music folder and, on the next scan, everything under it.
+    pub fn remove_root(&mut self, path: &Path) -> Result<bool> {
+        let s = path.to_string_lossy();
+        let existed = self
+            .conn
+            .query_row("SELECT id FROM roots WHERE path = ?1", [&s], |r| {
+                r.get::<_, i64>(0)
+            })
+            .optional()?
+            .is_some();
+        self.conn
+            .execute("DELETE FROM roots WHERE path = ?1", [&s])?;
+        if existed {
+            self.purge_under(Path::new(s.as_ref()))?;
+        }
+        Ok(existed)
     }
 }
 
-/// Every folder under `root` (inclusive) that directly contains audio files,
-/// sorted by path. Symlinks are not followed.
-pub fn album_folders(root: &Path) -> Vec<AlbumFolder> {
-    let mut out = Vec::new();
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = fs::read_dir(&dir) else {
-            continue;
-        };
-        let mut first_track: Option<PathBuf> = None;
-        for entry in entries.flatten() {
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
-            let path = entry.path();
-            if kind.is_dir() {
-                stack.push(path);
-            } else if kind.is_file()
-                && is_audio(&path)
-                && first_track.as_ref().is_none_or(|f| path < *f)
-            {
-                first_track = Some(path);
-            }
-        }
-        if let Some(first_track) = first_track {
-            let name = dir
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            out.push(AlbumFolder {
-                path: dir,
-                name,
-                first_track,
-            });
-        }
+impl Library {
+    /// Identifies the grouping rules and alias list the index was built with.
+    fn grouping_signature(&self) -> String {
+        let mut aliases: Vec<&str> = self.aliases.iter().map(String::as_str).collect();
+        aliases.sort_unstable();
+        let h = qobux_art::fnv1a(aliases.join("\n").as_bytes());
+        format!("v{GROUPING_VERSION}:{h:016x}")
     }
-    out.sort_by(|a, b| a.path.cmp(&b.path));
-    out
+
+    pub(crate) fn needs_regroup(&self) -> Result<bool> {
+        let stored: Option<String> = self
+            .conn
+            .query_row("SELECT value FROM meta WHERE key = 'grouping'", [], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        Ok(stored.as_deref() != Some(self.grouping_signature().as_str()))
+    }
+
+    pub(crate) fn mark_grouped(&self) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO meta(key, value) VALUES ('grouping', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [self.grouping_signature()],
+        )?;
+        Ok(())
+    }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+pub(crate) fn utf8(path: &Path) -> Result<&str> {
+    path.to_str()
+        .ok_or_else(|| Error::NonUtf8Path(path.to_path_buf()))
+}
 
-    #[test]
-    fn guesses_artist_and_title() {
-        let f = AlbumFolder {
-            path: PathBuf::new(),
-            name: "R.E.M. - Out Of Time (1991) [24B-88.2kHz]".into(),
-            first_track: PathBuf::new(),
-        };
-        assert_eq!(
-            f.guess_artist_title(),
-            ("R.E.M.".into(), "Out Of Time (1991) [24B-88.2kHz]".into())
-        );
-    }
-
-    #[test]
-    fn recognises_audio_extensions() {
-        assert!(is_audio(Path::new("a/01.FLAC")));
-        assert!(is_audio(Path::new("a/01.dsf")));
-        assert!(!is_audio(Path::new("a/cover.jpg")));
-    }
+/// SQL range bounds for every `dir` strictly under `prefix` (`prefix/…`).
+/// `'0'` is the character after `'/'`, so `[prefix/, prefix0)` covers exactly
+/// the subtree and can use the index.
+pub(crate) fn subtree_bounds(prefix: &str) -> (String, String) {
+    let p = prefix.trim_end_matches('/');
+    (format!("{p}/"), format!("{p}0"))
 }
