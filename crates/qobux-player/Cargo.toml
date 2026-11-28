@@ -1,0 +1,15 @@
+[package]
+name = "qobux-player"
+description = "GStreamer playback engine for Qobux with bit-perfect output"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gstreamer = "0.25.4"
+gstreamer-audio = "0.25.4"
+thiserror = "2.0.21"

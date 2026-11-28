@@ -1,0 +1,15 @@
+[package]
+name = "qobux-art"
+description = "Cover art extraction, caching and palettes for Qobux"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "rayon"] }
+lofty = "0.25.5"

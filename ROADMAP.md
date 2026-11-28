@@ -1,0 +1,194 @@
+# Qobux Roadmap
+
+Qobux is a native Linux music player for music you own, written in Rust with GTK4 and libadwaita. It aims for bit-perfect playback and puts album art at the centre of the design.
+
+Qobuz purchases are first-class: albums downloaded through Qobuz's own website or download manager can be imported, tagged and organised in one step. Qobux does not connect to the Qobuz API. If Qobuz grants official API credentials later, a Qobuz integration can be added on top (see [Later](#later-qobuz-integration-if-credentials-are-granted)).
+
+## Goals
+
+1. **Library:** scan one or more music folders, keep up with changes, and browse by album, artist, composer, genre and track. It should stay fast with 100k+ tracks.
+2. **Playback quality first:** bit-perfect output on request, with native sample-rate switching, gapless playback, and a visible signal path from file to output device.
+3. **Formats:** FLAC, ALAC, WAV, AIFF, MP3, AAC, Ogg Vorbis and Opus, with DSD (DSF/DFF) as a stretch goal.
+4. **Import and organise:** import Qobuz purchase downloads (zip or folder) and any other music. Rename and file them with templates, and fix tags and artwork.
+5. **Look good:** large cover art, colours taken from each album, smooth transitions, and a layout that adapts from phone width to desktop width.
+
+## Non-goals (for v1)
+
+- Any streaming service, and any use of the Qobuz API without official credentials.
+- Windows or macOS builds. Linux and Flatpak come first, and nothing should rule the others out later.
+- Network playback (UPnP/DLNA renderer, Chromecast, AirPlay). These are candidates for after v1.
+
+---
+
+## What we reuse from `qobuz-dl/`
+
+The Python project's networking is not used. Its local-file knowledge is worth porting.
+
+| Area | Python source | Use in Qobux |
+|---|---|---|
+| Tag conventions | `metadata.py`: Vorbis/ID3 field mapping, classical fields (work, composer, performers), compilation detection via various-artists aliases, `RELEASETYPE`, disc/track totals, genre and copyright formatting | Read side: how the library groups albums, treats compilations and builds the Composer view. Write side: the tag editor and the import normaliser. Ported to `lofty`. |
+| Naming templates | `downloader.py` `_get_album_attr` / `_get_track_attr` / `_get_filename_attr`, `utils.PartialFormatter`, `constants.py` defaults | The "Organise" feature. Same `{album_artist} - {album_title} ({year}) [{format} {bit_depth}]` syntax, so existing qobuz-dl users keep their layout. |
+| Filename safety | `utils.clean_filename`, `apply_legacy_charmap`, `downloader._fit_name` / `_shorten_utf8` | Port as they are, with tests. |
+| Album artist logic | `utils.get_album_artist` | Library grouping. |
+| Lyrics | `lyrics_engine.py`: `.lrc` handling and LRCLIB lookup | Port the `.lrc`/embedded handling and the LRCLIB client. Leave out the Genius path: it scrapes lyrics pages, which Genius's terms don't allow. |
+
+---
+
+## Architecture
+
+```
+qobux/                      (cargo workspace)
+├── crates/
+│   ├── qobux-library/      scanner, folder watcher, tag read/write, SQLite index, import & organise
+│   ├── qobux-art/          cover extraction, disk + memory cache, palette extraction
+│   ├── qobux-player/       GStreamer playback engine, queue, gapless, output device control
+│   ├── qobux-gtk/          GTK4 + libadwaita application (the product)
+│   └── qobux-cli/          thin CLI over library + player (testing, scripting)
+└── data/                   .desktop, metainfo, icons, GSettings schema, Flatpak manifest
+```
+
+**Key choices**
+
+- **UI:** `gtk4-rs` + `libadwaita-rs`, with composite templates (Blueprint files compiled at build time). Plain gtk-rs subclassing is preferred over a framework like Relm4, because custom widgets (cover grid, now-playing view) are easier that way. Revisit after Phase 2 if the state plumbing gets painful.
+- **Async:** a Tokio runtime on worker threads for scanning, decoding art and disk work. Results go back to the GTK main loop over `async-channel` and `glib::spawn_future_local`. Nothing blocks the UI thread.
+- **Model:** GObject wrappers (`AlbumObject`, `TrackObject`, …) backed by SQLite queries, feeding `gio::ListModel` implementations that page lazily so a 100k-track library never loads into memory at once.
+- **Tags:** `lofty`. **Watcher:** `notify`. **DB:** `rusqlite` with FTS5 for search and `rusqlite_migration`.
+- **Art:** `image` for decoding and resizing into a disk cache of fixed sizes (e.g. 128, 256, 512 and full). Palettes come from k-means on a 64 px thumbnail, cached per album.
+- **Playback:** `gstreamer-rs` with `playbin3` and an output sink chosen explicitly (see Phase 3).
+- **Settings:** GSettings. Data and cache go under XDG dirs (`directories` crate).
+- **Packaging:** Flatpak on the GNOME runtime is the main target. A cargo build should work for development.
+
+---
+
+## Phases
+
+Each phase ends with a demoable build. Rough sizes assume one developer working part-time.
+
+### Phase 0: Skeleton and spikes *(1–2 weeks)*: done 2026-11-28
+
+> **Outcome** ([report](docs/phase-0-report.md)): exclusive ALSA output is bit-perfect from 44.1 to 384 kHz on the SMSL DAC, with per-track rate switching, including inside Flatpak (`--device=all`). PipeWire mode is limited by the system's `force-rate`/`allowed-rates` settings. Native DSD is deferred past v1: no DSF/DFF parser outputs `audio/x-dsd`. The cover grid works, but holding every texture costs 1.3 GB for 1,511 albums, so Phases 1–2 must cache and load lazily.
+
+- Create the cargo workspace, CI (fmt, clippy, test) and a Flatpak manifest stub.
+- **GTK spike:** one `GtkGridView` of covers from a local folder, to settle the Tokio ↔ GLib and GObject patterns early.
+- **Bit-perfect spike** (the riskiest part, so it goes first):
+  - `alsasink device=hw:X,Y` playing 16/44.1, 24/96 and 24/192 files, checking that the DAC reports each native rate.
+  - The same through PipeWire with `default.clock.allowed-rates`, checking that the graph switches rate per track.
+  - DSD: confirm what the GNOME runtime's GStreamer supports (native DSD vs. DoP) and decide whether DSD is in v1.
+  - Confirm `hw:` device access works inside Flatpak.
+
+**Exit:** a written decision on output strategy and DSD scope, plus a GTK window showing a scrolling grid of local covers.
+
+### Phase 1: Library core *(3–4 weeks)*
+
+- Scanner: walk the configured folders in parallel and read tags and stream info (codec, bit depth, sample rate, channels, duration) with `lofty`. Incremental rescans use mtime and size.
+- SQLite schema: files, tracks, albums, artists, composers, genres and artwork, plus an FTS5 search index.
+- Album grouping that handles real-world mess: album artist vs. track artist, compilations (ported alias logic), multi-disc sets, and the same album in two formats or resolutions (shown as one album with format variants).
+- Live updates: `notify` watcher with debouncing, so files added, removed or changed show up without a rescan.
+- Artwork: folder images (`cover.jpg`, `folder.jpg`, `front.*`, also one level up for multi-disc sets), falling back to embedded pictures when the folder image is missing or broken. Pre-scaled into a disk cache (e.g. 256 and 512 px WebP), with a palette per album.
+- `qobux-cli scan|stats|search|album`.
+
+**Exit:** a 50k-track library scans cold in under 2 minutes and rescans in seconds. Grouping is correct on a test corpus that includes compilations, multi-disc classical sets and mixed-resolution albums.
+
+### Phase 2: GTK shell and browsing *(4 weeks)*
+
+- An `AdwApplication` with `AdwNavigationSplitView`. Sidebar sections: **Albums** (the default), **Artists**, **Composers**, **Genres**, **Tracks**, **Playlists**, and **Import**.
+- **Albums:** a large-tile cover grid, sortable (recently added, artist, year, title) and filterable by format (Hi-Res, CD quality, lossy).
+- **Album page:** a large hero cover, a blurred cover backdrop, accent colours taken from the art, Hi-Res badges (24/192 etc.), format variants, and the track list with per-track stream info.
+- **Artist and composer pages:** discography grids, and for classical, works grouped across recordings.
+- **Search:** instant search across everything using FTS5.
+- Image pipeline: load only on-screen and nearby tiles from the disk cache into a bounded texture cache, with a fade-in and placeholders of the right size so grids never jump. Phase 0 measured 1.3 GB with every cover resident, which is the reason for the bound.
+
+**Exit:** with a 100k-track library, the album grid scrolls at 60 fps, any page opens in under 100 ms, and search results appear as you type.
+
+### Phase 3: Playback *(4–5 weeks)*
+
+- A `qobux-player` engine on `playbin3`: play queue, gapless playback (`about-to-finish` → next URI), seeking, shuffle and repeat, and resuming where you left off.
+- **Quality-first output.** Each option is chosen in Preferences → Playback:
+  - **Bit-perfect mode:** no software volume, no ReplayGain, no resampling, no mixing. The output is whichever the Phase 0 spike chose: PipeWire with per-track rate switching (guided setup explains `allowed-rates`), or exclusive ALSA `hw:` output.
+  - **Standard mode:** the system default output, with software volume and optional ReplayGain (track/album).
+  - Output device picker, using `GstDeviceMonitor`.
+  - DSD files play converted to PCM (shown as such in the signal path). Native DSD/DoP is post-v1 (needs a custom DSF/DFF parser element).
+  - PipeWire mode is labelled "rate-matched" unless stream volume and exclusivity can be confirmed.
+- Signal-path readout in the now-playing view: *FLAC 24/192 → hw:1,0 24/192 (bit-perfect)*. If resampling or format conversion happens, show it in amber.
+- MPRIS2 via `mpris-server` so media keys, GNOME Shell and KDE Connect work.
+- UI: a bottom bar with the current track and a large now-playing page with full-bleed art and colour-adaptive controls. Queue view with drag to reorder.
+
+**Exit:** gapless album playback works. With bit-perfect mode on, an external DAC shows the native sample rate changing per track, and MPRIS works.
+
+### Phase 4: Import and organise *(3 weeks)*
+
+- **Import Qobuz purchases:** choose a zip or folder downloaded from qobuz.com. Qobux unpacks it, reads it and shows a preview (cover, tracks, quality), then files it into the library with the naming template. Booklet PDFs are kept and shown on the album page.
+- **Import anything else** the same way: folders or zips of FLAC, ALAC, MP3 and so on.
+- **Organise:** naming templates with a live preview (ported syntax), dry run, then move or copy with undo. Duplicate detection: the same album at a lower resolution offers "replace" or "keep both as variants".
+- **Tag editor:** per track and per album (bulk), covering the classical fields. Writes go through `lofty` with a backup of the original tags.
+- **Artwork:** replace or add covers from a file. Missing covers can be fetched from the [Cover Art Archive](https://coverartarchive.org/) using MusicBrainz release IDs from tags, with the user confirming the choice.
+- **ReplayGain scan** (EBU R128) for use in standard mode. Results are written to tags only if the user opts in.
+
+**Exit:** a Qobuz purchase zip goes from Downloads to a correctly named, tagged, browsable album in under a minute, with no manual steps beyond confirming.
+
+### Phase 5: Polish and lyrics *(3 weeks)*
+
+- **Lyrics:** embedded lyrics and `.lrc` files, plus optional lookup via LRCLIB. A synced view highlights the current line and auto-scrolls.
+- **Playlists:** create, edit and reorder. M3U/M3U8 import and export. Smart playlists (e.g. "Hi-Res added this month").
+- Motion: shared-element transition from a grid cover to the album hero, a crossfade on art changes, `prefers-reduced-motion` respected.
+- Light, dark and high-contrast themes are all checked. Accent colour can follow the cover art or the system accent.
+- Keyboard: full navigation, plus a shortcuts window (`GtkShortcutsWindow`).
+- Accessibility: labels on every control, screen-reader checks with Orca.
+- Translations via gettext.
+
+### Phase 6: Release *(2 weeks)*
+
+- Flathub-ready manifest and metainfo with screenshots. Portal-based access to music folders, and device access for `hw:` output.
+- Crash and error reporting stays local (log file plus "copy diagnostics" in About).
+- Version 1.0.
+
+**Total:** roughly 5–6 months part-time.
+
+---
+
+## Design direction
+
+- **Art first.** Covers are the main navigation surface. Grids use large tiles (≥180 px, scaling up), the album page hero is 300–400 px, and the now-playing view is full-bleed. Text sits on the art only with a scrim.
+- **Colour from the music.** Drive the page accent and the backdrop gradient from each cover's palette, and keep WCAG contrast for text.
+- **Quiet chrome.** libadwaita defaults, flat header bars that blend into the content, and no borders where spacing does the job.
+- **Quality is visible but restrained.** Small Hi-Res badges on tiles, with the full signal path one click away.
+- **Adaptive.** Breakpoints for phone width (single column, bottom-sheet player) up to wide desktop (sidebar + content + queue pane).
+
+---
+
+## Risks
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Bit-perfect output depends on the system's PipeWire/ALSA setup and on the Flatpak sandbox. | Users see resampling when they expected none, or exclusive output fails under Flatpak. | Spike in Phase 0. The signal-path readout makes problems visible, and a guided setup page explains the PipeWire settings. |
+| DSD: no GStreamer DSF/DFF parser outputs native `audio/x-dsd` (confirmed in Phase 0). | Native DSD slips past v1. | v1 plays DSD converted to PCM. Post-v1: a Rust GStreamer element for DSF/DFF → `audio/x-dsd` (native) or DoP. |
+| Library scale (100k+ tracks) | Slow scans, janky grids. | Lazy, paged list models backed by SQLite. Incremental rescans. Performance targets in the exit criteria. |
+| Messy tags in real libraries | Albums split or merged wrongly. | Port the proven qobuz-dl grouping logic, build a test corpus of awkward cases, and offer a "merge/split album" fix in the UI. |
+| GTK on Rust: async plus GObject subclassing has a learning curve. | Slower Phases 2–3. | The Phase 0 GTK spike settles the patterns early. |
+
+---
+
+## Later: Qobuz integration (if credentials are granted)
+
+Ask Qobuz for official API access at api@qobuz.com in parallel with v1. If it is granted, the earlier Qobuz design returns as a separate stream on top of the finished player:
+
+- a `qobuz-api` crate (signing and auth, but with Qobux's own app ID and secret, never ones scraped from the web player)
+- browsing Qobuz feeds and the Qobuz Library alongside local music
+- streaming through the same bit-perfect engine
+- offline listening and purchase downloads, within whatever terms the credentials come with
+
+Keep the player's source abstraction general (local file URI vs. remote stream) so this slots in without reworking Phase 3.
+
+Other post-v1 candidates: UPnP/DLNA renderer output, CUE sheet support, MusicBrainz-assisted tagging, Windows and macOS builds.
+
+## Prior art to study
+
+- GNOME Circle apps built with gtk-rs: **Amberol** (cover-derived colour, a minimal player), **Shortwave** and **Fragments** (libadwaita patterns, Flatpak packaging).
+- **Strawberry** and **DeaDBeeF**: library grouping edge cases and ALSA/PipeWire output options on Linux.
+- `qobuz-dl/` (this repo): tag conventions and naming templates.
+
+## Immediate next steps
+
+1. Build a small test corpus of awkward albums (compilation, multi-disc classical, mixed resolution, a Qobuz purchase zip).
+2. Start Phase 1: tag-based scanner and SQLite index in `qobux-library`, and the disk cover cache in `qobux-art`.
+3. Email api@qobuz.com to ask about API access for the later Qobuz stream.

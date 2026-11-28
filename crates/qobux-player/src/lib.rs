@@ -1,0 +1,41 @@
+//! Qobux playback engine.
+//!
+//! Built on GStreamer `playbin3` with an explicitly chosen audio sink. In the
+//! bit-perfect output modes the only element between the decoder and the sink
+//! is an `audioconvert` with dithering and noise shaping disabled. It can
+//! zero-pad samples into a wider container (e.g. S16 → S32 for a DAC that only
+//! takes 32-bit), which is lossless, but nothing resamples, mixes or changes
+//! volume.
+
+pub mod alsa;
+pub mod format;
+mod output;
+pub mod pipewire;
+mod player;
+pub mod testsignal;
+
+pub use format::{AudioFormat, Conversion, SampleFormat, Verdict};
+pub use output::Output;
+pub use player::{Player, SignalPath};
+
+pub use gstreamer as gst;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("GStreamer initialisation failed: {0}")]
+    Init(#[from] gst::glib::Error),
+    #[error("missing or unusable GStreamer element: {0}")]
+    Element(#[from] gst::glib::BoolError),
+    #[error("pipeline state change failed")]
+    StateChange(#[from] gst::StateChangeError),
+    #[error("{0}")]
+    Other(String),
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// Initialise GStreamer. Safe to call more than once.
+pub fn init() -> Result<()> {
+    gst::init()?;
+    Ok(())
+}
