@@ -11,7 +11,7 @@ Qobuz purchases are first-class: albums downloaded through Qobuz's own website o
 1. **Library:** scan one or more music folders, keep up with changes, and browse by album, artist, composer, genre and track. It should stay fast with 100k+ tracks.
 2. **Playback quality first:** bit-perfect output on request, with native sample-rate switching, gapless playback, and a visible signal path from file to output device.
 3. **Formats:** FLAC, ALAC, WAV, AIFF, MP3, AAC, Ogg Vorbis and Opus, with DSD (DSF/DFF) as a stretch goal.
-4. **Import and organise:** import Qobuz purchase downloads (zip or folder) and any other music. Rename and file them with templates, and fix tags and artwork.
+4. **Import and organise:** import Qobuz purchase downloads (zip or folder), any other music, and CDs ripped bit-perfect (Phase 7). Rename and file them with templates, and fix tags and artwork.
 5. **Look good:** large cover art, colours taken from each album, smooth transitions, and a layout that adapts from phone width to desktop width.
 
 ## Non-goals (for v1)
@@ -156,7 +156,24 @@ Each phase ends with a demoable build. Rough sizes assume one developer working 
 
 > **Outcome** ([report](docs/phase-6-report.md)): version 1.0.0. The Flatpak manifest builds with no network access, using a crate list generated from `Cargo.lock`. Its permissions are narrowed and documented, and it now owns the MPRIS name it was missing. Added: an app icon, AppStream metainfo that validates, and five screenshots taken from an invented demo library in a headless compositor. Diagnostics stay local: a rotating log, panic backtraces with a notice on the next start, and a report in About → Troubleshooting with home paths shortened to `~`. Checked inside the sandbox: ALSA devices and PipeWire settings are visible. Not done, because they need the maintainer: a public repository matching the app ID (Flathub's linter fails until it exists), a git source and tag in the manifest, and the Flathub submission itself.
 
-**Total:** roughly 5–6 months part-time.
+### Phase 7: CD ripping *(3–4 weeks)*
+
+When a CD drive is attached, the Import page can rip any inserted audio CD to a bit-perfect copy and file it into the library like any other import.
+
+- **Drives and discs:** the Import page shows a CD section while a drive is connected (USB drives come and go), and the disc's tracks and lengths as soon as one is inserted. Eject from the app.
+- **Secure, bit-perfect reading:** libcdio-paranoia at full paranoia, re-reading sectors until reads agree, defeating the drive cache, and correcting the drive's read offset (from the AccurateRip drive database, or measured from a disc AccurateRip knows). No resampling or processing: 16-bit/44.1 kHz in, the same samples out.
+- **Verification:** AccurateRip v1/v2 checksums per track, with the confidence shown (how many other rips match). For discs AccurateRip doesn't know, a test-and-copy pass compares two reads. Tracks that can't be verified are flagged, never silently accepted.
+- **Output:** FLAC, with the decoded audio checked against the rip. Pre-emphasis flags, ISRCs and CD-Text are kept in tags. An EAC-style rip log, plus an optional cue sheet, is saved beside the files.
+- **Metadata:** the MusicBrainz disc ID is computed from the disc's table of contents, and matching releases are offered for the user to choose (only the disc ID is sent). Covers come from the Cover Art Archive. CD-Text, or manual entry with the existing tag editor, is the fallback. Lookups are optional, like the existing ones.
+- **Filing:** the existing import pipeline handles naming templates, duplicates (keep both, replace or skip) and undo. Ripping can be cancelled, and leaves nothing half-filed behind.
+- **Flatpak:** `--device=all` already covers `/dev/sr*`, and `--share=network` covers the lookups. No new permissions.
+- **Not supported:** copy-protected discs. Kyumus won't try to circumvent protection, in line with its rule on Qobuz streams.
+
+**Spike first:** whether to bind libcdio-paranoia directly (no maintained Rust crate) or drive `cd-paranoia`, and how offset correction and AccurateRip fit with either. GStreamer's `cdparanoiasrc` does neither, so it is unlikely to be enough on its own. Test drive: an LG GT32N over USB, which can't report C2 errors, so verification rests on re-reads and AccurateRip.
+
+**Exit:** insert a CD; within one confirmation it becomes a correctly tagged, AccurateRip-verified FLAC album in the library, with a rip log, and every track's checksum matches AccurateRip where the disc is in its database.
+
+**Total:** roughly 5–6 months part-time for Phases 0–6.
 
 ---
 
