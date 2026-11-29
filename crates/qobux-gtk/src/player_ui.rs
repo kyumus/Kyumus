@@ -362,7 +362,7 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
                 Event::SignalPath(p) => view.show_signal_path(Some(p)),
                 Event::Ended => view.show_state(PlayState::Stopped),
                 Event::Error(m) => {
-                    eprintln!("playback: {m}");
+                    crate::diag::warn(&format!("playback: {m}"));
                     if let Some(root) = host.root().and_downcast::<adw::ApplicationWindow>() {
                         show_toast(&root, m);
                     }

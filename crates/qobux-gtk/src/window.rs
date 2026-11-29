@@ -371,19 +371,8 @@ impl Window {
         window.add_action(&search);
 
         let about = gio::SimpleAction::new("about", None);
-        let w = window.clone();
-        about.connect_activate(move |_, _| {
-            adw::AboutDialog::builder()
-                .application_name("Qobux")
-                .application_icon("audio-x-generic")
-                .version(env!("CARGO_PKG_VERSION"))
-                .comments(tr(
-                    "An art-first, bit-perfect player for the music you own.",
-                ))
-                .license_type(gtk::License::Gpl30)
-                .build()
-                .present(Some(&w));
-        });
+        let c = self.ctx.clone();
+        about.connect_activate(move |_, _| crate::about::show(&c));
         window.add_action(&about);
 
         let keys = gio::SimpleAction::new("show-help-overlay", None);

@@ -2038,7 +2038,7 @@ checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
 
 [[package]]
 name = "qobux-art"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "image",
@@ -2048,7 +2048,7 @@ dependencies = [
 
 [[package]]
 name = "qobux-cli"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2059,7 +2059,7 @@ dependencies = [
 
 [[package]]
 name = "qobux-gtk"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -2079,7 +2079,7 @@ dependencies = [
 
 [[package]]
 name = "qobux-import"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "image",
  "lofty",
@@ -2098,7 +2098,7 @@ dependencies = [
 
 [[package]]
 name = "qobux-library"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "directories",
  "image",
@@ -2118,7 +2118,7 @@ dependencies = [
 
 [[package]]
 name = "qobux-player"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "ebur128",
  "gstreamer",

@@ -62,6 +62,15 @@ pub fn total_time(ms: u64) -> String {
     }
 }
 
+/// A path for display, with the home folder as `~`.
+pub fn short_path(p: &std::path::Path) -> String {
+    let home = adw::glib::home_dir();
+    match p.strip_prefix(&home) {
+        Ok(rest) if home.parent().is_some() => format!("~/{}", rest.display()),
+        _ => p.display().to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -31,7 +31,7 @@ impl ImportSettings {
         if let Ok(json) = serde_json::to_vec_pretty(self)
             && let Err(e) = std::fs::write(file(data_dir), json)
         {
-            eprintln!("could not save import settings: {e}");
+            crate::diag::warn(&format!("could not save import settings: {e}"));
         }
     }
 }

@@ -152,6 +152,8 @@ Each phase ends with a demoable build. Rough sizes assume one developer working 
 - Crash and error reporting stays local (log file plus "copy diagnostics" in About).
 - Version 1.0.
 
+> **Outcome** ([report](docs/phase-6-report.md)): version 1.0.0. The Flatpak manifest builds with no network access, using a crate list generated from `Cargo.lock`. Its permissions are narrowed and documented, and it now owns the MPRIS name it was missing. Added: an app icon, AppStream metainfo that validates, and five screenshots taken from an invented demo library in a headless compositor. Diagnostics stay local: a rotating log, panic backtraces with a notice on the next start, and a report in About → Troubleshooting with home paths shortened to `~`. Checked inside the sandbox: ALSA devices and PipeWire settings are visible. Not done, because they need the maintainer: a public repository matching the app ID (Flathub's linter fails until it exists), a git source and tag in the manifest, and the Flathub submission itself.
+
 **Total:** roughly 5–6 months part-time.
 
 ---

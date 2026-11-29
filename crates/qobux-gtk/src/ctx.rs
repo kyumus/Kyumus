@@ -96,7 +96,7 @@ impl Inner {
 
     /// "What failed: why", with `what` translated.
     pub fn error(&self, what: &str, e: &anyhow::Error) {
-        eprintln!("{what}: {e:#}");
+        crate::diag::error(&format!("{what}: {e:#}"));
         self.toasts.add_toast(adw::Toast::new(&format!(
             "{}: {}",
             tr(what),
@@ -117,7 +117,7 @@ impl Inner {
         let db = self.db.clone();
         glib::spawn_future_local(async move {
             if let Err(e) = db.write(move |lib| lib.relink(&moves)).await {
-                eprintln!("could not update playlists after a move: {e:#}");
+                crate::diag::warn(&format!("could not update playlists after a move: {e:#}"));
             }
         });
     }

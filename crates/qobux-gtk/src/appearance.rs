@@ -52,7 +52,7 @@ impl Appearance {
         if let Ok(json) = serde_json::to_vec_pretty(self)
             && let Err(e) = std::fs::write(file(data_dir), json)
         {
-            eprintln!("could not save appearance settings: {e}");
+            crate::diag::warn(&format!("could not save appearance settings: {e}"));
         }
     }
 

@@ -1,0 +1,51 @@
+{
+  "id": "io.github.qobux.Qobux",
+  "runtime": "org.gnome.Platform",
+  "runtime-version": "51",
+  "sdk": "org.gnome.Sdk",
+  "sdk-extensions": ["org.freedesktop.Sdk.Extension.rust-stable"],
+  "command": "qobux",
+  "finish-args": [
+    "--share=ipc",
+    "--socket=wayland",
+    "--socket=fallback-x11",
+    "--socket=pulseaudio",
+    "--filesystem=xdg-run/pipewire-0",
+    "--device=all",
+    "--filesystem=xdg-music",
+    "--filesystem=xdg-download",
+    "--share=network",
+    "--own-name=org.mpris.MediaPlayer2.Qobux"
+  ],
+  "build-options": {
+    "append-path": "/usr/lib/sdk/rust-stable/bin",
+    "env": {
+      "CARGO_HOME": "/run/build/qobux/cargo",
+      "CARGO_NET_OFFLINE": "true"
+    }
+  },
+  "cleanup": ["/include", "/lib/pkgconfig", "*.a"],
+  "modules": [
+    {
+      "name": "qobux",
+      "buildsystem": "simple",
+      "build-commands": [
+        "cargo build --release --offline --locked -p qobux-gtk",
+        "install -Dm755 target/release/qobux -t /app/bin",
+        "install -Dm644 data/io.github.qobux.Qobux.desktop -t /app/share/applications",
+        "install -Dm644 data/io.github.qobux.Qobux.metainfo.xml -t /app/share/metainfo",
+        "install -Dm644 data/icons/hicolor/scalable/apps/io.github.qobux.Qobux.svg -t /app/share/icons/hicolor/scalable/apps",
+        "install -Dm644 data/icons/hicolor/symbolic/apps/io.github.qobux.Qobux-symbolic.svg -t /app/share/icons/hicolor/symbolic/apps",
+        "po/build-mo.sh /app/share/locale"
+      ],
+      "sources": [
+        "cargo-sources.json",
+        {
+          "type": "dir",
+          "path": "..",
+          "skip": ["target", "build-dir", ".flatpak-builder", "repo", "cargo"]
+        }
+      ]
+    }
+  ]
+}

@@ -44,3 +44,8 @@ pub fn init() -> Result<()> {
     gst::init()?;
     Ok(())
 }
+
+/// The GStreamer version, e.g. "GStreamer 1.28.0", for diagnostics.
+pub fn gstreamer_version() -> String {
+    gst::version_string().to_string()
+}

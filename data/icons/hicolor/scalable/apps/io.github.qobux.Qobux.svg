@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="cover" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffb36b"/>
+      <stop offset="0.5" stop-color="#e0527a"/>
+      <stop offset="1" stop-color="#5a2a4f"/>
+    </linearGradient>
+    <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff4d6"/>
+      <stop offset="1" stop-color="#ffd08a"/>
+    </linearGradient>
+    <radialGradient id="vinyl" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#3a3a44"/>
+      <stop offset="1" stop-color="#18181c"/>
+    </radialGradient>
+    <clipPath id="coverclip">
+      <rect x="10" y="18" width="80" height="80" rx="8"/>
+    </clipPath>
+  </defs>
+  <!-- record, sliding out to the right -->
+  <circle cx="78" cy="58" r="40" fill="#101014"/>
+  <circle cx="78" cy="56" r="40" fill="url(#vinyl)"/>
+  <g fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="1.5">
+    <circle cx="78" cy="56" r="34"/>
+    <circle cx="78" cy="56" r="28"/>
+    <circle cx="78" cy="56" r="22"/>
+  </g>
+  <circle cx="78" cy="56" r="13" fill="#e0527a"/>
+  <circle cx="78" cy="56" r="3" fill="#18181c"/>
+  <!-- cover: base thickness, then face -->
+  <rect x="10" y="22" width="80" height="80" rx="8" fill="#3b1a35"/>
+  <rect x="10" y="18" width="80" height="80" rx="8" fill="url(#cover)"/>
+  <g clip-path="url(#coverclip)">
+    <circle cx="50" cy="66" r="20" fill="url(#sun)"/>
+    <rect x="10" y="66" width="80" height="32" fill="#5a2a4f" fill-opacity="0.55"/>
+    <g fill="#fff4d6" fill-opacity="0.55">
+      <rect x="30" y="72" width="40" height="3" rx="1.5"/>
+      <rect x="36" y="80" width="28" height="3" rx="1.5"/>
+      <rect x="42" y="88" width="16" height="3" rx="1.5"/>
+    </g>
+  </g>
+  <rect x="10.5" y="18.5" width="79" height="79" rx="7.5" fill="none" stroke="#ffffff" stroke-opacity="0.18"/>
+</svg>

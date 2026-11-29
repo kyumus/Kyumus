@@ -8,11 +8,13 @@
 //! `--no-scan` (leave the index as it is), `--open bench:` (scroll benchmark),
 //! and `QOBUX_DEBUG=1` to print page timings.
 
+mod about;
 mod accent;
 mod appearance;
 mod covers;
 mod ctx;
 mod db;
+mod diag;
 mod edit;
 mod format;
 mod i18n;
@@ -42,7 +44,7 @@ use crate::db::{Command, Db, Scanner};
 use crate::window::Section;
 
 /// Placeholder ID until the project picks its own reverse-DNS name.
-const APP_ID: &str = "io.github.qobux.Qobux";
+pub const APP_ID: &str = "io.github.qobux.Qobux";
 const CSS: &str = include_str!("style.css");
 
 #[derive(Default, Clone)]
@@ -94,6 +96,7 @@ fn main() -> glib::ExitCode {
             return glib::ExitCode::FAILURE;
         }
     };
+    diag::init(diag::log_dir(opts.data_dir.as_deref()));
     let mut flags = gio::ApplicationFlags::empty();
     if opts.screenshot.is_some() {
         // Don't hand off to an already-running instance.
@@ -121,10 +124,18 @@ fn main() -> glib::ExitCode {
 }
 
 fn load_css() {
+    let display = gdk::Display::default().expect("display");
+    // Running from the source tree: use the icons in data/. Installed
+    // builds find them in the icon theme.
+    let dev_icons = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/icons");
+    if std::path::Path::new(dev_icons).is_dir() {
+        gtk::IconTheme::for_display(&display).add_search_path(dev_icons);
+    }
+    gtk::Window::set_default_icon_name(APP_ID);
     let provider = gtk::CssProvider::new();
     provider.load_from_string(CSS);
     gtk::style_context_add_provider_for_display(
-        &gdk::Display::default().expect("display"),
+        &display,
         &provider,
         gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
     );
@@ -158,6 +169,9 @@ fn start(app: &adw::Application, opts: &Opts) -> anyhow::Result<Rc<window::Windo
 
     let win = window::build(app, db, scanner, player.clone(), data_dir);
     mpris::start(player.clone(), win.ctx.window.clone(), APP_ID);
+    if opts.screenshot.is_none() {
+        about::crash_notice(&win.ctx);
+    }
     app.connect_shutdown(move |_| player.save());
     if let Some((w, h)) = opts.size {
         win.ctx.window.set_default_size(w, h);
@@ -252,6 +266,11 @@ fn script(win: Rc<window::Window>, open: Vec<String>, shot: Option<PathBuf>) {
                         None => eprintln!("no dialog to confirm"),
                     }
                 }
+                ("about", _) => about::show(&win.ctx),
+                ("crash-notice", _) => about::crash_notice(&win.ctx),
+                ("diagnostics", _) => println!("{}", about::diagnostics(&win.ctx).await),
+                // Exercises the crash report; never reached in normal use.
+                ("panic", _) => panic!("test panic from --open panic:"),
                 ("wait", Some(ms)) => glib::timeout_future(Duration::from_millis(ms as u64)).await,
                 ("sheet", _) => {
                     if let Some(s) = find::<adw::BottomSheet>(win.ctx.window.upcast_ref()) {
@@ -398,7 +417,7 @@ fn screenshot(window: &adw::ApplicationWindow, path: &std::path::Path) -> anyhow
 }
 
 fn fatal(app: &adw::Application, msg: &str) {
-    eprintln!("qobux: {msg}");
+    diag::error(&format!("qobux: {msg}"));
     let status = adw::StatusPage::builder()
         .icon_name("dialog-error-symbolic")
         .title("Qobux Could Not Start")

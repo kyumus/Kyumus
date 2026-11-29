@@ -54,7 +54,7 @@ fn finish(
     let file = match j.save(&journal_dir(&ctx.data_dir)) {
         Ok(f) => Some(f),
         Err(e) => {
-            eprintln!("could not save the change history: {e}");
+            crate::diag::warn(&format!("could not save the change history: {e}"));
             None
         }
     };

@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright 2026 The Qobux developers -->
+<component type="desktop-application">
+  <id>io.github.qobux.Qobux</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+
+  <name>Qobux</name>
+  <summary>Play the music you own, bit-perfect</summary>
+  <developer id="io.github.qobux">
+    <name>The Qobux developers</name>
+  </developer>
+
+  <description>
+    <p>
+      Qobux is a music player for the albums you own: FLAC, ALAC, WAV, AIFF,
+      DSD, MP3, Ogg and Opus files on your computer, including purchases
+      downloaded from Qobuz. Covers come first, and the player takes its colours from the
+      album you are listening to.
+    </p>
+    <p>Features:</p>
+    <ul>
+      <li>Bit-perfect playback that sends each track to your DAC at its own sample rate, or rate-matched output through PipeWire</li>
+      <li>A signal path readout that shows when sound is resampled, converted or changed in volume</li>
+      <li>Gapless playback, ReplayGain and a play queue that is remembered</li>
+      <li>Albums, artists, composers, works and genres, with classical music grouped by work</li>
+      <li>Import of purchase zips from your Downloads folder, with naming templates, a tag editor and undo</li>
+      <li>Playlists, smart playlists and M3U import and export</li>
+      <li>Synced lyrics from .lrc files, tags or, if you choose, LRCLIB</li>
+    </ul>
+    <p>
+      Qobux is not affiliated with Qobuz and does not stream from it. It
+      plays files you have downloaded.
+    </p>
+  </description>
+
+  <launchable type="desktop-id">io.github.qobux.Qobux.desktop</launchable>
+  <provides>
+    <binary>qobux</binary>
+  </provides>
+  <translation type="gettext">qobux</translation>
+
+  <url type="homepage">https://github.com/qobux/Qobux</url>
+  <url type="bugtracker">https://github.com/qobux/Qobux/issues</url>
+  <url type="vcs-browser">https://github.com/qobux/Qobux</url>
+  <url type="translate">https://github.com/qobux/Qobux/tree/main/po</url>
+
+  <screenshots>
+    <screenshot type="default">
+      <caption>Albums, cover first</caption>
+      <image>https://raw.githubusercontent.com/qobux/Qobux/v1.0.0/data/screenshots/albums.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>An album, with its quality and the tracks' formats</caption>
+      <image>https://raw.githubusercontent.com/qobux/Qobux/v1.0.0/data/screenshots/album.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Now playing, with synced lyrics</caption>
+      <image>https://raw.githubusercontent.com/qobux/Qobux/v1.0.0/data/screenshots/now-playing.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Playlists and smart playlists</caption>
+      <image>https://raw.githubusercontent.com/qobux/Qobux/v1.0.0/data/screenshots/playlist.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The same album in the light style</caption>
+      <image>https://raw.githubusercontent.com/qobux/Qobux/v1.0.0/data/screenshots/album-light.png</image>
+    </screenshot>
+  </screenshots>
+
+  <branding>
+    <color type="primary" scheme_preference="light">#f3d9b8</color>
+    <color type="primary" scheme_preference="dark">#5a2a4f</color>
+  </branding>
+
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+    <control>touch</control>
+  </supports>
+
+  <content_rating type="oars-1.1" />
+
+  <keywords>
+    <keyword>music</keyword>
+    <keyword>player</keyword>
+    <keyword>flac</keyword>
+    <keyword>hi-res</keyword>
+    <keyword>bit-perfect</keyword>
+    <keyword>lyrics</keyword>
+  </keywords>
+
+  <releases>
+    <release version="1.0.0" date="2026-11-28">
+      <description>
+        <p>The first release.</p>
+        <ul>
+          <li>Bit-perfect, rate-matched and standard output, with a signal path readout</li>
+          <li>A library of albums, artists, composers, works and genres that follows changes on disk</li>
+          <li>Import of Qobuz purchase zips, renaming, tag editing, covers and ReplayGain, all undoable</li>
+          <li>Playlists, smart playlists and M3U files</li>
+          <li>Synced lyrics</li>
+          <li>Diagnostics kept on your computer, ready to copy from About</li>
+        </ul>
+      </description>
+    </release>
+  </releases>
+</component>

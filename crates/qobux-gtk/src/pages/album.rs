@@ -135,7 +135,7 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
             shown.set(i);
             tracks.set_visible_child_name(&i.to_string());
             if let Some(dir) = dirs.get(i) {
-                folder.set_label(&dir.to_string_lossy());
+                folder.set_label(&crate::format::short_path(dir));
                 folder.set_tooltip_text(Some(&dir.to_string_lossy()));
                 show_booklets(&booklet_box, dir);
             }
@@ -476,7 +476,7 @@ fn show_booklets(bx: &gtk::Box, dir: &Path) {
             let window = b.root().and_downcast::<gtk::Window>();
             launcher.launch(window.as_ref(), gio::Cancellable::NONE, |r| {
                 if let Err(e) = r {
-                    eprintln!("could not open the booklet: {e}");
+                    crate::diag::warn(&format!("could not open the booklet: {e}"));
                 }
             });
         });

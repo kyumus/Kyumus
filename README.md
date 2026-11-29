@@ -2,7 +2,7 @@
 
 An art-first, bit-perfect music player for Linux, written in Rust with GTK4 and libadwaita. It plays music you own, including Qobuz purchases downloaded from qobuz.com.
 
-Status: Phase 5 (polish: playlists and smart playlists, synced lyrics, cover motion, themes and accent colour, keyboard and screen-reader support, gettext translations). See [ROADMAP.md](ROADMAP.md) and the reports in [docs/](docs/).
+Status: 1.0. Every roadmap phase is done; see [ROADMAP.md](ROADMAP.md) and the reports in [docs/](docs/). Releasing and the Flatpak are described in [docs/release.md](docs/release.md).
 
 ## Layout
 
@@ -46,11 +46,13 @@ cargo run --release -p qobux-cli -- lyrics ~/Music/Artist/Album/01.flac --online
 
 Translations live in `po/`. `po/update-pot.sh` regenerates `po/qobux.pot` (needs GNU gettext ≥ 0.24 for Rust) and merges it into each language listed in `po/LINGUAS`; `po/build-mo.sh DIR` compiles them. The app looks for catalogs in `<prefix>/share/locale`, or in `$QOBUX_LOCALEDIR`.
 
-Flatpak (development manifest):
+Flatpak (builds offline from `build-aux/cargo-sources.json`):
 
 ```sh
-flatpak-builder --force-clean build-dir build-aux/io.github.qobux.Qobux.Devel.json
-flatpak-builder --run build-dir build-aux/io.github.qobux.Qobux.Devel.json qobux
+flatpak-builder --force-clean --user --install build-dir build-aux/io.github.qobux.Qobux.json
+flatpak run io.github.qobux.Qobux
 ```
+
+Problems are logged to `~/.local/state/qobux/qobux.log` (in the Flatpak, under `~/.var/app/io.github.qobux.Qobux/`). About → Troubleshooting shows a diagnostics report to copy or save. Nothing is sent anywhere.
 
 The app ID `io.github.qobux.Qobux` is a placeholder until the project has a home.

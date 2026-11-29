@@ -29,7 +29,7 @@ pub fn start(player: Playback, window: adw::ApplicationWindow, app_id: &'static 
         let mp = match built {
             Ok(p) => Rc::new(p),
             Err(e) => {
-                eprintln!("MPRIS unavailable: {e}");
+                crate::diag::warn(&format!("MPRIS unavailable: {e}"));
                 return;
             }
         };

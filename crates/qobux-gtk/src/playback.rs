@@ -374,7 +374,7 @@ impl Playback {
         let tmp = self.0.file.with_extension("json.tmp");
         let result = std::fs::write(&tmp, json).and_then(|()| std::fs::rename(&tmp, &self.0.file));
         if let Err(e) = result {
-            eprintln!("could not save {}: {e}", self.0.file.display());
+            crate::diag::warn(&format!("could not save {}: {e}", self.0.file.display()));
         }
     }
 }
