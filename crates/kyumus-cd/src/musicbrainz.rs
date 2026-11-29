@@ -59,16 +59,19 @@ fn get(path: &str, query: &[(&str, &str)]) -> Result<Option<String>> {
             }
             404 => return Ok(None),
             // Busy, or asking us to slow down: wait as long as it says.
-            503 | 429 if attempt < 6 => {
-                attempt += 1;
+            // Back off 2, 4, 8, 16, 30 s (about a minute in all).
+            503 | 429 if attempt < 5 => {
                 let asked = r
                     .headers()
                     .get("retry-after")
                     .and_then(|v| v.to_str().ok())
                     .and_then(|v| v.trim().parse::<u64>().ok())
                     .unwrap_or(0);
-                std::thread::sleep(Duration::from_secs(asked.clamp(2 * attempt, 60)));
+                let backoff = (2u64 << attempt).min(30);
+                attempt += 1;
+                std::thread::sleep(Duration::from_secs(asked.clamp(backoff, 60)));
             }
+            503 | 429 => return Err(Error::Busy),
             code => return Err(Error::Net(format!("MusicBrainz: http status: {code}"))),
         }
     }

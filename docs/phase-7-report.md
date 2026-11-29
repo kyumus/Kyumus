@@ -154,6 +154,7 @@ Bugs found and fixed during these runs:
 - "Import Rip…" did nothing until the codes had been read.
 - Re-ripping a track whose title had changed left the old file beside the new one. Earlier files for a track are now removed first.
 - The import preview was titled after the staging folder ("Import cd-3E_mQ…"); it's now "Import CD".
+- After installing, the first lookup in the Flatpak failed with HTTP 503 from MusicBrainz. Minutes later the same requests (including the full release with all its relationships) returned 200 from the command line, so it was MusicBrainz throttling or under load. Lookups now back off for about a minute (2, 4, 8, 16, 30 s, or longer if `Retry-After` asks), say "MusicBrainz is busy; try again in a minute" when it still refuses, and the dialog offers Try Again after a failed lookup or release fetch.
 
 ### Tests
 

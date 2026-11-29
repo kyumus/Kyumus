@@ -29,6 +29,9 @@ pub enum Error {
     Drive(String),
     #[error("network: {0}")]
     Net(String),
+    /// MusicBrainz kept answering 503 or 429 (overloaded, or rate limiting).
+    #[error("MusicBrainz is busy; try again in a minute")]
+    Busy,
     #[error("cancelled")]
     Cancelled,
 }

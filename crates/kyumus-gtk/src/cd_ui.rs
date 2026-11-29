@@ -474,6 +474,14 @@ pub fn dialog_for(ctx: &Ctx, device: PathBuf, disc: Disc, only: Option<Vec<u8>>)
         .visible(false)
         .build();
     lookup_status.add_suffix(&add_link);
+    // After a failed lookup or fetch; repeats whichever failed.
+    let retry = gtk::Button::builder()
+        .label(tr("Try Again"))
+        .valign(gtk::Align::Center)
+        .visible(false)
+        .build();
+    lookup_status.add_suffix(&retry);
+    let retry_release = Rc::new(Cell::new(false));
     lookup.add(&lookup_status);
     page.add(&lookup);
 
@@ -655,8 +663,11 @@ pub fn dialog_for(ctx: &Ctx, device: PathBuf, disc: Disc, only: Option<Vec<u8>>)
             verify_row.clone(),
         );
         let start = start.clone();
+        let (retry, retry_release) = (retry.clone(), retry_release.clone());
         move || {
             online.set(true);
+            retry.set_visible(false);
+            releases.splice(0, releases.n_items(), &[]);
             // Not until the details are in: they're what gets tagged.
             start.set_sensitive(false);
             {
@@ -672,6 +683,7 @@ pub fn dialog_for(ctx: &Ctx, device: PathBuf, disc: Disc, only: Option<Vec<u8>>)
             lookup_spinner.set_visible(true);
             let d = (*disc).clone();
             let (record, candidates, start) = (record.clone(), candidates.clone(), start.clone());
+            let (retry, retry_release) = (retry.clone(), retry_release.clone());
             let (release_row, releases, lookup_status, lookup_spinner, add_link, verify_row) = (
                 release_row.clone(),
                 releases.clone(),
@@ -734,6 +746,8 @@ pub fn dialog_for(ctx: &Ctx, device: PathBuf, disc: Disc, only: Option<Vec<u8>>)
                     Err(e) => {
                         lookup_status.set_title(&tr("Could not look the disc up"));
                         lookup_status.set_subtitle(&glib::markup_escape_text(&e));
+                        retry_release.set(false);
+                        retry.set_visible(true);
                         start.set_sensitive(true);
                     }
                 }
@@ -751,7 +765,9 @@ pub fn dialog_for(ctx: &Ctx, device: PathBuf, disc: Disc, only: Option<Vec<u8>>)
         let (lookup_status, lookup_spinner) = (lookup_status.clone(), lookup_spinner.clone());
         let generation = Rc::new(Cell::new(0u32));
         let start = start.clone();
+        let (retry, retry_release) = (retry.clone(), retry_release.clone());
         release_row.connect_selected_notify(move |row| {
+            retry.set_visible(false);
             let i = row.selected() as usize;
             let id = candidates.borrow().get(i).map(|c| c.id.clone());
             let g = generation.get() + 1;
@@ -772,6 +788,7 @@ pub fn dialog_for(ctx: &Ctx, device: PathBuf, disc: Disc, only: Option<Vec<u8>>)
             let d = (*disc).clone();
             let (meta, fields, generation) = (meta.clone(), fields.clone(), generation.clone());
             let start = start.clone();
+            let (retry, retry_release) = (retry.clone(), retry_release.clone());
             let (lookup_status, lookup_spinner) = (lookup_status.clone(), lookup_spinner.clone());
             glib::spawn_future_local(async move {
                 let r = runtime()
@@ -791,10 +808,23 @@ pub fn dialog_for(ctx: &Ctx, device: PathBuf, disc: Disc, only: Option<Vec<u8>>)
                     Ok(Err(e)) => {
                         lookup_status.set_title(&tr("Could not fetch the release"));
                         lookup_status.set_subtitle(&glib::markup_escape_text(&e.to_string()));
+                        retry_release.set(true);
+                        retry.set_visible(true);
                     }
                     Err(_) => {}
                 }
             });
+        });
+    }
+    {
+        let (l, release_row) = (do_lookup.clone(), release_row.clone());
+        let retry_release = retry_release.clone();
+        retry.connect_clicked(move |_| {
+            if retry_release.get() {
+                release_row.notify("selected");
+            } else {
+                l();
+            }
         });
     }
     if ctx.import.borrow().cd_online {
