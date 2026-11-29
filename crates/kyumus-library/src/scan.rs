@@ -18,7 +18,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use kyumus_art::fnv1a;
 use rayon::prelude::*;
-use rusqlite::{Transaction, params};
+use rusqlite::{OptionalExtension, Transaction, params};
 
 use crate::grouping::{self, AlbumGroup};
 use crate::tags::{self, FileEntry, ScannedTrack};
@@ -241,7 +241,13 @@ impl Library {
             for g in groups {
                 let added_at = g.tracks.iter().map(|i| tracks[*i].mtime).max().unwrap_or(0);
                 let album_id = w.album(g, added_at)?;
-                let variant_id = w.variant(g, album_id, &sigs.get(&g.variant_dir))?;
+                let (variant_id, new) = w.variant(g, album_id, &sigs.get(&g.variant_dir))?;
+                if new {
+                    // A new copy of an album already here (a CD rip replacing
+                    // MP3s, a hi-res download): it's recently added too. Tag
+                    // edits to an existing copy don't count.
+                    w.bump_added(album_id, added_at)?;
+                }
                 for i in &g.tracks {
                     w.track(&tracks[*i], variant_id)?;
                 }
@@ -538,8 +544,23 @@ impl<'a> Writer<'a> {
         Ok(id)
     }
 
-    fn variant(&mut self, g: &AlbumGroup, album_id: i64, art_sig: &str) -> Result<i64> {
-        Ok(self
+    /// Move an album's "added" time forward (never back).
+    fn bump_added(&mut self, album_id: i64, added_at: i64) -> Result<()> {
+        self.tx
+            .prepare_cached("UPDATE albums SET added_at = MAX(added_at, ?2) WHERE id = ?1")?
+            .execute(params![album_id, added_at])?;
+        Ok(())
+    }
+
+    /// The variant's id, and whether it is new.
+    fn variant(&mut self, g: &AlbumGroup, album_id: i64, art_sig: &str) -> Result<(i64, bool)> {
+        let new = self
+            .tx
+            .prepare_cached("SELECT 1 FROM variants WHERE key = ?1")?
+            .query_row([&g.variant_key], |_| Ok(()))
+            .optional()?
+            .is_none();
+        let id = self
             .tx
             .prepare_cached(
                 "INSERT INTO variants(key, album_id, dir, art_sig) VALUES (?1, ?2, ?3, ?4)
@@ -550,7 +571,8 @@ impl<'a> Writer<'a> {
             .query_row(
                 params![g.variant_key, album_id, g.variant_dir, art_sig],
                 |r| r.get(0),
-            )?)
+            )?;
+        Ok((id, new))
     }
 
     fn track(&mut self, t: &ScannedTrack, variant_id: i64) -> Result<i64> {

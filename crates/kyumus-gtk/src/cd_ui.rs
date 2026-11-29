@@ -401,7 +401,90 @@ fn verdict_text(v: Verdict) -> (String, &'static str) {
     }
 }
 
+/// The strip at the foot of the sidebar that follows a rip while its
+/// dialog is hidden, so the rest of the app (playback above all) stays usable.
+struct Background {
+    revealer: gtk::Revealer,
+    label: gtk::Label,
+    bar: gtk::ProgressBar,
+}
+
+thread_local! {
+    static BACKGROUND: RefCell<Option<Background>> = const { RefCell::new(None) };
+    /// The rip dialog while a rip runs or waits to be imported; hiding it
+    /// keeps it here so it can be shown again.
+    static ACTIVE: RefCell<Option<adw::Dialog>> = const { RefCell::new(None) };
+}
+
+/// The sidebar strip for a rip running in the background.
+pub fn background_bar(ctx: &Ctx) -> gtk::Revealer {
+    let label = gtk::Label::builder()
+        .xalign(0.0)
+        .hexpand(true)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .css_classes(["caption"])
+        .build();
+    let show = gtk::Button::builder()
+        .label(tr("Show"))
+        .valign(gtk::Align::Center)
+        .css_classes(["flat", "caption"])
+        .build();
+    let top = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    top.append(&label);
+    top.append(&show);
+    let bar = gtk::ProgressBar::new();
+    let content = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(6)
+        .margin_start(12)
+        .margin_end(12)
+        .margin_top(6)
+        .margin_bottom(12)
+        .build();
+    content.append(&top);
+    content.append(&bar);
+    let revealer = gtk::Revealer::builder()
+        .child(&content)
+        .transition_type(gtk::RevealerTransitionType::SlideUp)
+        .build();
+    let window = ctx.window.clone();
+    show.connect_clicked(move |_| {
+        show_active(&window);
+    });
+    BACKGROUND.with_borrow_mut(|b| {
+        *b = Some(Background {
+            revealer: revealer.clone(),
+            label,
+            bar,
+        });
+    });
+    revealer
+}
+
+fn with_background(f: impl FnOnce(&Background)) {
+    BACKGROUND.with_borrow(|b| {
+        if let Some(b) = b {
+            f(b);
+        }
+    });
+}
+
+/// Show the rip dialog again; true if there was one.
+fn show_active(window: &adw::ApplicationWindow) -> bool {
+    let Some(dialog) = ACTIVE.with_borrow(|a| a.clone()) else {
+        return false;
+    };
+    with_background(|b| b.revealer.set_reveal_child(false));
+    if dialog.parent().is_none() {
+        dialog.present(Some(window));
+    }
+    true
+}
+
 fn dialog(ctx: &Ctx, device: PathBuf, disc: Disc) {
+    if show_active(&ctx.window) {
+        return;
+    }
     dialog_for(ctx, device, disc, None);
 }
 
@@ -424,6 +507,13 @@ pub fn dialog_for(ctx: &Ctx, device: PathBuf, disc: Disc, only: Option<Vec<u8>>)
         .build();
     header.pack_start(&cancel);
     header.pack_end(&start);
+    // While ripping: put the dialog away and keep using the app.
+    let hide = gtk::Button::builder()
+        .label(tr("Hide"))
+        .tooltip_text(tr("Keep ripping in the background"))
+        .visible(false)
+        .build();
+    header.pack_end(&hide);
     let stack = gtk::Stack::builder()
         .transition_type(gtk::StackTransitionType::Crossfade)
         .build();
@@ -852,6 +942,7 @@ pub fn dialog_for(ctx: &Ctx, device: PathBuf, disc: Disc, only: Option<Vec<u8>>)
             cancel.clone(),
             dialog.clone(),
         );
+        let hide = hide.clone();
         let (cancel_flag, ripping, folder, outcome) = (
             cancel_flag.clone(),
             ripping.clone(),
@@ -873,6 +964,12 @@ pub fn dialog_for(ctx: &Ctx, device: PathBuf, disc: Disc, only: Option<Vec<u8>>)
             ripping.set(true);
             dialog.set_can_close(false);
             start.set_visible(false);
+            hide.set_visible(true);
+            ACTIVE.with_borrow_mut(|a| *a = Some(dialog.clone()));
+            with_background(|b| {
+                b.label.set_label(&tr("Ripping CD…"));
+                b.bar.set_fraction(0.0);
+            });
             cancel.set_label(&tr("Stop"));
             done_page.set_visible(false);
             stack.set_visible_child_name("progress");
@@ -978,6 +1075,7 @@ pub fn dialog_for(ctx: &Ctx, device: PathBuf, disc: Disc, only: Option<Vec<u8>>)
                 cancel.clone(),
                 dialog.clone(),
             );
+            let (hide, ctx) = (hide.clone(), ctx.clone());
             let (ripping, outcome, cancel_flag) =
                 (ripping.clone(), outcome.clone(), cancel_flag.clone());
             let _ = &stack;
@@ -985,7 +1083,10 @@ pub fn dialog_for(ctx: &Ctx, device: PathBuf, disc: Disc, only: Option<Vec<u8>>)
                 let mut finished = 0usize;
                 while let Ok(msg) = rx.recv().await {
                     match msg {
-                        Msg::Status(s) => status.set_label(&s),
+                        Msg::Status(s) => {
+                            status.set_label(&s);
+                            with_background(|b| b.label.set_label(&s));
+                        }
                         Msg::Progress(Progress::Reading {
                             track,
                             pass,
@@ -1000,6 +1101,16 @@ pub fn dialog_for(ctx: &Ctx, device: PathBuf, disc: Disc, only: Option<Vec<u8>>)
                                 )
                             });
                             bar.set_fraction((finished as f64 + fraction) / total as f64);
+                            with_background(|b| {
+                                b.label.set_label(&trf(
+                                    "Ripping track {n} of {total}",
+                                    &[
+                                        ("n", &(finished + 1).to_string()),
+                                        ("total", &total.to_string()),
+                                    ],
+                                ));
+                                b.bar.set_fraction(bar.fraction());
+                            });
                             if let Some((_, _, state)) =
                                 track_rows.iter().find(|(n, ..)| *n == track)
                             {
@@ -1016,6 +1127,7 @@ pub fn dialog_for(ctx: &Ctx, device: PathBuf, disc: Disc, only: Option<Vec<u8>>)
                         Msg::Progress(Progress::Done { track, verdict }) => {
                             finished += 1;
                             bar.set_fraction(finished as f64 / total as f64);
+                            with_background(|b| b.bar.set_fraction(bar.fraction()));
                             if let Some((_, _, state)) =
                                 track_rows.iter().find(|(n, ..)| *n == track)
                             {
@@ -1028,6 +1140,31 @@ pub fn dialog_for(ctx: &Ctx, device: PathBuf, disc: Disc, only: Option<Vec<u8>>)
                             ripping.set(false);
                             dialog.set_can_close(true);
                             cancel.set_label(&tr("Close"));
+                            hide.set_visible(false);
+                            // Hidden: say so in the sidebar and with a toast.
+                            if dialog.parent().is_none() {
+                                let text = match &r {
+                                    Ok(_) => tr("CD ripped: ready to import"),
+                                    Err(_) if cancel_flag.load(Ordering::Relaxed) => String::new(),
+                                    Err(_) => tr("Ripping stopped"),
+                                };
+                                if !text.is_empty() {
+                                    with_background(|b| {
+                                        b.label.set_label(&text);
+                                        b.bar.set_fraction(1.0);
+                                    });
+                                    let toast = adw::Toast::builder()
+                                        .title(&text)
+                                        .button_label(tr("Show"))
+                                        .timeout(0)
+                                        .build();
+                                    let window = ctx.window.clone();
+                                    toast.connect_button_clicked(move |_| {
+                                        show_active(&window);
+                                    });
+                                    crate::ctx::add_toast(&ctx, toast);
+                                }
+                            }
                             match r {
                                 Ok(o) => {
                                     let merged = merge(outcome.borrow_mut().take(), o);
@@ -1117,6 +1254,31 @@ pub fn dialog_for(ctx: &Ctx, device: PathBuf, disc: Disc, only: Option<Vec<u8>>)
                 status.set_label(&tr("Stopping…"));
             } else {
                 dialog.close();
+            }
+        });
+    }
+    {
+        let dialog2 = dialog.clone();
+        hide.connect_clicked(move |_| dialog2.force_close());
+        // Escape while ripping hides rather than doing nothing.
+        let ripping2 = ripping.clone();
+        dialog.connect_close_attempt(move |d| {
+            if ripping2.get() {
+                d.force_close();
+            }
+        });
+        let ripping = ripping.clone();
+        dialog.connect_closed(move |d| {
+            let is_active = ACTIVE.with_borrow(|a| a.as_ref() == Some(d));
+            if !is_active {
+                return;
+            }
+            if ripping.get() {
+                with_background(|b| b.revealer.set_reveal_child(true));
+            } else {
+                // Closed for good (imported, closed or stopped).
+                ACTIVE.with_borrow_mut(|a| *a = None);
+                with_background(|b| b.revealer.set_reveal_child(false));
             }
         });
     }

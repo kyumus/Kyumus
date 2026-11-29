@@ -565,3 +565,67 @@ fn playlists_and_smart_rules() {
     assert!(f.lib.playlist(pl).unwrap().is_none());
     assert!(f.lib.playlist_paths(pl).unwrap().is_empty());
 }
+
+fn set_mtime_tree(dir: &Path, when: SystemTime) {
+    for e in fs::read_dir(dir).unwrap() {
+        let p = e.unwrap().path();
+        if p.is_dir() {
+            set_mtime_tree(&p, when);
+        } else {
+            fs::File::options()
+                .write(true)
+                .open(&p)
+                .unwrap()
+                .set_modified(when)
+                .unwrap();
+        }
+    }
+}
+
+fn newest_title(lib: &Library) -> String {
+    lib.albums(AlbumSort::RecentlyAdded, 1, 0).unwrap()[0]
+        .title
+        .to_lowercase()
+}
+
+#[test]
+fn a_new_copy_of_an_album_counts_as_recently_added() {
+    let mut f = fixture();
+    let now = SystemTime::now();
+    // Out of Time has been here a year, as a CD rip only.
+    let hires = f.music.join("Qobuz");
+    let aside = f.music.parent().unwrap().join("aside");
+    fs::rename(&hires, &aside).unwrap();
+    set_mtime_tree(
+        &f.music.join("R.E.M."),
+        now - Duration::from_secs(365 * 86_400),
+    );
+    f.lib.scan(&quiet).unwrap();
+    assert_ne!(newest_title(&f.lib), "out of time");
+
+    // A hi-res copy arrives: the album is now the most recently added.
+    fs::rename(&aside, &hires).unwrap();
+    set_mtime_tree(&hires, now + Duration::from_secs(60));
+    f.lib.scan(&quiet).unwrap();
+    assert_eq!(newest_title(&f.lib), "out of time");
+
+    // Editing a tag in an existing copy doesn't move that album up.
+    let p = f.music.join("10cc/Essential/Disc 1/01.wav");
+    tag(
+        &p,
+        &[
+            (ItemKey::AlbumTitle, "Essential"),
+            (ItemKey::TrackArtist, "10cc"),
+            (ItemKey::TrackTitle, "I'm Not in Love (Edit)"),
+            (ItemKey::TrackNumber, "1"),
+        ],
+    );
+    fs::File::options()
+        .write(true)
+        .open(&p)
+        .unwrap()
+        .set_modified(now + Duration::from_secs(120))
+        .unwrap();
+    f.lib.scan(&quiet).unwrap();
+    assert_eq!(newest_title(&f.lib), "out of time");
+}
