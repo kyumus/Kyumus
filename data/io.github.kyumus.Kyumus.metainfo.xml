@@ -94,13 +94,14 @@
   </keywords>
 
   <releases>
-    <release version="1.0.0" date="2026-11-28">
+    <release version="1.0.0" date="2026-11-29">
       <description>
         <p>The first release.</p>
         <ul>
           <li>Bit-perfect, rate-matched and standard output, with a signal path readout</li>
           <li>A library of albums, artists, composers, works and genres that follows changes on disk</li>
           <li>Import of Qobuz purchase zips, renaming, tag editing, covers and ReplayGain, all undoable</li>
+          <li>Rip CDs to verified, fully tagged FLAC, checked against AccurateRip</li>
           <li>Playlists, smart playlists and M3U files</li>
           <li>Synced lyrics</li>
           <li>Diagnostics kept on your computer, ready to copy from About</li>
