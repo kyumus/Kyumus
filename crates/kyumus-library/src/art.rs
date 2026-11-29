@@ -97,7 +97,7 @@ impl Library {
         let mut variants = self.conn.prepare(
             "SELECT v.album_id, v.id, v.dir,
                     (SELECT path FROM tracks WHERE variant_id = v.id
-                      ORDER BY disc IS NULL, disc, track IS NULL, track, path LIMIT 1)
+                      ORDER BY COALESCE(disc, 1), track IS NULL, track, path LIMIT 1)
                FROM variants v JOIN albums a ON a.id = v.album_id
               WHERE a.art_dirty = 1
               ORDER BY v.album_id, v.lossless DESC, v.max_bit_depth DESC, v.max_sample_rate DESC",

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kyumus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-29 19:02+0000\n"
+"POT-Creation-Date: 2026-11-29 19:16+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -330,7 +330,7 @@ msgid "·"
 msgstr ""
 
 #: crates/kyumus-gtk/src/pages/album.rs:408
-#: crates/kyumus-gtk/src/pages/album.rs:778
+#: crates/kyumus-gtk/src/pages/album.rs:779
 #: crates/kyumus-gtk/src/pages/playlists.rs:218
 #: crates/kyumus-gtk/src/pages/playlists.rs:222
 msgid "Play"
@@ -348,7 +348,7 @@ msgid "More"
 msgstr ""
 
 #: crates/kyumus-gtk/src/pages/album.rs:440
-#: crates/kyumus-gtk/src/pages/album.rs:798
+#: crates/kyumus-gtk/src/pages/album.rs:799
 msgid "Add to Playlist…"
 msgstr ""
 
@@ -376,7 +376,7 @@ msgstr ""
 msgid "Release Details"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:697
+#: crates/kyumus-gtk/src/pages/album.rs:699
 #, rust-format
 msgid "Disc {n}"
 msgstr ""
@@ -1309,7 +1309,7 @@ msgstr ""
 msgid "Main Menu"
 msgstr ""
 
-#: crates/kyumus-gtk/src/window.rs:179 crates/kyumus-gtk/src/window.rs:209
+#: crates/kyumus-gtk/src/window.rs:179 crates/kyumus-gtk/src/window.rs:215
 msgid "Kyumus"
 msgstr ""
 
@@ -1317,48 +1317,48 @@ msgstr ""
 msgid "Library"
 msgstr ""
 
-#: crates/kyumus-gtk/src/window.rs:562
+#: crates/kyumus-gtk/src/window.rs:568
 msgid "Add Music Folder"
 msgstr ""
 
-#: crates/kyumus-gtk/src/window.rs:591 crates/kyumus-gtk/src/window.rs:595
+#: crates/kyumus-gtk/src/window.rs:597 crates/kyumus-gtk/src/window.rs:601
 msgid "Music Folders"
 msgstr ""
 
-#: crates/kyumus-gtk/src/window.rs:592
+#: crates/kyumus-gtk/src/window.rs:598
 msgid ""
 "Kyumus indexes these folders and watches them for changes. Removing a folder "
 "only removes it from the library; no files are touched."
 msgstr ""
 
-#: crates/kyumus-gtk/src/window.rs:605
+#: crates/kyumus-gtk/src/window.rs:611
 msgid "Remove from Library"
 msgstr ""
 
-#: crates/kyumus-gtk/src/window.rs:620
+#: crates/kyumus-gtk/src/window.rs:626
 msgid "Add Folder…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/window.rs:643
+#: crates/kyumus-gtk/src/window.rs:649
 msgid "Add Music Folder…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/window.rs:658
+#: crates/kyumus-gtk/src/window.rs:664
 #, rust-format
 msgid "Use {0}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/window.rs:668
+#: crates/kyumus-gtk/src/window.rs:674
 msgid "Welcome to Kyumus"
 msgstr ""
 
-#: crates/kyumus-gtk/src/window.rs:669
+#: crates/kyumus-gtk/src/window.rs:675
 msgid ""
 "Add the folders where your music lives. Kyumus indexes them, keeps watching "
 "for changes, and never modifies your files."
 msgstr ""
 
-#: crates/kyumus-gtk/src/window.rs:676
+#: crates/kyumus-gtk/src/window.rs:682
 msgid "Welcome"
 msgstr ""
 

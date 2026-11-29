@@ -197,6 +197,12 @@ pub fn build(
         .reveal_bottom_bar(false)
         .can_open(false)
         .build();
+    // The bar is drawn over the content: lift the content clear of it, or it
+    // hides the foot of the sidebar (scan and rip progress) and of each page.
+    sheet
+        .bind_property("bottom-bar-height", &split, "margin-bottom")
+        .sync_create()
+        .build();
     // Covers fly over everything (see widgets::flight).
     let flight = crate::widgets::flight::FlightLayer::default();
     crate::widgets::flight::init(&flight);

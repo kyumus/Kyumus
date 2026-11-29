@@ -679,23 +679,24 @@ fn track_list(
         .orientation(gtk::Orientation::Vertical)
         .spacing(12)
         .build();
-    let discs: Vec<Option<u32>> = {
-        let mut ds: Vec<Option<u32>> = v.tracks.iter().map(|t| t.disc).collect();
+    // A track with no disc number goes with disc 1, as tags often leave it
+    // out there (the query sorts it that way too).
+    let disc_of = |t: &kyumus_library::TrackRow| t.disc.unwrap_or(1);
+    let multi_disc = {
+        let mut ds: Vec<u32> = v.tracks.iter().map(disc_of).collect();
+        ds.sort_unstable();
         ds.dedup();
-        ds
+        ds.len() > 1
     };
-    let multi_disc = discs.iter().flatten().count() > 1;
     let mut list: Option<gtk::ListBox> = None;
     let mut current_disc = None;
     for (i, t) in v.tracks.iter().enumerate() {
-        if list.is_none() || (multi_disc && t.disc != current_disc) {
-            current_disc = t.disc;
+        if list.is_none() || (multi_disc && Some(disc_of(t)) != current_disc) {
+            current_disc = Some(disc_of(t));
             if multi_disc {
                 column.append(
                     &gtk::Label::builder()
-                        .label(t.disc.map_or("Other".to_owned(), |n| {
-                            crate::i18n::trf("Disc {n}", &[("n", &n)])
-                        }))
+                        .label(crate::i18n::trf("Disc {n}", &[("n", &disc_of(t))]))
                         .xalign(0.0)
                         .margin_top(if i == 0 { 0 } else { 12 })
                         .css_classes(["heading", "disc-heading"])

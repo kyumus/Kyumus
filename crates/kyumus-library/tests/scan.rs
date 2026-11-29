@@ -629,3 +629,35 @@ fn a_new_copy_of_an_album_counts_as_recently_added() {
     f.lib.scan(&quiet).unwrap();
     assert_eq!(newest_title(&f.lib), "out of time");
 }
+
+#[test]
+fn tracks_missing_a_disc_number_sort_with_disc_one() {
+    let mut f = fixture();
+    let dir = f.music.join("Pink Floyd/The Final Cut");
+    // As some rippers leave it: only a few tracks carry "disc 1 of 2".
+    for n in 1..=5u32 {
+        let p = dir.join(format!("{n:02}.wav"));
+        wav(&p, 44_100, 16);
+        let title = format!("Song {n}");
+        let num = n.to_string();
+        let mut items = vec![
+            (ItemKey::AlbumTitle, "The Final Cut"),
+            (ItemKey::TrackArtist, "Pink Floyd"),
+            (ItemKey::TrackTitle, title.as_str()),
+            (ItemKey::TrackNumber, num.as_str()),
+        ];
+        if n % 2 == 1 {
+            items.push((ItemKey::DiscNumber, "1"));
+            items.push((ItemKey::DiscTotal, "2"));
+        }
+        tag(&p, &items);
+    }
+    f.lib.scan(&quiet).unwrap();
+    let album = f
+        .lib
+        .album(album_id(&f.lib, "The Final Cut").unwrap())
+        .unwrap()
+        .unwrap();
+    let order: Vec<Option<u32>> = album.variants[0].tracks.iter().map(|t| t.track).collect();
+    assert_eq!(order, [Some(1), Some(2), Some(3), Some(4), Some(5)]);
+}

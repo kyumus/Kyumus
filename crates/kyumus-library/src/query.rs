@@ -271,7 +271,7 @@ impl Library {
             "SELECT id, path, disc, track, title, artist_display, composer_display, duration_ms,
                     codec, lossless, sample_rate, bit_depth
                FROM tracks WHERE variant_id = ?1
-              ORDER BY disc IS NULL, disc, track IS NULL, track, path",
+              ORDER BY COALESCE(disc, 1), track IS NULL, track, path",
         )?;
         for v in &mut variants {
             v.tracks = stmt
