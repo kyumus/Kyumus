@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kyumus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-29 17:54+0000\n"
+"POT-Creation-Date: 2026-11-29 18:02+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -987,16 +987,21 @@ msgstr ""
 msgid "Add to Queue"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/search.rs:45
+#: crates/kyumus-gtk/src/pages/search.rs:48
 msgid "No Results"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/search.rs:46
+#: crates/kyumus-gtk/src/pages/search.rs:49
 msgid "Try a different search"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/search.rs:56
+#: crates/kyumus-gtk/src/pages/search.rs:59
 msgid "Search"
+msgstr ""
+
+#: crates/kyumus-gtk/src/pages/search.rs:159
+#, rust-format
+msgid "Show All {count}"
 msgstr ""
 
 #: crates/kyumus-gtk/src/pages/playlists.rs:30

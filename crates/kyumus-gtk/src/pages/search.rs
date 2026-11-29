@@ -14,7 +14,10 @@ use crate::widgets::cover::CoverImage;
 use crate::widgets::grid;
 use crate::widgets::tile::Tile;
 
-const PER_KIND: u32 = 12;
+/// Hits shown per kind until "Show All" is pressed.
+const SHOWN: usize = 12;
+/// Hits fetched per kind: enough for any one artist's albums.
+const FETCH: u32 = 500;
 
 pub struct SearchPage {
     pub page: adw::NavigationPage,
@@ -72,12 +75,7 @@ impl SearchPage {
         let this = self.clone();
         glib::spawn_future_local(async move {
             let start = Instant::now();
-            let hits = match this
-                .ctx
-                .db
-                .query(move |lib| lib.search(&text, PER_KIND))
-                .await
-            {
+            let hits = match this.ctx.db.query(move |lib| lib.search(&text, FETCH)).await {
                 Ok(h) => h,
                 Err(e) => return this.ctx.error("Search failed", &e),
             };
@@ -107,56 +105,99 @@ impl SearchPage {
             of(SearchKind::Track),
         );
         let ctx = &self.ctx;
-        if !artists.is_empty() {
-            self.results.append(&grid::section_title("Artists"));
+        {
             let ctx = ctx.clone();
-            self.results.append(&grid::wrap(
-                artists,
-                110,
-                true,
-                show_hit,
-                move |h: &SearchHit| ctx::open_artist(&ctx, h.id),
-            ));
-        }
-        if !albums.is_empty() {
-            self.results.append(&grid::section_title("Albums"));
-            let ctx = ctx.clone();
-            self.results.append(&grid::wrap(
-                albums,
-                140,
-                false,
-                show_hit,
-                move |h: &SearchHit| ctx::open_album(&ctx, h.id),
-            ));
-        }
-        if !tracks.is_empty() {
-            self.results.append(&grid::section_title("Tracks"));
-            let list = gtk::ListBox::builder()
-                .selection_mode(gtk::SelectionMode::None)
-                .css_classes(["boxed-list"])
-                .build();
-            for t in tracks {
-                let row = adw::ActionRow::builder()
-                    .title(super::artist::glib_escape(&t.label))
-                    .subtitle(super::artist::glib_escape(&t.detail))
-                    .activatable(true)
-                    .build();
-                let cover = CoverImage::new(40);
-                cover.set_art(t.art.as_ref());
-                cover.set_valign(gtk::Align::Center);
-                row.add_prefix(&cover);
+            self.section("Artists", artists, move |items| {
                 let ctx = ctx.clone();
-                let album = t.album_id;
-                row.connect_activated(move |_| {
-                    if let Some(id) = album {
-                        ctx::open_album(&ctx, id);
-                    }
-                });
-                list.append(&row);
-            }
-            self.results.append(&list);
+                grid::wrap(items, 110, true, show_hit, move |h: &SearchHit| {
+                    ctx::open_artist(&ctx, h.id)
+                })
+                .upcast()
+            });
+        }
+        {
+            let ctx = ctx.clone();
+            self.section("Albums", albums, move |items| {
+                let ctx = ctx.clone();
+                grid::wrap(items, 140, false, show_hit, move |h: &SearchHit| {
+                    ctx::open_album(&ctx, h.id)
+                })
+                .upcast()
+            });
+        }
+        {
+            let ctx = ctx.clone();
+            self.section("Tracks", tracks, move |items| track_list(&ctx, items));
         }
     }
+
+    /// A titled section showing the first [`SHOWN`] hits, with "Show All"
+    /// when there are more.
+    fn section(
+        &self,
+        title: &str,
+        hits: Vec<SearchHit>,
+        build: impl Fn(Vec<SearchHit>) -> gtk::Widget + 'static,
+    ) {
+        if hits.is_empty() {
+            return;
+        }
+        let header = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        let label = grid::section_title(&tr(title));
+        label.set_hexpand(true);
+        header.append(&label);
+        self.results.append(&header);
+        let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        self.results.append(&body);
+        if hits.len() <= SHOWN {
+            body.append(&build(hits));
+            return;
+        }
+        body.append(&build(hits[..SHOWN].to_vec()));
+        let more = gtk::Button::builder()
+            .label(crate::i18n::trf(
+                "Show All {count}",
+                &[("count", &hits.len().to_string())],
+            ))
+            .valign(gtk::Align::Center)
+            .css_classes(["flat"])
+            .build();
+        header.append(&more);
+        more.connect_clicked(move |b| {
+            b.set_visible(false);
+            if let Some(child) = body.first_child() {
+                body.remove(&child);
+            }
+            body.append(&build(hits.clone()));
+        });
+    }
+}
+
+fn track_list(ctx: &Ctx, tracks: Vec<SearchHit>) -> gtk::Widget {
+    let list = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .build();
+    for t in tracks {
+        let row = adw::ActionRow::builder()
+            .title(super::artist::glib_escape(&t.label))
+            .subtitle(super::artist::glib_escape(&t.detail))
+            .activatable(true)
+            .build();
+        let cover = CoverImage::new(40);
+        cover.set_art(t.art.as_ref());
+        cover.set_valign(gtk::Align::Center);
+        row.add_prefix(&cover);
+        let ctx = ctx.clone();
+        let album = t.album_id;
+        row.connect_activated(move |_| {
+            if let Some(id) = album {
+                ctx::open_album(&ctx, id);
+            }
+        });
+        list.append(&row);
+    }
+    list.upcast()
 }
 
 fn show_hit(tile: &Tile, h: &SearchHit) {
