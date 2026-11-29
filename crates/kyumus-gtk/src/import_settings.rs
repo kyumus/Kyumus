@@ -13,6 +13,9 @@ pub struct ImportSettings {
     pub destination: Option<PathBuf>,
     /// Put an imported zip in the trash afterwards.
     pub trash_zip: bool,
+    /// Look inserted CDs up on MusicBrainz and AccurateRip (sending only
+    /// the disc ID and track layout).
+    pub cd_online: bool,
 }
 
 fn file(data_dir: &Path) -> PathBuf {

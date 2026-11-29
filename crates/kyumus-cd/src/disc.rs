@@ -159,8 +159,18 @@ fn meaningful(s: String) -> Option<String> {
 impl Disc {
     /// Read the disc in the drive at `path` (e.g. `/dev/sr0`). Reading
     /// ISRCs asks the drive about every track, so this takes a few seconds.
+    /// Everything about the disc: [`read_toc`](Self::read_toc), then
+    /// [`read_codes`](Self::read_codes).
     pub fn read(path: &Path) -> Result<Self> {
-        let mut dev = Device::open(path).ok_or(Error::NoDrive)?;
+        let mut disc = Self::read_toc(path)?;
+        disc.read_codes(path)?;
+        Ok(disc)
+    }
+
+    /// The table of contents, catalogue number and drive: a fraction of a
+    /// second. ISRCs and CD-Text are left empty.
+    pub fn read_toc(path: &Path) -> Result<Self> {
+        let dev = Device::open(path).ok_or(Error::NoDrive)?;
         let (first, last) = dev.track_range().ok_or(Error::NoDisc)?;
         let mut tracks = Vec::new();
         for n in first..=last {
@@ -181,18 +191,6 @@ impl Disc {
             return Err(Error::NotAudio);
         }
         let mcn = dev.mcn().and_then(meaningful);
-        let isrcs = toc
-            .audio_tracks()
-            .filter_map(|t| Some((t.number, dev.isrc(t.number).and_then(meaningful)?)))
-            .collect();
-        let mut cdtext = CdText::default();
-        let mut track_cdtext: BTreeMap<u8, CdText> = BTreeMap::new();
-        for (track, field, value) in dev.cdtext() {
-            match track {
-                0 => cdtext.set(field, value),
-                n => track_cdtext.entry(n).or_default().set(field, value),
-            }
-        }
         let drive = dev.hardware().map(|(vendor, model, revision)| DriveInfo {
             vendor,
             model,
@@ -201,11 +199,31 @@ impl Disc {
         Ok(Self {
             toc,
             mcn,
-            isrcs,
-            cdtext,
-            track_cdtext,
+            isrcs: BTreeMap::new(),
+            cdtext: CdText::default(),
+            track_cdtext: BTreeMap::new(),
             drive,
         })
+    }
+
+    /// ISRCs and CD-Text. Slow: the drive scans for them, about a second
+    /// per track, even when the disc has none.
+    pub fn read_codes(&mut self, path: &Path) -> Result<()> {
+        let mut dev = Device::open(path).ok_or(Error::NoDrive)?;
+        self.isrcs = self
+            .toc
+            .audio_tracks()
+            .filter_map(|t| Some((t.number, dev.isrc(t.number).and_then(meaningful)?)))
+            .collect();
+        self.cdtext = CdText::default();
+        self.track_cdtext.clear();
+        for (track, field, value) in dev.cdtext() {
+            match track {
+                0 => self.cdtext.set(field, value),
+                n => self.track_cdtext.entry(n).or_default().set(field, value),
+            }
+        }
+        Ok(())
     }
 }
 

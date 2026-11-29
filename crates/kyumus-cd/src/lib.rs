@@ -5,10 +5,14 @@
 pub mod accuraterip;
 pub mod disc;
 pub mod ids;
+pub mod meta;
+pub mod musicbrainz;
+pub mod offsets;
 pub mod rip;
 mod sys;
 
 pub use disc::{CdText, Disc, DriveInfo, Toc, Track};
+pub use meta::{AlbumMeta, Credit, TrackMeta};
 pub use sys::ReadEvents;
 
 #[derive(Debug, thiserror::Error)]

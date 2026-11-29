@@ -22,6 +22,7 @@ kyumus-player = { version = "1.0.0", path = "../kyumus-player" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 mpris-server = "0.11"
+kyumus-cd = { version = "1.0.0", path = "../kyumus-cd" }
 kyumus-import = { version = "1.0.0", path = "../kyumus-import" }
 gettext-rs = { version = "0.8.0", features = ["gettext-system"] }
 

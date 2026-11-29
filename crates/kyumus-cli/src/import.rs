@@ -43,6 +43,23 @@ enum Existing {
     Skip,
 }
 
+/// File a folder (a finished CD rip) into the library, moving its files.
+pub fn import_folder(path: PathBuf, to: PathBuf, paths: &Paths) -> Result<()> {
+    run(
+        ImportArgs {
+            path: Some(path),
+            to: Some(to),
+            dry_run: false,
+            copy: false,
+            existing: Existing::KeepBoth,
+            folder: None,
+            track: None,
+            undo: false,
+        },
+        paths,
+    )
+}
+
 fn journal_dir(paths: &Paths) -> PathBuf {
     paths.db.with_file_name("journal")
 }

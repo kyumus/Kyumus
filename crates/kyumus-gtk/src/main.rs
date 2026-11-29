@@ -3,7 +3,7 @@
 //! Usage: `kyumus [--data-dir DIR]`
 //!
 //! Development options (for screenshots and timing):
-//! `--open album:ID|play:ALBUM_ID|sheet:|prefs:|artist:ID|genre:ID|section:NAME|search:TEXT|import:PATH|confirm:|action:GROUP.NAME|wait:MS` (repeatable),
+//! `--open album:ID|play:ALBUM_ID|cd:[TRACKS]|press:LABEL|sheet:|prefs:|artist:ID|genre:ID|section:NAME|search:TEXT|import:PATH|confirm:|action:GROUP.NAME|wait:MS` (repeatable),
 //! `--size WxH`, `--dark`, `--light`, `--screenshot FILE.png` (then quit),
 //! `--no-scan` (leave the index as it is), `--open bench:` (scroll benchmark),
 //! and `KYUMUS_DEBUG=1` to print page timings.
@@ -11,6 +11,7 @@
 mod about;
 mod accent;
 mod appearance;
+mod cd_ui;
 mod covers;
 mod ctx;
 mod db;
@@ -225,6 +226,51 @@ fn script(win: Rc<window::Window>, open: Vec<String>, shot: Option<PathBuf>) {
                     None => eprintln!("unknown section {arg}"),
                 },
                 ("search", _) => win.search_entry.set_text(arg),
+                ("press", _) => {
+                    // Click the button labelled `arg` (in a dialog too).
+                    // Like a person, wait (up to a minute) for it to be enabled.
+                    let mut pressed = false;
+                    for _ in 0..600 {
+                        if let Some(b) = find_button(win.ctx.window.upcast_ref(), arg)
+                            && b.is_sensitive()
+                        {
+                            b.emit_clicked();
+                            pressed = true;
+                            break;
+                        }
+                        glib::timeout_future(Duration::from_millis(100)).await;
+                    }
+                    if !pressed {
+                        eprintln!("no enabled button labelled {arg}");
+                    }
+                }
+                ("cd", _) => {
+                    // Open the rip dialog for the disc in the first drive.
+                    let Some(device) = kyumus_cd::drives().into_iter().next() else {
+                        eprintln!("no CD drive");
+                        continue;
+                    };
+                    let d = device.clone();
+                    match db::runtime()
+                        .spawn_blocking(move || kyumus_cd::Disc::read(&d))
+                        .await
+                    {
+                        Ok(Ok(disc)) => {
+                            // `cd:3,7` rips only those tracks.
+                            let only: Vec<u8> = arg
+                                .split(',')
+                                .filter_map(|t| t.trim().parse().ok())
+                                .collect();
+                            cd_ui::dialog_for(
+                                &win.ctx,
+                                device,
+                                disc,
+                                (!only.is_empty()).then_some(only),
+                            );
+                        }
+                        other => eprintln!("could not read the disc: {other:?}"),
+                    }
+                }
                 ("play", Some(id)) => {
                     let ids = win
                         .ctx
@@ -367,6 +413,23 @@ async fn bench_scroll(win: &window::Window) {
         pct(1.0),
         rss.split_whitespace().skip(1).collect::<Vec<_>>().join(" ")
     );
+}
+
+fn find_button(w: &gtk::Widget, label: &str) -> Option<gtk::Button> {
+    if let Some(b) = w.downcast_ref::<gtk::Button>()
+        && b.is_visible()
+        && b.label().is_some_and(|l| l == label)
+    {
+        return Some(b.clone());
+    }
+    let mut child = w.first_child();
+    while let Some(c) = child {
+        if let Some(b) = find_button(&c, label) {
+            return Some(b);
+        }
+        child = c.next_sibling();
+    }
+    None
 }
 
 fn find<T: IsA<gtk::Widget>>(w: &gtk::Widget) -> Option<T> {

@@ -20,7 +20,7 @@
 
 ## Flatpak
 
-`build-aux/io.github.kyumus.Kyumus.json` builds without network access, as Flathub requires: every crate is a source in `cargo-sources.json`, checked against `Cargo.lock`'s checksums.
+`build-aux/io.github.kyumus.Kyumus.json` builds without network access, as Flathub requires: every crate is a source in `cargo-sources.json`, checked against `Cargo.lock`'s checksums. libcdio and libcdio-paranoia, which the GNOME runtime doesn't include, are built first from release tarballs pinned by SHA-256.
 
 ```sh
 flatpak-builder --force-clean --user --install build-dir build-aux/io.github.kyumus.Kyumus.json
@@ -41,10 +41,10 @@ flatpak run --command=flatpak-builder-lint org.flatpak.Builder builddir build-di
 | `--socket=wayland`, `--socket=fallback-x11`, `--share=ipc` | The window. |
 | `--socket=pulseaudio` | Standard output, through the desktop's sound server. |
 | `--filesystem=xdg-run/pipewire-0` | Rate-matched output, which talks to PipeWire directly. |
-| `--device=all` | Bit-perfect output opens the DAC (`/dev/snd`) exclusively. Flatpak has no narrower permission for sound devices. Also covers the GPU. |
+| `--device=all` | Bit-perfect output opens the DAC (`/dev/snd`) exclusively. Flatpak has no narrower permission for sound devices. Also covers the GPU, and CD drives (`/dev/sr*`) for ripping. |
 | `--filesystem=xdg-music` | The library. Write access is needed for importing, renaming, tag editing and covers. |
 | `--filesystem=xdg-download` | The Import page lists purchase zips in Downloads and can move them into the library. |
-| `--share=network` | Optional lookups the user turns on or confirms: lyrics from LRCLIB, covers from the Cover Art Archive. Nothing else is sent. |
+| `--share=network` | Optional lookups the user turns on or confirms: lyrics from LRCLIB, covers from the Cover Art Archive, and for CDs the disc ID and table of contents to MusicBrainz and AccurateRip. Nothing else is sent. |
 | `--own-name=org.mpris.MediaPlayer2.Kyumus` | Media keys and the desktop's media controls (MPRIS). |
 
 Music folders outside Music and Downloads are added through the folder chooser, which grants access through the document portal. Those folders are scanned, and Rescan (Ctrl+R) picks up changes, but changes made outside Kyumus aren't noticed automatically: file watching doesn't reach through the portal.

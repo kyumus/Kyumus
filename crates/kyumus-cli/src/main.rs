@@ -93,7 +93,7 @@ fn main() -> Result<()> {
         Command::Playlist(c) => playlist::run(c, &library::resolve_paths(cli.data_dir)?),
         Command::Lyrics(a) => lyrics::run(a),
         Command::Import(a) => import::run(a, &library::resolve_paths(cli.data_dir)?),
-        Command::Cd(c) => cd::run(c),
+        Command::Cd(c) => cd::run(c, cli.data_dir),
         Command::Devices => devices(),
         Command::Play {
             output,

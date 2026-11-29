@@ -9,6 +9,7 @@
 
 pub mod alsa;
 mod engine;
+pub mod flac;
 pub mod format;
 pub mod loudness;
 mod output;

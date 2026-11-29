@@ -116,6 +116,17 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
     footer.append(&open_folder);
     let dirs: Rc<Vec<std::path::PathBuf>> =
         Rc::new(d.variants.iter().map(|v| v.dir.clone()).collect());
+    let first_tracks: Rc<Vec<Option<std::path::PathBuf>>> = Rc::new(
+        d.variants
+            .iter()
+            .map(|v| v.tracks.first().map(|t| t.path.clone()))
+            .collect(),
+    );
+    let details = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .visible(false)
+        .build();
 
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -131,8 +142,13 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
         let folder = folder.clone();
         let dirs = dirs.clone();
         let booklet_box = booklet_box.clone();
+        let details = details.clone();
+        let first_tracks = first_tracks.clone();
         move |i: usize| {
             shown.set(i);
+            if let Some(Some(t)) = first_tracks.get(i) {
+                show_release_details(&details, t.clone());
+            }
             tracks.set_visible_child_name(&i.to_string());
             if let Some(dir) = dirs.get(i) {
                 folder.set_label(&crate::format::short_path(dir));
@@ -174,6 +190,7 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
     }
     show_variant(0);
     content.append(&tracks);
+    content.append(&details);
     content.append(&footer);
 
     {
@@ -459,6 +476,43 @@ fn edit_actions(
 }
 
 /// A button per digital booklet (PDF) in `dir`.
+/// Label, catalogue number, barcode, dates and credits from the tags, in a
+/// collapsed row: for rips of rare discs, where these details matter.
+fn show_release_details(list: &gtk::ListBox, track: std::path::PathBuf) {
+    let weak = list.downgrade();
+    glib::spawn_future_local(async move {
+        let found = crate::db::runtime()
+            .spawn_blocking(move || kyumus_import::tags::release_details(&track))
+            .await
+            .unwrap_or_default();
+        let Some(list) = weak.upgrade() else { return };
+        list.remove_all();
+        list.set_visible(!found.is_empty());
+        if found.is_empty() {
+            return;
+        }
+        let get = |l: &str| found.iter().find(|(k, _)| k == l).map(|(_, v)| v.as_str());
+        let summary: Vec<&str> = ["Label", "Catalogue number", "Release date", "Country"]
+            .iter()
+            .filter_map(|l| get(l))
+            .collect();
+        let expander = adw::ExpanderRow::builder()
+            .title(tr("Release Details"))
+            .subtitle(glib::markup_escape_text(&summary.join(" · ")).as_str())
+            .build();
+        for (label, value) in &found {
+            let row = adw::ActionRow::builder()
+                .title(glib::markup_escape_text(label).as_str())
+                .subtitle(glib::markup_escape_text(value).as_str())
+                .subtitle_selectable(true)
+                .css_classes(["property"])
+                .build();
+            expander.add_row(&row);
+        }
+        list.append(&expander);
+    });
+}
+
 fn show_booklets(bx: &gtk::Box, dir: &Path) {
     while let Some(c) = bx.first_child() {
         bx.remove(&c);

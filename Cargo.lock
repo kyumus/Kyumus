@@ -1448,6 +1448,7 @@ version = "1.0.0"
 dependencies = [
  "pkg-config",
  "serde",
+ "serde_json",
  "sha1",
  "thiserror",
  "ureq",
@@ -1463,6 +1464,7 @@ dependencies = [
  "kyumus-import",
  "kyumus-library",
  "kyumus-player",
+ "serde_json",
 ]
 
 [[package]]
@@ -1475,6 +1477,7 @@ dependencies = [
  "gtk4",
  "image",
  "kyumus-art",
+ "kyumus-cd",
  "kyumus-import",
  "kyumus-library",
  "kyumus-player",
@@ -1491,7 +1494,9 @@ version = "1.0.0"
 dependencies = [
  "image",
  "kyumus-art",
+ "kyumus-cd",
  "kyumus-library",
+ "kyumus-player",
  "lofty",
  "rayon",
  "serde",

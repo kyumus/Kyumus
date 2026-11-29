@@ -1,6 +1,6 @@
 # Kyumus
 
-An art-first, bit-perfect music player for Linux, written in Rust with GTK4 and libadwaita. It plays music you own, including Qobuz purchases downloaded from qobuz.com.
+An art-first, bit-perfect music player for Linux, written in Rust with GTK4 and libadwaita. It plays music you own, including Qobuz purchases downloaded from qobuz.com, and rips CDs to verified FLAC.
 
 Status: 1.0. Every roadmap phase is done; see [ROADMAP.md](ROADMAP.md) and the reports in [docs/](docs/). Releasing and the Flatpak are described in [docs/release.md](docs/release.md).
 
@@ -11,13 +11,14 @@ Status: 1.0. Every roadmap phase is done; see [ROADMAP.md](ROADMAP.md) and the r
 | `kyumus-player` | Play queue and gapless GStreamer engine, output modes, signal-path / bit-perfect checks, EBU R128 loudness |
 | `kyumus-library` | Scanning, album/variant grouping, SQLite + FTS5 index, cover selection, folder watching |
 | `kyumus-art` | Cover finding, decoding, caching and palettes |
-| `kyumus-import` | Import from zips and folders, naming templates, tag and cover editing, journaled changes with undo |
+| `kyumus-cd` | CD drives: table of contents, codes and CD-Text, secure reads (libcdio-paranoia) with offset correction, disc IDs, AccurateRip, MusicBrainz lookups |
+| `kyumus-import` | Import from zips and folders, CD rips (verification, tags, log, cue), naming templates, tag and cover editing, journaled changes with undo |
 | `kyumus-gtk` | The app (`kyumus` binary): browsing, search, playback, queue, MPRIS, import and editing |
-| `kyumus-cli` | Command-line tools: `library …`, `import`, `tags`, `cover`, `replaygain`, `devices`, `play`, `gen-tones` |
+| `kyumus-cli` | Command-line tools: `library …`, `import`, `cd …`, `tags`, `cover`, `replaygain`, `devices`, `play`, `gen-tones` |
 
 ## Building
 
-Needs GTK ≥ 4.16, libadwaita ≥ 1.7, GStreamer ≥ 1.24 (with base and good plugins) and Rust ≥ 1.90.
+Needs GTK ≥ 4.16, libadwaita ≥ 1.7, GStreamer ≥ 1.24 (with base and good plugins), libcdio and libcdio-paranoia, and Rust ≥ 1.90.
 
 ```sh
 cargo run --release -p kyumus-gtk   # first run asks for your music folder
@@ -39,6 +40,12 @@ cargo run --release -p kyumus-cli -- replaygain ~/Music/Artist/Album   # add --w
 cargo run --release -p kyumus-cli -- playlist import ~/Evening.m3u8
 cargo run --release -p kyumus-cli -- playlist smart "Hi-Res This Month" --format hi-res --days 30
 cargo run --release -p kyumus-cli -- playlist export 1 ~/Evening.m3u8
+
+# CDs: what's on the disc, the drive's read offset, then rip, verify and import
+cargo run --release -p kyumus-cli -- cd info
+cargo run --release -p kyumus-cli -- cd offset
+cargo run --release -p kyumus-cli -- cd lookup   # sends only the disc ID and TOC
+cargo run --release -p kyumus-cli -- cd import   # --offline to skip lookups
 
 # Lyrics: embedded or .lrc, or ask LRCLIB with --online
 cargo run --release -p kyumus-cli -- lyrics ~/Music/Artist/Album/01.flac --online

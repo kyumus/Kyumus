@@ -191,6 +191,66 @@ fn front(agent: &ureq::Agent, mbid: &str) -> Result<Option<Vec<u8>>> {
     }
 }
 
+#[derive(Deserialize)]
+struct CaaListing {
+    images: Vec<CaaImage>,
+}
+
+#[derive(Deserialize)]
+struct CaaImage {
+    #[serde(default)]
+    types: Vec<String>,
+    #[serde(default)]
+    front: bool,
+    image: String,
+}
+
+/// The front cover at full size, if the Cover Art Archive has one.
+pub fn release_front(mbid: &str) -> Result<Option<Vec<u8>>> {
+    front(&agent(), mbid)
+}
+
+/// Every scan the Cover Art Archive holds for a release apart from the
+/// front (back, booklet pages, the disc itself, obi, …), at original
+/// size, named by type: "scan back.jpg", "scan booklet 02.jpg".
+pub fn release_scans(mbid: &str) -> Result<Vec<(String, Vec<u8>)>> {
+    let agent = agent();
+    let url = format!("https://coverartarchive.org/release/{mbid}");
+    let listing: CaaListing = match agent.get(&url).call() {
+        Ok(mut r) => {
+            let body = r.body_mut().read_to_string().map_err(net)?;
+            serde_json::from_str(&body).map_err(|e| Error::Net(e.to_string()))?
+        }
+        Err(ureq::Error::StatusCode(404)) => return Ok(Vec::new()),
+        Err(e) => return Err(net(e)),
+    };
+    let mut counts: std::collections::HashMap<String, usize> = Default::default();
+    let mut out = Vec::new();
+    for img in listing.images.iter().filter(|i| !i.front) {
+        let kind = img
+            .types
+            .first()
+            .map_or_else(|| "other".to_owned(), |t| t.to_lowercase());
+        let n = counts.entry(kind.clone()).or_default();
+        *n += 1;
+        let bytes = match agent.get(img.image.replace("http://", "https://")).call() {
+            Ok(mut r) => r
+                .body_mut()
+                .with_config()
+                .limit(MAX_IMAGE)
+                .read_to_vec()
+                .map_err(net)?,
+            Err(ureq::Error::StatusCode(404)) => continue,
+            Err(e) => return Err(net(e)),
+        };
+        let Some(ext) = image_ext(&bytes) else {
+            continue;
+        };
+        out.push((format!("scan {kind} {:02}.{ext}", *n), bytes));
+    }
+    Ok(out)
+}
+
 /// Look for a cover: the tagged release first, then a barcode lookup, then
 /// an artist and title search (accepting only close matches).
 pub fn find_online(q: &Query) -> Result<Option<Found>> {

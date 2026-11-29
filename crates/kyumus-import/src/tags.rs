@@ -35,6 +35,20 @@ pub enum Field {
     DiscTotal,
     Label,
     Comment,
+    CatalogNumber,
+    Barcode,
+    ReleaseCountry,
+    /// When the album first came out, for reissues.
+    OriginalDate,
+    /// "CD", "Vinyl", …
+    Media,
+    Producer,
+    Engineer,
+    Mixer,
+    Arranger,
+    Lyricist,
+    Isrc,
+    Copyright,
     TrackGain,
     TrackPeak,
     AlbumGain,
@@ -49,9 +63,18 @@ impl Field {
         Field::Date,
         Field::Genre,
         Field::Label,
+        Field::CatalogNumber,
+        Field::Barcode,
+        Field::ReleaseCountry,
+        Field::OriginalDate,
+        Field::Media,
         Field::Composer,
         Field::Conductor,
         Field::Performer,
+        Field::Producer,
+        Field::Engineer,
+        Field::Mixer,
+        Field::Copyright,
         Field::Work,
         Field::DiscTotal,
     ];
@@ -65,6 +88,9 @@ impl Field {
         Field::Work,
         Field::Movement,
         Field::MovementNumber,
+        Field::Lyricist,
+        Field::Arranger,
+        Field::Isrc,
         Field::Comment,
     ];
 
@@ -88,6 +114,18 @@ impl Field {
             Field::DiscTotal => "Disc Total",
             Field::Label => "Label",
             Field::Comment => "Comment",
+            Field::CatalogNumber => "Catalogue Number",
+            Field::Barcode => "Barcode",
+            Field::ReleaseCountry => "Release Country",
+            Field::OriginalDate => "Original Date",
+            Field::Media => "Media",
+            Field::Producer => "Producer",
+            Field::Engineer => "Engineer",
+            Field::Mixer => "Mixed By",
+            Field::Arranger => "Arranger",
+            Field::Lyricist => "Lyricist",
+            Field::Isrc => "ISRC",
+            Field::Copyright => "Copyright",
             Field::TrackGain => "Track Gain",
             Field::TrackPeak => "Track Peak",
             Field::AlbumGain => "Album Gain",
@@ -117,6 +155,18 @@ impl Field {
             Field::DiscTotal => ItemKey::DiscTotal,
             Field::Label => ItemKey::Label,
             Field::Comment => ItemKey::Comment,
+            Field::CatalogNumber => ItemKey::CatalogNumber,
+            Field::Barcode => ItemKey::Barcode,
+            Field::ReleaseCountry => ItemKey::ReleaseCountry,
+            Field::OriginalDate => ItemKey::OriginalReleaseDate,
+            Field::Media => ItemKey::OriginalMediaType,
+            Field::Producer => ItemKey::Producer,
+            Field::Engineer => ItemKey::Engineer,
+            Field::Mixer => ItemKey::MixEngineer,
+            Field::Arranger => ItemKey::Arranger,
+            Field::Lyricist => ItemKey::Lyricist,
+            Field::Isrc => ItemKey::Isrc,
+            Field::Copyright => ItemKey::CopyrightMessage,
             Field::TrackGain => ItemKey::ReplayGainTrackGain,
             Field::TrackPeak => ItemKey::ReplayGainTrackPeak,
             Field::AlbumGain => ItemKey::ReplayGainAlbumGain,
@@ -134,6 +184,13 @@ impl Field {
                 | Field::Conductor
                 | Field::Performer
                 | Field::Genre
+                | Field::Label
+                | Field::CatalogNumber
+                | Field::Producer
+                | Field::Engineer
+                | Field::Mixer
+                | Field::Arranger
+                | Field::Lyricist
         )
     }
 }
@@ -197,6 +254,114 @@ pub fn read(path: &Path) -> Result<Values> {
         }
     }
     Ok(out)
+}
+
+/// Release details for the album page, as (label, value) pairs in a fixed
+/// order: label, catalogue number, barcode, dates, edition, credits and
+/// studios. Read from one track; empty when the file has none.
+pub fn release_details(path: &Path) -> Vec<(String, String)> {
+    // (Vorbis key, label). Keys ending in "_AT" (studios) and other
+    // credits written by the CD ripper are added after these.
+    const KNOWN: &[(&str, &str)] = &[
+        ("LABEL", "Label"),
+        ("ORGANIZATION", "Label"),
+        ("CATALOGNUMBER", "Catalogue number"),
+        ("BARCODE", "Barcode"),
+        ("RELEASECOUNTRY", "Country"),
+        ("DATE", "Release date"),
+        ("ORIGINALDATE", "First released"),
+        ("MEDIA", "Format"),
+        ("EDITION", "Edition"),
+        ("PACKAGING", "Packaging"),
+        ("RELEASETYPE", "Type"),
+        ("RELEASESTATUS", "Status"),
+        ("PRODUCER", "Producer"),
+        ("ENGINEER", "Engineer"),
+        ("MIXER", "Mixed by"),
+        ("MASTERING", "Mastered by"),
+        ("COPYRIGHT", "Copyright"),
+        ("ASIN", "ASIN"),
+    ];
+    const CREDITS: &[(&str, &str)] = &[
+        ("EDITOR", "Edited by"),
+        ("REMASTER", "Remastered by"),
+        ("LINER_NOTES", "Liner notes"),
+        ("DESIGN", "Design"),
+        ("ARTWORK", "Artwork"),
+        ("PHOTOGRAPHY", "Photography"),
+        ("ART_DIRECTION", "Art direction"),
+        ("GRAPHIC_DESIGN", "Graphic design"),
+        ("ILLUSTRATION", "Illustration"),
+        ("PROGRAMMING", "Programming"),
+        ("MUSICBRAINZ_DISCID", "MusicBrainz disc ID"),
+    ];
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut add = |label: &str, value: &str| {
+        let value = value.trim();
+        if value.is_empty() {
+            return;
+        }
+        match out.iter_mut().find(|(l, _)| l == label) {
+            Some((_, v)) if v.split("; ").any(|x| x == value) => {}
+            Some((_, v)) => {
+                v.push_str("; ");
+                v.push_str(value);
+            }
+            None => out.push((label.to_owned(), value.to_owned())),
+        }
+    };
+    let flac = std::fs::File::open(path).ok().and_then(|mut f| {
+        use lofty::config::ParseOptions;
+        use lofty::file::AudioFile;
+        lofty::flac::FlacFile::read_from(&mut f, ParseOptions::new()).ok()
+    });
+    if let Some(vc) = flac.as_ref().and_then(|f| f.vorbis_comments()) {
+        let items: Vec<(String, &str)> = vc.items().map(|(k, v)| (k.to_uppercase(), v)).collect();
+        for (key, label) in KNOWN {
+            for (_, v) in items.iter().filter(|(k, _)| k == key) {
+                add(label, v);
+            }
+        }
+        // Studios: "RECORDED_AT" → "Recorded at".
+        for (k, v) in &items {
+            if let Some(what) = k.strip_suffix("_AT")
+                && !what.is_empty()
+                && what.chars().all(|c| c.is_ascii_uppercase() || c == '_')
+            {
+                let mut label = what.to_lowercase().replace('_', " ");
+                label[..1].make_ascii_uppercase();
+                add(&format!("{label} at"), v);
+            }
+        }
+        for (key, label) in CREDITS {
+            for (_, v) in items.iter().filter(|(k, _)| k == key) {
+                add(label, v);
+            }
+        }
+        return out;
+    }
+    // Other formats: the standard fields.
+    let Ok(values) = read(path) else {
+        return out;
+    };
+    for (field, label) in [
+        (Field::Label, "Label"),
+        (Field::CatalogNumber, "Catalogue number"),
+        (Field::Barcode, "Barcode"),
+        (Field::ReleaseCountry, "Country"),
+        (Field::Date, "Release date"),
+        (Field::OriginalDate, "First released"),
+        (Field::Media, "Format"),
+        (Field::Producer, "Producer"),
+        (Field::Engineer, "Engineer"),
+        (Field::Mixer, "Mixed by"),
+        (Field::Copyright, "Copyright"),
+    ] {
+        for v in values.get(&field).into_iter().flatten() {
+            add(label, v);
+        }
+    }
+    out
 }
 
 /// Set `fields` in `path` (an empty list removes the field), returning the

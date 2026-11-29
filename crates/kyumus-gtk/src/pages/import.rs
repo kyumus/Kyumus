@@ -55,6 +55,7 @@ pub fn page(ctx: &Ctx) -> adw::NavigationPage {
         .margin_end(12)
         .build();
     content.append(&drop_hint);
+    content.append(&crate::cd_ui::section(ctx));
     content.append(&downloads);
     content.append(&recent);
     let clamp = adw::Clamp::builder()
@@ -394,10 +395,24 @@ struct Choice {
 /// Open `path`, show what's in it and where it will go, and import on
 /// confirmation.
 pub fn preview(ctx: &Ctx, path: PathBuf) {
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    preview_with(ctx, path, false);
+}
+
+/// Import a finished CD rip: its files are moved, and the staging folder
+/// goes afterwards.
+pub fn preview_rip(ctx: &Ctx, folder: PathBuf) {
+    preview_with(ctx, folder, true);
+}
+
+fn preview_with(ctx: &Ctx, path: PathBuf, rip: bool) {
+    let name = if rip {
+        // Not the staging folder's name ("cd-<disc id>").
+        tr("CD")
+    } else {
+        path.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    };
     let status = gtk::Label::builder()
         .label(crate::i18n::trf("Reading {name}…", &[("name", &name)]))
         .wrap(true)
@@ -443,7 +458,7 @@ pub fn preview(ctx: &Ctx, path: PathBuf) {
     // The opened source, shared between steps; discarded on cancel.
     let source: Rc<RefCell<Option<Source>>> = Rc::default();
     let choices: Rc<RefCell<Vec<Rc<Choice>>>> = Rc::default();
-    let mode_copy = Rc::new(Cell::new(true));
+    let mode_copy = Rc::new(Cell::new(!rip));
     let trash_zip = Rc::new(Cell::new(ctx.import.borrow().trash_zip));
     let busy = Rc::new(Cell::new(false));
 
@@ -619,7 +634,9 @@ pub fn preview(ctx: &Ctx, path: PathBuf) {
             choices.borrow_mut().push(choice);
         }
         let options = adw::PreferencesGroup::new();
-        if kind == Kind::Folder {
+        if rip {
+            // A rip's staging folder: always moved.
+        } else if kind == Kind::Folder {
             let row = adw::SwitchRow::builder()
                 .title(tr("Keep the original folder"))
                 .subtitle(tr("Copy the files rather than moving them"))
@@ -724,6 +741,11 @@ pub fn preview(ctx: &Ctx, path: PathBuf) {
                         }
                     }
                     src.discard();
+                    if rip {
+                        // Only an empty folder is removed: anything not
+                        // imported stays.
+                        let _ = std::fs::remove_dir(&origin);
+                    }
                     Ok(done)
                 })
                 .await;
@@ -781,7 +803,7 @@ fn bar_of(stack: &gtk::Stack) -> Option<gtk::ProgressBar> {
 }
 
 /// The music folder imports go into.
-async fn destination(ctx: &Ctx) -> Option<PathBuf> {
+pub(crate) async fn destination(ctx: &Ctx) -> Option<PathBuf> {
     let wanted = ctx.import.borrow().destination.clone();
     let roots = ctx.db.query(|lib| lib.roots()).await.ok()?;
     let root = match wanted {

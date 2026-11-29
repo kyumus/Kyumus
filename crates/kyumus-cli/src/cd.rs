@@ -9,10 +9,14 @@ use std::time::Instant;
 use anyhow::{Context, Result, bail};
 use clap::Subcommand;
 use kyumus_cd::accuraterip::{self, Match, Record};
-use kyumus_cd::disc::{FRAMES_PER_SECTOR, msf};
+use kyumus_cd::disc::msf;
 use kyumus_cd::ids::{self, AccurateRipId};
+use kyumus_cd::offsets::{self, Offsets, drive_key};
 use kyumus_cd::rip::{self, DEFAULT_RETRIES, Reader};
-use kyumus_cd::{CdText, Disc};
+use kyumus_cd::{AlbumMeta, CdText, Disc, musicbrainz};
+use kyumus_import::artwork;
+use kyumus_import::cdrip::{self, Progress, RipOptions, Verdict};
+use kyumus_library::Paths;
 
 #[derive(Subcommand)]
 pub enum CdCommand {
@@ -24,14 +28,62 @@ pub enum CdCommand {
         /// Also look the disc up in AccurateRip.
         #[arg(long)]
         online: bool,
+        /// Save what was read as JSON (for `lookup --disc`).
+        #[arg(long)]
+        save: Option<PathBuf>,
     },
-    /// Find the drive's read offset from a track AccurateRip knows.
+    /// Find the releases this disc belongs to on MusicBrainz (sends only
+    /// the disc ID and TOC), and show one release's details.
+    Lookup {
+        #[arg(long)]
+        device: Option<PathBuf>,
+        /// Use a disc saved with `info --save` instead of reading the drive.
+        #[arg(long)]
+        disc: Option<PathBuf>,
+        /// Show this release's full details (default: the first match).
+        #[arg(long)]
+        release: Option<String>,
+    },
+    /// Find the drive's read offset from a track AccurateRip knows, and
+    /// remember it for this drive model.
     Offset {
         #[arg(long)]
         device: Option<PathBuf>,
-        /// Track to measure (default: one from the middle of the disc).
+        /// Track to measure (default: a short one from the middle).
         #[arg(long)]
         track: Option<u8>,
+        /// Set the offset by hand instead of measuring.
+        #[arg(long, allow_hyphen_values = true)]
+        set: Option<i32>,
+    },
+    /// Rip the whole disc securely, tag it from MusicBrainz (or the disc's
+    /// own CD-Text), and file it into the library.
+    Import {
+        #[arg(long)]
+        device: Option<PathBuf>,
+        /// The MusicBrainz release to tag with (default: the first that
+        /// matches the disc exactly).
+        #[arg(long)]
+        release: Option<String>,
+        /// Don't look anything up: tag from the disc alone, and verify by
+        /// reading each track twice.
+        #[arg(long)]
+        offline: bool,
+        /// Override the drive's read offset.
+        #[arg(long, allow_hyphen_values = true)]
+        offset: Option<i32>,
+        /// Rip only these tracks (comma-separated).
+        #[arg(long, value_delimiter = ',')]
+        tracks: Option<Vec<u8>>,
+        /// The library folder to file into (default: the first music folder).
+        #[arg(long)]
+        to: Option<PathBuf>,
+        /// Rip into this folder and stop (don't file into the library).
+        #[arg(long)]
+        rip_only: Option<PathBuf>,
+        /// Eject the disc when done.
+        #[arg(long)]
+        eject: bool,
     },
     /// Rip one track to a WAV file and verify it with AccurateRip.
     Rip {
@@ -49,10 +101,46 @@ pub enum CdCommand {
     },
 }
 
-pub fn run(cmd: CdCommand) -> Result<()> {
+pub fn run(cmd: CdCommand, data_dir: Option<PathBuf>) -> Result<()> {
     match cmd {
-        CdCommand::Info { device, online } => info(&drive(device)?, online),
-        CdCommand::Offset { device, track } => offset(&drive(device)?, track),
+        CdCommand::Info {
+            device,
+            online,
+            save,
+        } => info(&drive(device)?, online, save.as_deref()),
+        CdCommand::Lookup {
+            device,
+            disc,
+            release,
+        } => lookup(device, disc.as_deref(), release.as_deref()),
+        CdCommand::Offset { device, track, set } => offset(
+            &drive(device)?,
+            track,
+            set,
+            &crate::library::resolve_paths(data_dir)?,
+        ),
+        CdCommand::Import {
+            device,
+            release,
+            offline,
+            offset,
+            tracks,
+            to,
+            rip_only,
+            eject,
+        } => import(
+            &drive(device)?,
+            ImportOpts {
+                release,
+                offline,
+                offset,
+                tracks,
+                to,
+                rip_only,
+                eject,
+            },
+            data_dir,
+        ),
         CdCommand::Rip {
             device,
             track,
@@ -93,9 +181,12 @@ fn show_text(indent: &str, t: &CdText) {
     }
 }
 
-fn info(path: &Path, online: bool) -> Result<()> {
+fn info(path: &Path, online: bool, save: Option<&Path>) -> Result<()> {
     let t = Instant::now();
     let disc = Disc::read(path)?;
+    if let Some(f) = save {
+        std::fs::write(f, serde_json::to_string_pretty(&disc)?)?;
+    }
     if let Some(d) = &disc.drive {
         println!("drive       {} {} ({})", d.vendor, d.model, d.revision);
     }
@@ -194,50 +285,56 @@ fn record(toc: &kyumus_cd::Toc) -> Result<Option<Record>> {
     Ok(accuraterip::fetch(&AccurateRipId::new(toc))?)
 }
 
-fn offset(path: &Path, track: Option<u8>) -> Result<()> {
+fn offsets_file(paths: &Paths) -> PathBuf {
+    paths.db.with_file_name("drive-offsets.json")
+}
+
+fn offset(path: &Path, track: Option<u8>, set: Option<i32>, paths: &Paths) -> Result<()> {
     let disc = Disc::read(path)?;
-    let toc = &disc.toc;
-    let audio: Vec<u8> = toc.audio_tracks().map(|t| t.number).collect();
-    if audio.len() < 3 {
-        bail!("need a disc with at least three audio tracks");
+    let drive = disc
+        .drive
+        .clone()
+        .context("the drive didn't identify itself")?;
+    let file = offsets_file(paths);
+    let mut known = Offsets::load(&file);
+    if let Some(o) = set {
+        known.set_manual(&drive, o);
+        known.save(&file)?;
+        println!("{}: offset set to {o:+}", drive_key(&drive));
+        return Ok(());
     }
-    let number = track.unwrap_or(audio[audio.len() / 2]);
-    let position = audio
-        .iter()
-        .position(|&n| n == number)
-        .context("no such audio track")?
-        + 1;
-    if position == 1 || position == audio.len() {
-        bail!("use a track that is neither the first nor the last");
-    }
-    let Some(rec) = record(toc)? else {
-        bail!("AccurateRip doesn't know this disc, so it can't find the offset");
+    let Some(rec) = record(&disc.toc)? else {
+        bail!("AccurateRip doesn't know this disc, so it can't find the offset; try another");
     };
-    let entries: Vec<_> = rec.entries(position).collect();
-    if entries.is_empty() {
-        bail!("AccurateRip has no checksums for track {number}");
-    }
-    // Offsets of real drives fall well within ±10 sectors.
-    let margin = 10 * FRAMES_PER_SECTOR as usize;
-    let t = &toc.track(number).context("no such track")?;
-    let len =
-        toc.track_sectors(number).context("no such track")? as usize * FRAMES_PER_SECTOR as usize;
-    let mut reader = Reader::open(path, toc)?;
-    let read = reader.read_frames(
-        i64::from(t.start) * FRAMES_PER_SECTOR - margin as i64,
-        len + 2 * margin,
-        DEFAULT_RETRIES,
+    let found = offsets::calibrate(
+        path,
+        &disc,
+        &rec,
+        track,
         &AtomicBool::new(false),
-        &mut progress(&format!("reading track {number}")),
+        &mut progress("reading"),
     )?;
-    let found = accuraterip::find_offsets(&read.frames, margin, len, &entries);
     if found.is_empty() {
         println!(
-            "no offset within ±{margin} samples matches (a different pressing?); try another track"
+            "no offset within ±5880 samples matches (a different pressing?); try another disc"
         );
     }
-    for (o, confidence) in found {
-        println!("offset {o:+} matches {confidence} rips of track {number}");
+    for (o, confidence) in &found {
+        println!("offset {o:+} matches {confidence} rips");
+    }
+    let id = ids::musicbrainz(&disc.toc);
+    if let Some(o) = known.learn(&drive, &id, &found) {
+        known.save(&file)?;
+        let k = known.get(&drive).expect("just learnt");
+        println!(
+            "{}: using {o:+} ({})",
+            drive_key(&drive),
+            if k.confirmed() {
+                "confirmed".to_owned()
+            } else {
+                "from one disc; another disc will confirm it".to_owned()
+            }
+        );
     }
     Ok(())
 }
@@ -285,5 +382,274 @@ fn rip_track(path: &Path, number: u8, offset: i32, online: bool, out: &Path) -> 
             },
         }
     }
+    Ok(())
+}
+
+fn lookup(device: Option<PathBuf>, saved: Option<&Path>, release: Option<&str>) -> Result<()> {
+    let disc: Disc = match saved {
+        Some(f) => serde_json::from_slice(&std::fs::read(f)?)?,
+        None => Disc::read(&drive(device)?)?,
+    };
+    let found = musicbrainz::lookup(&disc)?;
+    if found.is_empty() {
+        println!(
+            "MusicBrainz doesn't know this disc. Add it: {}",
+            musicbrainz::submit_url(&disc)
+        );
+        return Ok(());
+    }
+    for c in &found {
+        println!(
+            "{} {}  {} — {}  [{}{}{}] {} {}{}",
+            if c.exact { "=" } else { "~" },
+            c.id,
+            c.artist,
+            c.title,
+            c.date.as_deref().unwrap_or("?"),
+            c.country
+                .as_deref()
+                .map(|s| format!(", {s}"))
+                .unwrap_or_default(),
+            c.format
+                .as_deref()
+                .map(|s| format!(", {s}"))
+                .unwrap_or_default(),
+            c.labels.join(" / "),
+            c.catalog_numbers.join(" / "),
+            c.edition
+                .as_deref()
+                .map(|s| format!(" ({s})"))
+                .unwrap_or_default(),
+        );
+    }
+    let id = release.unwrap_or(&found[0].id);
+    let meta = musicbrainz::release(id, &disc)?;
+    println!();
+    println!("{}", serde_json::to_string_pretty(&meta)?);
+    Ok(())
+}
+
+struct ImportOpts {
+    release: Option<String>,
+    offline: bool,
+    offset: Option<i32>,
+    tracks: Option<Vec<u8>>,
+    to: Option<PathBuf>,
+    rip_only: Option<PathBuf>,
+    eject: bool,
+}
+
+fn import(device: &Path, o: ImportOpts, data_dir: Option<PathBuf>) -> Result<()> {
+    let paths = crate::library::resolve_paths(data_dir)?;
+    let disc = Disc::read(device)?;
+    let drive = disc.drive.clone();
+    let disc_id = ids::musicbrainz(&disc.toc);
+    if disc.toc.audio_tracks().next().is_none() {
+        bail!("no audio tracks on this disc");
+    }
+
+    // What the disc is.
+    let mut meta = AlbumMeta::from_disc(&disc);
+    if !o.offline {
+        let found = musicbrainz::lookup(&disc)?;
+        let chosen = match &o.release {
+            Some(id) => Some(id.clone()),
+            None => found
+                .iter()
+                .find(|c| c.exact)
+                .or(found.first())
+                .map(|c| c.id.clone()),
+        };
+        match chosen {
+            Some(id) => meta = musicbrainz::release(&id, &disc)?,
+            None => println!(
+                "MusicBrainz doesn't know this disc; tagging from the disc itself. Add it: {}",
+                musicbrainz::submit_url(&disc)
+            ),
+        }
+    }
+    println!("{} — {}", meta.artist, meta.title);
+    let details: Vec<String> = [
+        meta.labels.join(" / "),
+        meta.catalog_numbers.join(" / "),
+        meta.barcode.clone().unwrap_or_default(),
+        meta.country.clone().unwrap_or_default(),
+        meta.date.clone().unwrap_or_default(),
+    ]
+    .into_iter()
+    .filter(|s| !s.is_empty())
+    .collect();
+    if !details.is_empty() {
+        println!("  {}", details.join(", "));
+    }
+
+    // Verification data and the read offset.
+    let accuraterip = if o.offline { None } else { record(&disc.toc)? };
+    let file = offsets_file(&paths);
+    let mut known = Offsets::load(&file);
+    let offset = match (o.offset, drive.as_ref().and_then(|d| known.get(d))) {
+        (Some(x), _) => x,
+        (None, Some(k)) => k.offset,
+        (None, None) => {
+            let (Some(rec), Some(d)) = (&accuraterip, &drive) else {
+                bail!(
+                    "this drive's read offset isn't known yet: rip a disc AccurateRip knows \
+                     first, or give --offset"
+                );
+            };
+            println!("finding this drive's read offset…");
+            let found = offsets::calibrate(
+                device,
+                &disc,
+                rec,
+                None,
+                &AtomicBool::new(false),
+                &mut progress("  calibrating"),
+            )?;
+            let Some(x) = known.learn(d, &disc_id, &found) else {
+                bail!("couldn't find the offset from this disc; give --offset");
+            };
+            known.save(&file)?;
+            x
+        }
+    };
+    println!("  read offset {offset:+}");
+
+    // Artwork.
+    let (cover, scans) = match meta.musicbrainz.as_ref().filter(|_| !o.offline) {
+        Some(mb) => (
+            artwork::release_front(&mb.release).unwrap_or_else(|e| {
+                eprintln!("  no cover: {e}");
+                None
+            }),
+            artwork::release_scans(&mb.release).unwrap_or_else(|e| {
+                eprintln!("  no scans: {e}");
+                Vec::new()
+            }),
+        ),
+        None => (None, Vec::new()),
+    };
+    if cover.is_some() || !scans.is_empty() {
+        println!(
+            "  artwork: {}{} scans",
+            if cover.is_some() { "front cover, " } else { "" },
+            scans.len()
+        );
+    }
+
+    // Where to rip to.
+    let (folder, root) = match &o.rip_only {
+        Some(f) => (f.clone(), None),
+        None => {
+            let lib = kyumus_library::Library::open_at(&paths)?;
+            let root = match &o.to {
+                Some(r) => std::fs::canonicalize(r)?,
+                None => lib
+                    .roots()?
+                    .into_iter()
+                    .next()
+                    .context("no music folder: add one with `kyumus-cli library add`")?,
+            };
+            (
+                root.join(".kyumus-import").join(format!("cd-{disc_id}")),
+                Some(root),
+            )
+        }
+    };
+    if o.tracks.is_none() && folder.exists() && std::fs::read_dir(&folder)?.next().is_some() {
+        bail!("{} isn't empty (an earlier rip?)", folder.display());
+    }
+    let opts = RipOptions {
+        device: device.to_owned(),
+        offset,
+        retries: DEFAULT_RETRIES,
+        accuraterip,
+        cover,
+        scans,
+        only: o.tracks.clone(),
+    };
+    let start = Instant::now();
+    let last = std::cell::Cell::new((0u8, 0u32, -1i64));
+    let outcome = cdrip::rip(
+        &disc,
+        &meta,
+        &opts,
+        &folder,
+        &AtomicBool::new(false),
+        &|p| match p {
+            Progress::Reading {
+                track,
+                pass,
+                fraction,
+            } => {
+                let pct = (fraction * 100.0) as i64;
+                if last.get() != (track, pass, pct) {
+                    last.set((track, pass, pct));
+                    let what = if pass == 1 {
+                        "reading".to_owned()
+                    } else {
+                        format!("re-reading ({pass})")
+                    };
+                    eprint!("\r  track {track:>2}: {what} {pct:>3}%   ");
+                    let _ = std::io::stderr().flush();
+                }
+            }
+            Progress::Done { .. } => {}
+            Progress::Encoding { track } => {
+                eprint!("\r  track {track:>2}: encoding          ");
+                let _ = std::io::stderr().flush();
+            }
+        },
+    )?;
+    eprintln!("\r{:40}", "");
+    for r in &outcome.tracks {
+        let v = match r.verdict {
+            Verdict::Accurate { v2, confidence } => {
+                format!(
+                    "accurate (AccurateRip v{}, {confidence})",
+                    if v2 { 2 } else { 1 }
+                )
+            }
+            Verdict::Copied => "verified by re-reading".into(),
+            Verdict::Unverified => format!("NOT VERIFIED ({} suspect sectors)", r.suspect.len()),
+        };
+        println!("  {:>2}  {v}", r.number);
+    }
+    println!(
+        "  ripped in {:.0} min; log: {}",
+        start.elapsed().as_secs_f64() / 60.0,
+        outcome.log.display()
+    );
+    // Tracks that matched AccurateRip confirm the offset they were read at.
+    if let Some(d) = &drive {
+        let matched: Vec<(i32, u32)> = outcome
+            .tracks
+            .iter()
+            .filter_map(|r| match r.verdict {
+                Verdict::Accurate { confidence, .. } => Some((offset, confidence)),
+                _ => None,
+            })
+            .take(1)
+            .collect();
+        if o.offset.is_none() && !matched.is_empty() {
+            known.learn(d, &disc_id, &matched);
+            known.save(&file)?;
+        }
+    }
+    if o.eject {
+        kyumus_cd::disc::eject(device);
+    }
+    let Some(root) = root else {
+        return Ok(());
+    };
+    if o.tracks.is_some() {
+        println!(
+            "re-ripped into {}; run without --tracks… or import that folder",
+            folder.display()
+        );
+        return Ok(());
+    }
+    crate::import::import_folder(folder.clone(), root, &paths)?;
+    let _ = std::fs::remove_dir(&folder);
     Ok(())
 }

@@ -40,6 +40,12 @@ pub enum Done {
     Trashed {
         path: PathBuf,
     },
+    /// A text file's contents changed (a cue sheet's track file names);
+    /// `before` is what it said.
+    Rewrote {
+        path: PathBuf,
+        before: String,
+    },
     /// Tags changed; `before` holds the old values of the fields touched.
     Retagged {
         path: PathBuf,
@@ -212,6 +218,11 @@ pub fn apply(
                 return Err(Error::Io(e));
             }
         }
+        if is_cue(&f.dst)
+            && let Some(d) = rename_in_cue(&f.dst, plan)
+        {
+            j.done.push(d);
+        }
         progress(i + 1, total);
     }
     for path in replace {
@@ -224,6 +235,59 @@ pub fn apply(
         }
     }
     Ok(j)
+}
+
+fn is_cue(p: &Path) -> bool {
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("cue"))
+}
+
+/// Point a cue sheet's FILE lines at the tracks' new names. Returns what
+/// it said before, if anything changed.
+fn rename_in_cue(cue: &Path, plan: &Plan) -> Option<Done> {
+    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
+    let renames: Vec<(String, String)> = plan
+        .files
+        .iter()
+        .filter(|f| f.kind == crate::FileKind::Track)
+        .filter_map(|f| Some((name(&f.src)?, name(&f.dst)?)))
+        .filter(|(a, b)| a != b)
+        .collect();
+    let before = fs::read_to_string(cue).ok()?;
+    let after = rewrite_cue(&before, &renames);
+    if after == before {
+        return None;
+    }
+    fs::write(cue, &after).ok()?;
+    Some(Done::Rewrote {
+        path: cue.to_owned(),
+        before,
+    })
+}
+
+fn rewrite_cue(text: &str, renames: &[(String, String)]) -> String {
+    let mut out = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        let replaced = trimmed.strip_prefix("FILE ").and_then(|rest| {
+            let rest = rest.trim_start();
+            // FILE "name" TYPE, or FILE name TYPE.
+            let (file, tail) = match rest.strip_prefix('"') {
+                Some(r) => {
+                    let end = r.find('"')?;
+                    (&r[..end], &r[end + 1..])
+                }
+                None => {
+                    let end = rest.find(' ')?;
+                    (&rest[..end], &rest[end..])
+                }
+            };
+            let (_, new) = renames.iter().find(|(old, _)| old == file)?;
+            let indent = &line[..line.len() - trimmed.len()];
+            Some(format!("{indent}FILE \"{}\"{tail}", new.replace('"', "'")))
+        });
+        out.push_str(replaced.as_deref().unwrap_or(line));
+    }
+    out
 }
 
 /// After moving files out, remove the source folders (and their parents, up
@@ -276,6 +340,7 @@ pub fn undo(j: &Journal) -> Result<()> {
             },
             Done::Trashed { path } => restore_from_trash(path),
             Done::Retagged { path, before } => crate::tags::restore(path, before),
+            Done::Rewrote { path, before } => fs::write(path, before),
             Done::RemovedDir { dir } => fs::create_dir_all(dir),
         };
         if let Err(e) = r
@@ -312,5 +377,23 @@ fn restore_from_trash(path: &Path) -> io::Result<()> {
             "restore {} from the trash by hand",
             path.display()
         )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rewrite_cue;
+
+    #[test]
+    fn cue_file_names_follow_renames() {
+        let cue = "TITLE \"X\"\nFILE \"01 One.flac\" WAVE\r\n  TRACK 01 AUDIO\nFILE 02.flac WAVE\nFILE \"03.flac\" WAVE\n";
+        let renames = vec![
+            ("01 One.flac".to_owned(), "01 - One.flac".to_owned()),
+            ("02.flac".to_owned(), "02 - Two.flac".to_owned()),
+        ];
+        assert_eq!(
+            rewrite_cue(cue, &renames),
+            "TITLE \"X\"\nFILE \"01 - One.flac\" WAVE\r\n  TRACK 01 AUDIO\nFILE \"02 - Two.flac\" WAVE\nFILE \"03.flac\" WAVE\n"
+        );
     }
 }

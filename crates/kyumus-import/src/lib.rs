@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 pub mod apply;
 pub mod artwork;
+pub mod cdrip;
 pub mod lrclib;
 pub mod plan;
 pub mod source;
@@ -38,6 +39,10 @@ pub enum Error {
     Net(String),
     #[error("undo was incomplete: {0}")]
     Undo(String),
+    #[error("{0}")]
+    Cd(String),
+    #[error("cancelled")]
+    Cancelled,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
