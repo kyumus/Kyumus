@@ -48,23 +48,23 @@
   <screenshots>
     <screenshot type="default">
       <caption>Albums, cover first</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.0.0/data/screenshots/albums.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.0.1/data/screenshots/albums.png</image>
     </screenshot>
     <screenshot>
       <caption>An album, with its quality and the tracks' formats</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.0.0/data/screenshots/album.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.0.1/data/screenshots/album.png</image>
     </screenshot>
     <screenshot>
       <caption>Now playing, with synced lyrics</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.0.0/data/screenshots/now-playing.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.0.1/data/screenshots/now-playing.png</image>
     </screenshot>
     <screenshot>
       <caption>Playlists and smart playlists</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.0.0/data/screenshots/playlist.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.0.1/data/screenshots/playlist.png</image>
     </screenshot>
     <screenshot>
       <caption>The same album in the light style</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.0.0/data/screenshots/album-light.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.0.1/data/screenshots/album-light.png</image>
     </screenshot>
   </screenshots>
 
@@ -94,6 +94,15 @@
   </keywords>
 
   <releases>
+    <release version="1.0.1" date="2026-11-29">
+      <description>
+        <p>Kyumus has a new home.</p>
+        <ul>
+          <li>The website is now kyumus.app</li>
+          <li>The source code moved to github.com/kyumus/Kyumus</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.0.0" date="2026-11-29">
       <description>
         <p>The first release.</p>

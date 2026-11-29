@@ -1434,7 +1434,7 @@ dependencies = [
 
 [[package]]
 name = "kyumus-art"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "image",
@@ -1444,7 +1444,7 @@ dependencies = [
 
 [[package]]
 name = "kyumus-cd"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "pkg-config",
  "serde",
@@ -1456,7 +1456,7 @@ dependencies = [
 
 [[package]]
 name = "kyumus-cli"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -1469,7 +1469,7 @@ dependencies = [
 
 [[package]]
 name = "kyumus-gtk"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -1490,7 +1490,7 @@ dependencies = [
 
 [[package]]
 name = "kyumus-import"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "image",
  "kyumus-art",
@@ -1512,7 +1512,7 @@ dependencies = [
 
 [[package]]
 name = "kyumus-library"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "directories",
  "image",
@@ -1532,7 +1532,7 @@ dependencies = [
 
 [[package]]
 name = "kyumus-player"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "ebur128",
  "gstreamer",
