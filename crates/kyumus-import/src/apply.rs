@@ -40,6 +40,12 @@ pub enum Done {
     Trashed {
         path: PathBuf,
     },
+    /// Sent to the desktop's trash through the Trash portal (in Flatpak).
+    /// The portal can't take it back out: undo leaves it for the user to
+    /// restore (see [`Journal::left_in_trash`]).
+    TrashedOutside {
+        path: PathBuf,
+    },
     /// A text file's contents changed (a cue sheet's track file names);
     /// `before` is what it said.
     Rewrote {
@@ -85,6 +91,29 @@ impl Journal {
             .iter()
             .filter_map(|d| match d {
                 Done::Moved { src, dst } => Some((src.clone(), dst.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// What this change moved to the trash (replaced copies, a zip).
+    pub fn trashed(&self) -> Vec<PathBuf> {
+        self.done
+            .iter()
+            .filter_map(|d| match d {
+                Done::Trashed { path } | Done::TrashedOutside { path } => Some(path.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// What undoing this change can't bring back by itself: items in the
+    /// desktop's trash, for the user to restore.
+    pub fn left_in_trash(&self) -> Vec<PathBuf> {
+        self.done
+            .iter()
+            .filter_map(|d| match d {
+                Done::TrashedOutside { path } => Some(path.clone()),
                 _ => None,
             })
             .collect()
@@ -227,11 +256,11 @@ pub fn apply(
     }
     for path in replace {
         if path.exists() && *path != plan.album_dir {
-            if let Err(e) = trash::delete(path) {
+            match crate::trash::delete(path) {
+                Ok(d) => j.done.push(d),
                 // The new copy is in place; say the old one couldn't go.
-                return Err(Error::Trash(path.clone(), e.to_string()));
+                Err(e) => return Err(Error::Trash(path.clone(), e.to_string())),
             }
-            j.done.push(Done::Trashed { path: path.clone() });
         }
     }
     Ok(j)
@@ -339,6 +368,8 @@ pub fn undo(j: &Journal) -> Result<()> {
                 r => r,
             },
             Done::Trashed { path } => restore_from_trash(path),
+            // Only the user can take it out of the desktop's trash.
+            Done::TrashedOutside { .. } => Ok(()),
             Done::Retagged { path, before } => crate::tags::restore(path, before),
             Done::Rewrote { path, before } => fs::write(path, before),
             Done::RemovedDir { dir } => fs::create_dir_all(dir),
@@ -382,7 +413,7 @@ fn restore_from_trash(path: &Path) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::rewrite_cue;
+    use super::*;
 
     #[test]
     fn cue_file_names_follow_renames() {
@@ -395,5 +426,28 @@ mod tests {
             rewrite_cue(cue, &renames),
             "TITLE \"X\"\nFILE \"01 - One.flac\" WAVE\r\n  TRACK 01 AUDIO\nFILE \"02 - Two.flac\" WAVE\nFILE \"03.flac\" WAVE\n"
         );
+    }
+
+    #[test]
+    fn undo_leaves_portal_trash_to_the_user() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a");
+        let b = dir.path().join("b");
+        fs::write(&b, b"x").unwrap();
+        let mut j = Journal::new("t", dir.path());
+        j.done.push(Done::Moved {
+            src: a.clone(),
+            dst: b.clone(),
+        });
+        j.done.push(Done::TrashedOutside {
+            path: dir.path().join("Old Album"),
+        });
+        // Survives being saved and read back.
+        let j: Journal = serde_json::from_str(&serde_json::to_string(&j).unwrap()).unwrap();
+        assert_eq!(j.left_in_trash(), [dir.path().join("Old Album")]);
+        assert_eq!(j.trashed(), [dir.path().join("Old Album")]);
+        // Undo moves the file back and doesn't fail on the trashed folder.
+        undo(&j).unwrap();
+        assert!(a.exists() && !b.exists());
     }
 }

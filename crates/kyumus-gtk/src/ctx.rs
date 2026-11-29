@@ -122,6 +122,44 @@ impl Inner {
         });
     }
 
+    /// After an undo: name what is still in the desktop's trash (sent
+    /// there through the Trash portal, which can't take it back out).
+    pub fn trash_note(&self, j: &kyumus_import::Journal) {
+        let left = j.left_in_trash();
+        if left.is_empty() {
+            return;
+        }
+        let names: Vec<String> = left
+            .iter()
+            .map(|p| format!("• {}", p.file_name().unwrap_or_default().to_string_lossy()))
+            .collect();
+        let dialog = adw::AlertDialog::builder()
+            .heading(crate::i18n::tr("Restore from the Trash"))
+            .body(crate::i18n::trf(
+                "To finish undoing, restore these from your Trash:\n\n{names}",
+                &[("names", &names.join("\n"))],
+            ))
+            .build();
+        dialog.add_response("close", &crate::i18n::tr("Close"));
+        dialog.add_response("open", &crate::i18n::tr("Open Trash"));
+        dialog.set_default_response(Some("open"));
+        dialog.connect_response(None, |d, response| {
+            if response == "open" {
+                let window = d.root().and_downcast::<gtk::Window>();
+                gtk::UriLauncher::new("trash:///").launch(
+                    window.as_ref(),
+                    gtk::gio::Cancellable::NONE,
+                    |r| {
+                        if let Err(e) = r {
+                            crate::diag::warn(&format!("could not open the Trash: {e}"));
+                        }
+                    },
+                );
+            }
+        });
+        dialog.present(Some(&self.window));
+    }
+
     /// Push a page unless the same one is already on top.
     fn push(&self, page: &adw::NavigationPage) {
         let tag = page.tag();

@@ -43,12 +43,14 @@ pub fn set_cover(album_dir: &Path, bytes: &[u8], title: &str) -> Result<Journal>
     fs::write(&tmp, bytes)?;
     // Every image the library would take as the folder cover.
     while let Some(old) = kyumus_art::folder_image(album_dir) {
-        if let Err(e) = trash::delete(&old) {
-            let _ = fs::remove_file(&tmp);
-            let _ = crate::undo(&j);
-            return Err(Error::Trash(old, e.to_string()));
+        match crate::trash::delete(&old) {
+            Ok(d) => j.done.push(d),
+            Err(e) => {
+                let _ = fs::remove_file(&tmp);
+                let _ = crate::undo(&j);
+                return Err(Error::Trash(old, e.to_string()));
+            }
         }
-        j.done.push(Done::Trashed { path: old });
     }
     let dst = album_dir.join(format!("cover.{ext}"));
     if let Err(e) = fs::rename(&tmp, &dst) {

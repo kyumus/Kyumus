@@ -11,6 +11,7 @@ pub mod plan;
 pub mod source;
 pub mod tags;
 pub mod template;
+mod trash;
 
 pub use apply::{Journal, Mode, apply, remove_emptied, undo};
 pub use plan::{FileKind, FileOp, Naming, NamingSettings, Plan, plan, quality_suffix};

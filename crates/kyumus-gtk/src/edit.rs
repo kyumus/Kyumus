@@ -84,6 +84,7 @@ fn finish(
                         let _ = std::fs::remove_file(f);
                     }
                     ctx.toast("Undone");
+                    ctx.trash_note(&j);
                     rescan_and_reopen(&ctx, dirs, undo_track);
                 }
                 Ok(Err(e)) => ctx.error("Could not undo", &e.into()),

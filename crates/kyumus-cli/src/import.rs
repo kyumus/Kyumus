@@ -70,6 +70,9 @@ pub fn run(a: ImportArgs, paths: &Paths) -> Result<()> {
         undo(&j)?;
         std::fs::remove_file(&file)?;
         println!("undid: {} ({})", j.title, j.album_dir.display());
+        for p in j.left_in_trash() {
+            println!("restore from the Trash to finish: {}", p.display());
+        }
         println!("run `kyumus-cli library scan` to update the index");
         return Ok(());
     }
@@ -115,6 +118,7 @@ fn import_all(
         kyumus_import::Kind::Folder => Mode::Move,
     };
     let mut imported = Vec::new();
+    let mut rescan: Vec<PathBuf> = Vec::new();
     for album in src.albums(lib)? {
         println!(
             "{} — {} ({} tracks{})",
@@ -170,13 +174,16 @@ fn import_all(
         let j = apply(&p, mode, &title, &replace, &|_, _| {})?;
         j.save(&journal_dir(paths))?;
         imported.push(p.album_dir.clone());
+        // Rescanning a replaced folder drops its tracks from the index.
+        rescan.extend(j.trashed());
     }
     if a.dry_run {
         println!("(dry run: nothing changed)");
         return Ok(());
     }
     if !imported.is_empty() {
-        let report = lib.scan_paths(&imported, &|_| {})?;
+        rescan.extend(imported.iter().cloned());
+        let report = lib.scan_paths(&rescan, &|_| {})?;
         let _ = report;
         println!(
             "imported {}; undo with `kyumus-cli import --undo`",

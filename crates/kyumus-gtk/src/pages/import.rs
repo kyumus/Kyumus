@@ -338,6 +338,7 @@ fn undo_import(ctx: &Ctx, file: PathBuf, j: Journal) {
             Ok(Ok(())) => {
                 ctx.relink(&j, true);
                 ctx.toast(&crate::i18n::trf("Undid {title}", &[("title", &title)]));
+                ctx.trash_note(&j);
                 ctx.scanner.send(Command::ScanAll);
             }
             Ok(Err(e)) => ctx.error("Could not undo", &e.into()),
@@ -732,7 +733,11 @@ fn preview_with(ctx: &Ctx, path: PathBuf, rip: bool) {
                         match r {
                             Ok(j) => {
                                 let _ = j.save(&jdir);
-                                done.push((p.album_dir.clone(), title, key, j.moves()));
+                                // The new folder, and any it replaced: the
+                                // rescan drops the old copy's tracks.
+                                let mut dirs = vec![p.album_dir.clone()];
+                                dirs.extend(j.trashed());
+                                done.push((dirs, title, key, j.moves()));
                             }
                             Err(e) => {
                                 src.discard();
@@ -764,7 +769,7 @@ fn preview_with(ctx: &Ctx, path: PathBuf, rip: bool) {
             if done.is_empty() {
                 return;
             }
-            let dirs: Vec<PathBuf> = done.iter().map(|(d, ..)| d.clone()).collect();
+            let dirs: Vec<PathBuf> = done.iter().flat_map(|(d, ..)| d.iter().cloned()).collect();
             let titles: Vec<String> = done.iter().map(|(_, t, ..)| t.clone()).collect();
             let moves: Vec<(PathBuf, PathBuf)> =
                 done.iter().flat_map(|(.., m)| m.iter().cloned()).collect();

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kyumus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-29 17:10+0000\n"
+"POT-Creation-Date: 2026-11-29 17:54+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -202,7 +202,7 @@ msgid "Hi-Res"
 msgstr ""
 
 #: crates/kyumus-gtk/src/pages/albums.rs:27
-#: crates/kyumus-gtk/src/pages/import.rs:410
+#: crates/kyumus-gtk/src/pages/import.rs:411
 msgid "CD"
 msgstr ""
 
@@ -221,6 +221,27 @@ msgstr ""
 
 #: crates/kyumus-gtk/src/pages/albums.rs:65
 msgid "Sort Albums"
+msgstr ""
+
+#: crates/kyumus-gtk/src/ctx.rs:137
+msgid "Restore from the Trash"
+msgstr ""
+
+#: crates/kyumus-gtk/src/ctx.rs:139
+#, rust-format
+msgid ""
+"To finish undoing, restore these from your Trash:\n"
+"\n"
+"{names}"
+msgstr ""
+
+#: crates/kyumus-gtk/src/ctx.rs:143 crates/kyumus-gtk/src/edit.rs:487
+#: crates/kyumus-gtk/src/cd_ui.rs:1030
+msgid "Close"
+msgstr ""
+
+#: crates/kyumus-gtk/src/ctx.rs:144
+msgid "Open Trash"
 msgstr ""
 
 #: crates/kyumus-gtk/src/shortcuts.rs:9
@@ -531,17 +552,17 @@ msgstr ""
 msgid "Undo"
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:139
+#: crates/kyumus-gtk/src/edit.rs:140
 #, rust-format
 msgid "{0} · mixed, left as is unless changed"
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:150
+#: crates/kyumus-gtk/src/edit.rs:151
 msgid "Separate several with “;”"
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:164 crates/kyumus-gtk/src/edit.rs:370
-#: crates/kyumus-gtk/src/edit.rs:758 crates/kyumus-gtk/src/pages/import.rs:435
+#: crates/kyumus-gtk/src/edit.rs:165 crates/kyumus-gtk/src/edit.rs:371
+#: crates/kyumus-gtk/src/edit.rs:759 crates/kyumus-gtk/src/pages/import.rs:436
 #: crates/kyumus-gtk/src/pages/playlists.rs:764
 #: crates/kyumus-gtk/src/pages/playlists.rs:920
 #: crates/kyumus-gtk/src/pages/playlists.rs:965
@@ -550,123 +571,119 @@ msgstr ""
 msgid "Cancel"
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:166
+#: crates/kyumus-gtk/src/edit.rs:167
 msgid "Save"
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:188
+#: crates/kyumus-gtk/src/edit.rs:189
 #, rust-format
 msgid "Edit Tags · {0}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:217
+#: crates/kyumus-gtk/src/edit.rs:218
 msgid "These Files Can't Be Edited"
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:228 crates/kyumus-gtk/src/edit.rs:563
+#: crates/kyumus-gtk/src/edit.rs:229 crates/kyumus-gtk/src/edit.rs:564
 #: crates/kyumus-gtk/src/cd_ui.rs:488
 msgid "Album"
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:230
+#: crates/kyumus-gtk/src/edit.rs:231
 #, rust-format
 msgid "Applies to all {0} tracks of this copy"
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:243 crates/kyumus-gtk/src/edit.rs:585
+#: crates/kyumus-gtk/src/edit.rs:244 crates/kyumus-gtk/src/edit.rs:586
 #: crates/kyumus-gtk/src/pages/tracks.rs:161 crates/kyumus-gtk/src/window.rs:44
 #: crates/kyumus-gtk/src/cd_ui.rs:527
 msgid "Tracks"
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:266
+#: crates/kyumus-gtk/src/edit.rs:267
 msgid ""
 "Only the fields you change are written; the old values are kept so the edit "
 "can be undone."
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:301
+#: crates/kyumus-gtk/src/edit.rs:302
 #, rust-format
 msgid "Tags · {0}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:313
+#: crates/kyumus-gtk/src/edit.rs:314
 #, rust-format
 msgid "Updated tags in {0}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:371
+#: crates/kyumus-gtk/src/edit.rs:372
 msgid "Use This Cover"
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:383
+#: crates/kyumus-gtk/src/edit.rs:384
 #, rust-format
 msgid "Cover · {0}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:414
+#: crates/kyumus-gtk/src/edit.rs:415
 msgid "Choose a Cover"
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:431
+#: crates/kyumus-gtk/src/edit.rs:432
 #, rust-format
 msgid "For {0} by {1}. The current cover goes to the trash."
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:442
+#: crates/kyumus-gtk/src/edit.rs:443
 msgid "Looking on the Cover Art Archive…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:471
+#: crates/kyumus-gtk/src/edit.rs:472
 #, rust-format
 msgid "Found by {how}: {0} — {1}. The current cover goes to the trash."
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:486 crates/kyumus-gtk/src/cd_ui.rs:1030
-msgid "Close"
-msgstr ""
-
-#: crates/kyumus-gtk/src/edit.rs:488
+#: crates/kyumus-gtk/src/edit.rs:489
 msgid "Write Tags"
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:503
+#: crates/kyumus-gtk/src/edit.rs:504
 msgid "Measuring loudness…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:519
+#: crates/kyumus-gtk/src/edit.rs:520
 #, rust-format
 msgid "Loudness · {0}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:553 crates/kyumus-gtk/src/edit.rs:557
+#: crates/kyumus-gtk/src/edit.rs:554 crates/kyumus-gtk/src/edit.rs:558
 #, rust-format
 msgid "Could not measure: {e}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:565
+#: crates/kyumus-gtk/src/edit.rs:566
 msgid ""
 "Measured to EBU R128; gains bring each to ReplayGain 2.0's −18 LUFS. Kyumus "
 "applies them in standard output when ReplayGain is on in Preferences; bit-"
 "perfect output never changes volume."
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:609
+#: crates/kyumus-gtk/src/edit.rs:610
 #, rust-format
 msgid "ReplayGain · {0}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:643
+#: crates/kyumus-gtk/src/edit.rs:644
 #, rust-format
 msgid "The {which} naming template has a problem: {e}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:685
+#: crates/kyumus-gtk/src/edit.rs:686
 #, rust-format
 msgid "Could not plan the rename: {e}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:706
+#: crates/kyumus-gtk/src/edit.rs:707
 #, rust-format
 msgid ""
 "Folder\n"
@@ -674,31 +691,31 @@ msgid ""
 "→ {1}\n"
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:720
+#: crates/kyumus-gtk/src/edit.rs:721
 #, rust-format
 msgid "… and {0} more"
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:740
+#: crates/kyumus-gtk/src/edit.rs:741
 #, rust-format
 msgid "{0} can't be renamed: a file with the new name is already there."
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:745
+#: crates/kyumus-gtk/src/edit.rs:746
 #, rust-format
 msgid "{0} will be renamed by your naming templates. This can be undone."
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:750
+#: crates/kyumus-gtk/src/edit.rs:751
 msgid "Rename Files?"
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:759
+#: crates/kyumus-gtk/src/edit.rs:760
 #: crates/kyumus-gtk/src/pages/playlists.rs:921
 msgid "Rename"
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:779
+#: crates/kyumus-gtk/src/edit.rs:780
 #, rust-format
 msgid "Rename · {0}"
 msgstr ""
@@ -821,7 +838,7 @@ msgid "Open Folder…"
 msgstr ""
 
 #: crates/kyumus-gtk/src/pages/import.rs:105
-#: crates/kyumus-gtk/src/pages/import.rs:437 crates/kyumus-gtk/src/window.rs:50
+#: crates/kyumus-gtk/src/pages/import.rs:438 crates/kyumus-gtk/src/window.rs:50
 msgid "Import"
 msgstr ""
 
@@ -842,79 +859,79 @@ msgstr ""
 msgid "Undid {title}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:417
+#: crates/kyumus-gtk/src/pages/import.rs:418
 #, rust-format
 msgid "Reading {name}…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:451
+#: crates/kyumus-gtk/src/pages/import.rs:452
 #, rust-format
 msgid "Import {name}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:489
+#: crates/kyumus-gtk/src/pages/import.rs:490
 #, rust-format
 msgid "The {which} naming template has a problem: {e}. Fix it in Preferences."
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:519
+#: crates/kyumus-gtk/src/pages/import.rs:520
 msgid "Add a music folder first: Kyumus files imports into it."
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:547
-#: crates/kyumus-gtk/src/pages/import.rs:555
+#: crates/kyumus-gtk/src/pages/import.rs:548
+#: crates/kyumus-gtk/src/pages/import.rs:556
 #, rust-format
 msgid "Could not import {name}: {e}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:563
+#: crates/kyumus-gtk/src/pages/import.rs:564
 msgid "Matching with your library…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:594
-#: crates/kyumus-gtk/src/pages/import.rs:601
+#: crates/kyumus-gtk/src/pages/import.rs:595
+#: crates/kyumus-gtk/src/pages/import.rs:602
 #, rust-format
 msgid "Could not read the library: {e}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:641
+#: crates/kyumus-gtk/src/pages/import.rs:642
 msgid "Keep the original folder"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:642
+#: crates/kyumus-gtk/src/pages/import.rs:643
 msgid "Copy the files rather than moving them"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:651
+#: crates/kyumus-gtk/src/pages/import.rs:652
 msgid "Move the zip to the trash afterwards"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:780
+#: crates/kyumus-gtk/src/pages/import.rs:785
 #, rust-format
 msgid "Imported {0}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:783
+#: crates/kyumus-gtk/src/pages/import.rs:788
 #, rust-format
 msgid "Imported {n} album"
 msgid_plural "Imported {n} albums"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:948
+#: crates/kyumus-gtk/src/pages/import.rs:953
 #, rust-format
 msgid "Already in your library as {0}. {verdict}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:1012
+#: crates/kyumus-gtk/src/pages/import.rs:1017
 msgid "Goes to"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:1064
+#: crates/kyumus-gtk/src/pages/import.rs:1069
 msgid "—"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:1077
+#: crates/kyumus-gtk/src/pages/import.rs:1082
 #, rust-format
 msgid "  … {0} more"
 msgstr ""
