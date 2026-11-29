@@ -73,6 +73,6 @@ Kyumus keeps everything local:
 
 These need decisions or accounts that only the maintainer has:
 
-- **App ID and URLs:** the app ID `io.github.kyumus.Kyumus`, and the homepage, bug tracker and screenshot URLs in the metainfo, need a GitHub repository at `github.com/kyumus/Kyumus`. Flathub checks that this exists (the linter's `appid-url-not-reachable` error until it does), so create the `kyumus` organisation and the `Kyumus` repository before submitting.
+- **App ID and URLs:** the homepage, bug tracker and screenshot URLs in the metainfo point at `github.com/FrasSmith/Kyumus`. Flathub only accepts an `io.github.<name>` app ID from whoever controls `github.com/<name>`, so `io.github.kyumus.Kyumus` needs a `kyumus` organisation (with the repository moved or mirrored there) before submitting. The alternative, `io.github.FrasSmith.Kyumus`, means renaming the desktop file, metainfo, icons and manifest, and moving existing users' Flatpak data from `~/.var/app/io.github.kyumus.Kyumus`.
 - **Source:** the manifest builds from the local checkout (`"type": "dir"`). For Flathub, replace that with a `git` source pointing at the release tag and its commit.
 - **Tag:** tag the release (`v1.0.0`) so the screenshot URLs resolve.

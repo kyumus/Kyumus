@@ -40,31 +40,31 @@
   </provides>
   <translation type="gettext">kyumus</translation>
 
-  <url type="homepage">https://github.com/kyumus/Kyumus</url>
-  <url type="bugtracker">https://github.com/kyumus/Kyumus/issues</url>
-  <url type="vcs-browser">https://github.com/kyumus/Kyumus</url>
-  <url type="translate">https://github.com/kyumus/Kyumus/tree/main/po</url>
+  <url type="homepage">https://github.com/FrasSmith/Kyumus</url>
+  <url type="bugtracker">https://github.com/FrasSmith/Kyumus/issues</url>
+  <url type="vcs-browser">https://github.com/FrasSmith/Kyumus</url>
+  <url type="translate">https://github.com/FrasSmith/Kyumus/tree/main/po</url>
 
   <screenshots>
     <screenshot type="default">
       <caption>Albums, cover first</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.0.0/data/screenshots/albums.png</image>
+      <image>https://raw.githubusercontent.com/FrasSmith/Kyumus/v1.0.0/data/screenshots/albums.png</image>
     </screenshot>
     <screenshot>
       <caption>An album, with its quality and the tracks' formats</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.0.0/data/screenshots/album.png</image>
+      <image>https://raw.githubusercontent.com/FrasSmith/Kyumus/v1.0.0/data/screenshots/album.png</image>
     </screenshot>
     <screenshot>
       <caption>Now playing, with synced lyrics</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.0.0/data/screenshots/now-playing.png</image>
+      <image>https://raw.githubusercontent.com/FrasSmith/Kyumus/v1.0.0/data/screenshots/now-playing.png</image>
     </screenshot>
     <screenshot>
       <caption>Playlists and smart playlists</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.0.0/data/screenshots/playlist.png</image>
+      <image>https://raw.githubusercontent.com/FrasSmith/Kyumus/v1.0.0/data/screenshots/playlist.png</image>
     </screenshot>
     <screenshot>
       <caption>The same album in the light style</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.0.0/data/screenshots/album-light.png</image>
+      <image>https://raw.githubusercontent.com/FrasSmith/Kyumus/v1.0.0/data/screenshots/album-light.png</image>
     </screenshot>
   </screenshots>
 

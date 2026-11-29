@@ -62,6 +62,8 @@ flatpak run io.github.kyumus.Kyumus
 
 Problems are logged to `~/.local/state/kyumus/kyumus.log` (in the Flatpak, under `~/.var/app/io.github.kyumus.Kyumus/`). About → Troubleshooting shows a diagnostics report to copy or save. Nothing is sent anywhere.
 
-The app ID is `io.github.kyumus.Kyumus`, for the GitHub organisation `kyumus`.
+The source is at <https://github.com/FrasSmith/Kyumus>. The app ID is `io.github.kyumus.Kyumus`.
+
+Kyumus is free software under the GNU General Public License, version 3 or later (see [LICENSE](LICENSE)).
 
 Kyumus was called Qobux during development. On first start it moves an existing library from `~/.local/share/qobux` and `~/.cache/qobux` to the new folders, unless those already exist.
