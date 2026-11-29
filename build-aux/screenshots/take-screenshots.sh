@@ -52,7 +52,9 @@ done
 shot() {
     name=$1
     shift
-    WAYLAND_DISPLAY=$display GDK_BACKEND=wayland GDK_DEBUG=no-portals \
+    # GTK_A11Y=none: never touch the session's accessibility bus, which
+    # lives in the shared XDG_RUNTIME_DIR.
+    WAYLAND_DISPLAY=$display GDK_BACKEND=wayland GDK_DEBUG=no-portals GTK_A11Y=none \
         XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" \
         XDG_STATE_HOME="$tmp/state" HOME="$data/home" \
         "$kyumus" --data-dir "$data/data" --no-scan --size 1200x800 "$@" \
