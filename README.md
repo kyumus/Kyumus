@@ -53,7 +53,9 @@ cargo run --release -p kyumus-cli -- lyrics ~/Music/Artist/Album/01.flac --onlin
 
 Translations live in `po/`. `po/update-pot.sh` regenerates `po/kyumus.pot` (needs GNU gettext ≥ 0.24 for Rust) and merges it into each language listed in `po/LINGUAS`; `po/build-mo.sh DIR` compiles them. The app looks for catalogs in `<prefix>/share/locale`, or in `$KYUMUS_LOCALEDIR`.
 
-Flatpak (builds offline from `build-aux/cargo-sources.json`):
+To install a release with automatic updates: `flatpak install --user https://kyumus.app/kyumus.flatpakref`. Releasing is described in [docs/release.md](docs/release.md).
+
+To build the Flatpak from source (offline, from `build-aux/cargo-sources.json`):
 
 ```sh
 flatpak-builder --force-clean --user --install build-dir build-aux/io.github.kyumus.Kyumus.json
