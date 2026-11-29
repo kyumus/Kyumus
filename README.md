@@ -62,7 +62,7 @@ flatpak run io.github.kyumus.Kyumus
 
 Problems are logged to `~/.local/state/kyumus/kyumus.log` (in the Flatpak, under `~/.var/app/io.github.kyumus.Kyumus/`). About → Troubleshooting shows a diagnostics report to copy or save. Nothing is sent anywhere.
 
-The source is at <https://github.com/FrasSmith/Kyumus>. The app ID is `io.github.kyumus.Kyumus`.
+Website: <https://kyumus.github.io>. Source: <https://github.com/kyumus/Kyumus>. The app ID is `io.github.kyumus.Kyumus`, matching the `kyumus` GitHub organisation.
 
 Kyumus is free software under the GNU General Public License, version 3 or later (see [LICENSE](LICENSE)).
 

@@ -16,6 +16,7 @@ jobs:
           gtk4-devel libadwaita-devel
           gstreamer1-devel gstreamer1-plugins-base-devel
           gstreamer1-plugins-good flac
+          libcdio-devel libcdio-paranoia-devel
           rust cargo clippy rustfmt
       - uses: actions/checkout@v4
       - name: Format

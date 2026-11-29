@@ -18,7 +18,7 @@ const API: &str = "https://musicbrainz.org/ws/2";
 const USER_AGENT: &str = concat!(
     "Kyumus/",
     env!("CARGO_PKG_VERSION"),
-    " ( https://github.com/FrasSmith/Kyumus )"
+    " ( https://github.com/kyumus/Kyumus )"
 );
 
 /// MusicBrainz allows one request a second per client.
