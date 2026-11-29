@@ -73,6 +73,6 @@ Kyumus keeps everything local:
 
 These need decisions or accounts that only the maintainer has:
 
-- **App ID and URLs:** the repository lives in the `kyumus` GitHub organisation (`github.com/kyumus/Kyumus`), which is what Flathub requires for the `io.github.kyumus.Kyumus` app ID. The metainfo's homepage is the website, <https://kyumus.github.io> (source in `kyumus/kyumus.github.io`); its bug tracker and screenshot URLs point at the repository.
+- **App ID and URLs:** the repository lives in the `kyumus` GitHub organisation (`github.com/kyumus/Kyumus`), which is what Flathub requires for the `io.github.kyumus.Kyumus` app ID. The metainfo's homepage is the website, <https://kyumus.app> (source in `kyumus/kyumus.github.io`; the domain is on Cloudflare, with DNS-only records pointing at GitHub Pages); its bug tracker and screenshot URLs point at the repository.
 - **Source:** the manifest builds from the local checkout (`"type": "dir"`). For Flathub, replace that with a `git` source pointing at the release tag and its commit.
 - **Tag:** tag the release (`v1.0.0`) so the screenshot URLs resolve.

@@ -40,7 +40,7 @@
   </provides>
   <translation type="gettext">kyumus</translation>
 
-  <url type="homepage">https://kyumus.github.io/</url>
+  <url type="homepage">https://kyumus.app/</url>
   <url type="bugtracker">https://github.com/kyumus/Kyumus/issues</url>
   <url type="vcs-browser">https://github.com/kyumus/Kyumus</url>
   <url type="translate">https://github.com/kyumus/Kyumus/tree/main/po</url>
