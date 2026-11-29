@@ -22,9 +22,9 @@ Qobuz purchases are first-class: albums downloaded through Qobuz's own website o
 
 ---
 
-## What we reuse from `qobuz-dl/`
+## What we reuse from qobuz-dl
 
-The Python project's networking is not used. Its local-file knowledge is worth porting.
+[qobuz-dl](https://github.com/Sei969/qobuz-dl) (Sei969's fork, published as qobuz-dl-ultimate) is a separate Python project under the GPL-3.0, and none of its code is in this repository. Its networking is not used; its local-file knowledge is ported. The source paths below are in that project.
 
 | Area | Python source | Use in Kyumus |
 |---|---|---|
@@ -222,7 +222,7 @@ Other post-v1 candidates: UPnP/DLNA renderer output, CUE sheet support, MusicBra
 
 - GNOME Circle apps built with gtk-rs: **Amberol** (cover-derived colour, a minimal player), **Shortwave** and **Fragments** (libadwaita patterns, Flatpak packaging).
 - **Strawberry** and **DeaDBeeF**: library grouping edge cases and ALSA/PipeWire output options on Linux.
-- `qobuz-dl/` (this repo): tag conventions and naming templates.
+- [qobuz-dl](https://github.com/Sei969/qobuz-dl), a separate project: tag conventions and naming templates.
 
 ## Immediate next steps
 
