@@ -229,10 +229,28 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
         });
     }
 
+    // On a narrow page the cover goes above the details instead of beside
+    // them, so the page fits a small or tiled window.
+    let bin = adw::BreakpointBin::builder()
+        .width_request(300)
+        .height_request(150)
+        .child(&view)
+        .build();
+    let stacked = adw::Breakpoint::new(
+        adw::BreakpointCondition::parse("max-width: 620sp").expect("valid condition"),
+    );
+    stacked.add_setter(
+        &hero,
+        "orientation",
+        Some(&gtk::Orientation::Vertical.to_value()),
+    );
+    stacked.add_setter(&cover, "halign", Some(&gtk::Align::Start.to_value()));
+    bin.add_breakpoint(stacked);
+
     let page = adw::NavigationPage::builder()
         .title(&a.title)
         .tag(format!("album-{}", a.id))
-        .child(&view)
+        .child(&bin)
         .css_classes(["album-page"])
         .build();
     if let Some(class) = a

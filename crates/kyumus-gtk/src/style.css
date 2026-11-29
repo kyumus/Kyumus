@@ -180,6 +180,9 @@ button.mode-on {
 .sheet-columns {
     padding: 36px 40px 28px 40px;
 }
+.sheet-columns.compact {
+    padding: 24px 16px 20px 16px;
+}
 .now-playing .title-2 {
     margin-top: 14px;
 }

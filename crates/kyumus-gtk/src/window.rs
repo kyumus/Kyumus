@@ -210,7 +210,8 @@ pub fn build(
         .default_width(1360)
         .default_height(880)
         .width_request(360)
-        .height_request(400)
+        // The smallest size GNOME asks apps to support (phones, tiling).
+        .height_request(294)
         .content(&toasts)
         .build();
     {
@@ -273,6 +274,19 @@ pub fn build(
     for w in &player_ui.wide_only {
         narrow.add_setter(w, "visible", Some(&false.to_value()));
     }
+    // Narrow windows, and medium ones too narrow for the full-size cover
+    // beside the queue, get the compact now-playing sheet. Only one
+    // breakpoint applies at a time; the narrow one is added last so it wins.
+    let medium = adw::Breakpoint::new(
+        adw::BreakpointCondition::parse("max-width: 760sp").expect("valid condition"),
+    );
+    for bp in [&medium, &narrow] {
+        let compact = player_ui.set_compact.clone();
+        bp.connect_apply(move |_| compact(true));
+        let compact = player_ui.set_compact.clone();
+        bp.connect_unapply(move |_| compact(false));
+    }
+    window.add_breakpoint(medium);
     window.add_breakpoint(narrow);
     let search = SearchPage::new(&ctx);
     let welcome = welcome_page(&ctx);
@@ -416,6 +430,11 @@ impl Window {
 
     pub fn present(&self) {
         self.ctx.window.present();
+    }
+
+    /// On a narrow window, show the content pane instead of the sidebar.
+    pub fn show_content(&self) {
+        self.split.set_show_content(true);
     }
 
     pub fn show_section(&self, section: Section) {

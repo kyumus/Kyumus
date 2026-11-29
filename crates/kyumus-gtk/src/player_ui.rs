@@ -24,6 +24,8 @@ use crate::widgets::rowkeys::{self, RowKey, RowKeys};
 
 const BAR_COVER: i32 = 48;
 const SHEET_COVER: i32 = 340;
+/// Fits a 360 px wide window with the compact sheet's padding.
+const SHEET_COVER_COMPACT: i32 = 240;
 const QUEUE_COVER: i32 = 40;
 
 pub struct PlayerUi {
@@ -35,6 +37,9 @@ pub struct PlayerUi {
     pub wide_only: Vec<gtk::Widget>,
     /// Chooses the sheet's queue or lyrics pane ("queue", "lyrics").
     pub pane: adw::ToggleGroup,
+    /// Switches the sheet to its compact layout (smaller cover, less
+    /// padding), for narrow windows.
+    pub set_compact: Rc<dyn Fn(bool)>,
 }
 
 /// Everything that shows "now playing", updated from playback events.
@@ -90,7 +95,9 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
 
     let (bar_transport, bar_play) = transport(&player, false);
     let bar_seek = SeekBar::new(&player, false);
-    bar_seek.root.set_width_request(260);
+    // Grows with the window; small enough that the wide bar fits just above
+    // the narrow breakpoint (640sp).
+    bar_seek.root.set_width_request(200);
     bar_seek.root.set_hexpand(true);
     let centre = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -313,9 +320,11 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
     let overlay = gtk::Overlay::builder().child(&backdrop).build();
     overlay.add_overlay(&columns);
     overlay.set_measure_overlay(&columns, true);
+    // Scrolls when the window is too short for it: the sheet is measured
+    // even while closed, so without scrolling its height would become the
+    // window's minimum height.
     let sheet = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
-        .vscrollbar_policy(gtk::PolicyType::Never)
         .propagate_natural_height(true)
         .child(&overlay)
         .css_classes(["player-sheet"])
@@ -394,7 +403,32 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
     sheet_host.set_reveal_bottom_bar(view.queue_store.n_items() > 0);
     sheet_host.set_can_open(view.queue_store.n_items() > 0);
 
+    let set_compact: Rc<dyn Fn(bool)> = {
+        let (cover, left, seek, columns) = (
+            view.sheet_cover.clone(),
+            left.clone(),
+            view.seek_bars[1].root.clone(),
+            columns.clone(),
+        );
+        Rc::new(move |compact| {
+            let size = if compact {
+                SHEET_COVER_COMPACT
+            } else {
+                SHEET_COVER
+            };
+            cover.set_size(size);
+            left.set_width_request(size);
+            seek.set_width_request(size);
+            if compact {
+                columns.add_css_class("compact");
+            } else {
+                columns.remove_css_class("compact");
+            }
+        })
+    };
+
     PlayerUi {
+        set_compact,
         bar: bar.upcast(),
         sheet: sheet.upcast(),
         columns,

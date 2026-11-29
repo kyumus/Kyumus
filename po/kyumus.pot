@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kyumus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-29 14:01+0000\n"
+"POT-Creation-Date: 2026-11-29 15:18+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -123,7 +123,7 @@ msgid ""
 "title, album and length, nothing else."
 msgstr ""
 
-#: crates/kyumus-gtk/src/prefs.rs:111 crates/kyumus-gtk/src/player_ui.rs:232
+#: crates/kyumus-gtk/src/prefs.rs:111 crates/kyumus-gtk/src/player_ui.rs:239
 msgid "Lyrics"
 msgstr ""
 
@@ -176,7 +176,7 @@ msgid "Artist"
 msgstr ""
 
 #: crates/kyumus-gtk/src/pages/albums.rs:19
-#: crates/kyumus-gtk/src/pages/playlists.rs:1000
+#: crates/kyumus-gtk/src/pages/playlists.rs:1004
 msgid "Title"
 msgstr ""
 
@@ -185,7 +185,7 @@ msgid "Year"
 msgstr ""
 
 #: crates/kyumus-gtk/src/pages/albums.rs:21
-#: crates/kyumus-gtk/src/pages/playlists.rs:998
+#: crates/kyumus-gtk/src/pages/playlists.rs:1002
 msgid "Recently Added"
 msgstr ""
 
@@ -194,8 +194,8 @@ msgid "All"
 msgstr ""
 
 #: crates/kyumus-gtk/src/pages/albums.rs:26
-#: crates/kyumus-gtk/src/pages/album.rs:340
-#: crates/kyumus-gtk/src/pages/playlists.rs:985
+#: crates/kyumus-gtk/src/pages/album.rs:358
+#: crates/kyumus-gtk/src/pages/playlists.rs:989
 msgid "Hi-Res"
 msgstr ""
 
@@ -204,7 +204,7 @@ msgid "CD"
 msgstr ""
 
 #: crates/kyumus-gtk/src/pages/albums.rs:28
-#: crates/kyumus-gtk/src/pages/playlists.rs:988
+#: crates/kyumus-gtk/src/pages/playlists.rs:992
 msgid "Lossy"
 msgstr ""
 
@@ -301,52 +301,54 @@ msgstr ""
 msgid "Could not open the folder: {e}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:312
+#: crates/kyumus-gtk/src/pages/album.rs:330
 msgid "·"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:373
-#: crates/kyumus-gtk/src/pages/album.rs:706
+#: crates/kyumus-gtk/src/pages/album.rs:391
+#: crates/kyumus-gtk/src/pages/album.rs:724
 #: crates/kyumus-gtk/src/pages/playlists.rs:218
+#: crates/kyumus-gtk/src/pages/playlists.rs:222
 msgid "Play"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:383
-#: crates/kyumus-gtk/src/player_ui.rs:463
-#: crates/kyumus-gtk/src/pages/playlists.rs:228
+#: crates/kyumus-gtk/src/pages/album.rs:401
+#: crates/kyumus-gtk/src/player_ui.rs:497
+#: crates/kyumus-gtk/src/pages/playlists.rs:230
+#: crates/kyumus-gtk/src/pages/playlists.rs:234
 msgid "Shuffle"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:391
+#: crates/kyumus-gtk/src/pages/album.rs:409
 msgid "More"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:405
-#: crates/kyumus-gtk/src/pages/album.rs:726
+#: crates/kyumus-gtk/src/pages/album.rs:423
+#: crates/kyumus-gtk/src/pages/album.rs:744
 msgid "Add to Playlist…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:410
+#: crates/kyumus-gtk/src/pages/album.rs:428
 msgid "Edit Tags…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:411
+#: crates/kyumus-gtk/src/pages/album.rs:429
 msgid "Change Cover…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:412
+#: crates/kyumus-gtk/src/pages/album.rs:430
 msgid "Find Cover Online…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:413
+#: crates/kyumus-gtk/src/pages/album.rs:431
 msgid "Measure Loudness…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:414
+#: crates/kyumus-gtk/src/pages/album.rs:432
 msgid "Rename Files…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:625
+#: crates/kyumus-gtk/src/pages/album.rs:643
 #, rust-format
 msgid "Disc {n}"
 msgstr ""
@@ -518,7 +520,7 @@ msgstr ""
 msgid "Try Again"
 msgstr ""
 
-#: crates/kyumus-gtk/src/edit.rs:65 crates/kyumus-gtk/src/pages/import.rs:285
+#: crates/kyumus-gtk/src/edit.rs:65 crates/kyumus-gtk/src/pages/import.rs:310
 msgid "Undo"
 msgstr ""
 
@@ -532,11 +534,11 @@ msgid "Separate several with “;”"
 msgstr ""
 
 #: crates/kyumus-gtk/src/edit.rs:164 crates/kyumus-gtk/src/edit.rs:370
-#: crates/kyumus-gtk/src/edit.rs:758 crates/kyumus-gtk/src/pages/import.rs:395
-#: crates/kyumus-gtk/src/pages/playlists.rs:760
-#: crates/kyumus-gtk/src/pages/playlists.rs:916
-#: crates/kyumus-gtk/src/pages/playlists.rs:961
-#: crates/kyumus-gtk/src/pages/playlists.rs:1103
+#: crates/kyumus-gtk/src/edit.rs:758 crates/kyumus-gtk/src/pages/import.rs:420
+#: crates/kyumus-gtk/src/pages/playlists.rs:764
+#: crates/kyumus-gtk/src/pages/playlists.rs:920
+#: crates/kyumus-gtk/src/pages/playlists.rs:965
+#: crates/kyumus-gtk/src/pages/playlists.rs:1107
 msgid "Cancel"
 msgstr ""
 
@@ -682,7 +684,7 @@ msgid "Rename Files?"
 msgstr ""
 
 #: crates/kyumus-gtk/src/edit.rs:759
-#: crates/kyumus-gtk/src/pages/playlists.rs:917
+#: crates/kyumus-gtk/src/pages/playlists.rs:921
 msgid "Rename"
 msgstr ""
 
@@ -800,160 +802,160 @@ msgid ""
 "Qobuz purchases download from qobuz.com as zips."
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:70
+#: crates/kyumus-gtk/src/pages/import.rs:83
 msgid "Open Zip…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:71
+#: crates/kyumus-gtk/src/pages/import.rs:84
 msgid "Open Folder…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:79
-#: crates/kyumus-gtk/src/pages/import.rs:397 crates/kyumus-gtk/src/window.rs:50
+#: crates/kyumus-gtk/src/pages/import.rs:104
+#: crates/kyumus-gtk/src/pages/import.rs:422 crates/kyumus-gtk/src/window.rs:50
 msgid "Import"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:200
+#: crates/kyumus-gtk/src/pages/import.rs:225
 msgid "Nothing to import"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:201
+#: crates/kyumus-gtk/src/pages/import.rs:226
 msgid "Zips and folders of music you download appear here"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:235
+#: crates/kyumus-gtk/src/pages/import.rs:260
 msgid "Import…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:314
+#: crates/kyumus-gtk/src/pages/import.rs:339
 #, rust-format
 msgid "Undid {title}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:377
+#: crates/kyumus-gtk/src/pages/import.rs:402
 #, rust-format
 msgid "Reading {name}…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:411
+#: crates/kyumus-gtk/src/pages/import.rs:436
 #, rust-format
 msgid "Import {name}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:449
+#: crates/kyumus-gtk/src/pages/import.rs:474
 #, rust-format
 msgid "The {which} naming template has a problem: {e}. Fix it in Preferences."
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:479
+#: crates/kyumus-gtk/src/pages/import.rs:504
 msgid "Add a music folder first: Kyumus files imports into it."
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:507
-#: crates/kyumus-gtk/src/pages/import.rs:515
+#: crates/kyumus-gtk/src/pages/import.rs:532
+#: crates/kyumus-gtk/src/pages/import.rs:540
 #, rust-format
 msgid "Could not import {name}: {e}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:523
+#: crates/kyumus-gtk/src/pages/import.rs:548
 msgid "Matching with your library…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:554
-#: crates/kyumus-gtk/src/pages/import.rs:561
+#: crates/kyumus-gtk/src/pages/import.rs:579
+#: crates/kyumus-gtk/src/pages/import.rs:586
 #, rust-format
 msgid "Could not read the library: {e}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:599
+#: crates/kyumus-gtk/src/pages/import.rs:624
 msgid "Keep the original folder"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:600
+#: crates/kyumus-gtk/src/pages/import.rs:625
 msgid "Copy the files rather than moving them"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:609
+#: crates/kyumus-gtk/src/pages/import.rs:634
 msgid "Move the zip to the trash afterwards"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:733
+#: crates/kyumus-gtk/src/pages/import.rs:758
 #, rust-format
 msgid "Imported {0}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:736
+#: crates/kyumus-gtk/src/pages/import.rs:761
 #, rust-format
 msgid "Imported {n} album"
 msgid_plural "Imported {n} albums"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:901
+#: crates/kyumus-gtk/src/pages/import.rs:926
 #, rust-format
 msgid "Already in your library as {0}. {verdict}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:965
+#: crates/kyumus-gtk/src/pages/import.rs:990
 msgid "Goes to"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:1017
+#: crates/kyumus-gtk/src/pages/import.rs:1042
 msgid "—"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:1030
+#: crates/kyumus-gtk/src/pages/import.rs:1055
 #, rust-format
 msgid "  … {0} more"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:226
+#: crates/kyumus-gtk/src/player_ui.rs:233
 msgid "Queue"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:237
+#: crates/kyumus-gtk/src/player_ui.rs:244
 msgid "Clear"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:246
+#: crates/kyumus-gtk/src/player_ui.rs:253
 msgid "Save Queue as Playlist"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:787
+#: crates/kyumus-gtk/src/player_ui.rs:821
 #, rust-format
 msgid "Source  {s}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:791
+#: crates/kyumus-gtk/src/player_ui.rs:825
 #, rust-format
 msgid "Device  {f}  ({dev})"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:814
+#: crates/kyumus-gtk/src/player_ui.rs:848
 #, rust-format
 msgid "Converted: {0}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:825
+#: crates/kyumus-gtk/src/player_ui.rs:859
 #, rust-format
 msgid "{src} · Bit-perfect"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:830
+#: crates/kyumus-gtk/src/player_ui.rs:864
 #, rust-format
 msgid "{src} · Rate-matched"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:835
+#: crates/kyumus-gtk/src/player_ui.rs:869
 #, rust-format
 msgid "{src} · Unaltered"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:1011
+#: crates/kyumus-gtk/src/player_ui.rs:1045
 msgid "Play Next"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:1014
+#: crates/kyumus-gtk/src/player_ui.rs:1048
 #: crates/kyumus-gtk/src/pages/playlists.rs:197
 msgid "Add to Queue"
 msgstr ""
@@ -976,7 +978,7 @@ msgid "Smart · {n}"
 msgstr ""
 
 #: crates/kyumus-gtk/src/pages/playlists.rs:45
-#: crates/kyumus-gtk/src/pages/playlists.rs:837
+#: crates/kyumus-gtk/src/pages/playlists.rs:841
 msgid "New Playlist…"
 msgstr ""
 
@@ -990,8 +992,8 @@ msgstr ""
 
 #: crates/kyumus-gtk/src/pages/playlists.rs:53
 #: crates/kyumus-gtk/src/pages/playlists.rs:79
-#: crates/kyumus-gtk/src/pages/playlists.rs:750
 #: crates/kyumus-gtk/src/pages/playlists.rs:754
+#: crates/kyumus-gtk/src/pages/playlists.rs:758
 msgid "New Playlist"
 msgstr ""
 
@@ -1034,195 +1036,195 @@ msgstr ""
 msgid "Playlist Menu"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:297
+#: crates/kyumus-gtk/src/pages/playlists.rs:301
 msgid "Empty Playlist"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:299
+#: crates/kyumus-gtk/src/pages/playlists.rs:303
 msgid "Add albums or tracks with “Add to Playlist…” in their menus."
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:316
+#: crates/kyumus-gtk/src/pages/playlists.rs:320
 msgid "Playlist"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:375
+#: crates/kyumus-gtk/src/pages/playlists.rs:379
 #, rust-format
 msgid "{sub} · {missing} missing"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:440
+#: crates/kyumus-gtk/src/pages/playlists.rs:444
 #, rust-format
 msgid "added in the last {0}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:451
+#: crates/kyumus-gtk/src/pages/playlists.rs:455
 #, rust-format
 msgid "{what} contains “{0}”"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:457
+#: crates/kyumus-gtk/src/pages/playlists.rs:461
 #, rust-format
 msgid "from {a}–{b}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:458
+#: crates/kyumus-gtk/src/pages/playlists.rs:462
 #, rust-format
 msgid "from {a} on"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:472
+#: crates/kyumus-gtk/src/pages/playlists.rs:476
 #, rust-format
 msgid "{s}; at most {n}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:580
+#: crates/kyumus-gtk/src/pages/playlists.rs:584
 msgid "Remove from Playlist"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:673
+#: crates/kyumus-gtk/src/pages/playlists.rs:677
 #, rust-format
 msgid "Missing: {0}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:724
+#: crates/kyumus-gtk/src/pages/playlists.rs:728
 #, rust-format
 msgid "Missing · {0}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:735
+#: crates/kyumus-gtk/src/pages/playlists.rs:739
 msgid "This file isn’t in the library"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:761
+#: crates/kyumus-gtk/src/pages/playlists.rs:765
 msgid "Create"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:793
+#: crates/kyumus-gtk/src/pages/playlists.rs:797
 #, rust-format
 msgid "Added {0} to {name}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:831
+#: crates/kyumus-gtk/src/pages/playlists.rs:835
 #, rust-format
 msgid "Add {0} to Playlist"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:867
+#: crates/kyumus-gtk/src/pages/playlists.rs:871
 #, rust-format
 msgid "Added {0} to {1}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:870
+#: crates/kyumus-gtk/src/pages/playlists.rs:874
 msgid "Open"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:910
+#: crates/kyumus-gtk/src/pages/playlists.rs:914
 msgid "Rename Playlist"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:951
+#: crates/kyumus-gtk/src/pages/playlists.rs:955
 msgid "Delete Playlist?"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:953
+#: crates/kyumus-gtk/src/pages/playlists.rs:957
 #, rust-format
 msgid "“{0}” will be deleted. The music in it is not touched."
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:962
+#: crates/kyumus-gtk/src/pages/playlists.rs:966
 msgid "Delete"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:984
+#: crates/kyumus-gtk/src/pages/playlists.rs:988
 msgid "Any"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:986
+#: crates/kyumus-gtk/src/pages/playlists.rs:990
 msgid "CD Quality"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:987
+#: crates/kyumus-gtk/src/pages/playlists.rs:991
 msgid "Lossless"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:991
+#: crates/kyumus-gtk/src/pages/playlists.rs:995
 msgid "Any Time"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:992
+#: crates/kyumus-gtk/src/pages/playlists.rs:996
 msgid "In the Last Week"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:993
+#: crates/kyumus-gtk/src/pages/playlists.rs:997
 msgid "In the Last Month"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:994
+#: crates/kyumus-gtk/src/pages/playlists.rs:998
 msgid "In the Last 3 Months"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:995
+#: crates/kyumus-gtk/src/pages/playlists.rs:999
 msgid "In the Last Year"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:999
+#: crates/kyumus-gtk/src/pages/playlists.rs:1003
 msgid "Artist and Album"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:1001
+#: crates/kyumus-gtk/src/pages/playlists.rs:1005
 msgid "Random"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:1034
+#: crates/kyumus-gtk/src/pages/playlists.rs:1038
 msgid "Name"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:1077
+#: crates/kyumus-gtk/src/pages/playlists.rs:1081
 msgid "At Most"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:1078
+#: crates/kyumus-gtk/src/pages/playlists.rs:1082
 msgid "Tracks; 0 for no limit"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:1081
+#: crates/kyumus-gtk/src/pages/playlists.rs:1085
 msgid "Match"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:1095
+#: crates/kyumus-gtk/src/pages/playlists.rs:1099
 msgid "Order"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:1153
+#: crates/kyumus-gtk/src/pages/playlists.rs:1157
 #, rust-format
 msgid "“{t}” isn’t a year"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:1205
+#: crates/kyumus-gtk/src/pages/playlists.rs:1209
 #, rust-format
 msgid "{0} now"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:1280
+#: crates/kyumus-gtk/src/pages/playlists.rs:1284
 msgid "Import Playlist"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:1315
+#: crates/kyumus-gtk/src/pages/playlists.rs:1319
 #, rust-format
 msgid "Imported {0}: {1}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:1323
+#: crates/kyumus-gtk/src/pages/playlists.rs:1327
 #, rust-format
 msgid "{msg}, {missing} not in the library"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:1338
+#: crates/kyumus-gtk/src/pages/playlists.rs:1342
 msgid "Export Playlist"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/playlists.rs:1357
+#: crates/kyumus-gtk/src/pages/playlists.rs:1361
 #, rust-format
 msgid "Saved {0}"
 msgstr ""
@@ -1283,47 +1285,47 @@ msgstr ""
 msgid "Library"
 msgstr ""
 
-#: crates/kyumus-gtk/src/window.rs:542
+#: crates/kyumus-gtk/src/window.rs:561
 msgid "Add Music Folder"
 msgstr ""
 
-#: crates/kyumus-gtk/src/window.rs:571 crates/kyumus-gtk/src/window.rs:575
+#: crates/kyumus-gtk/src/window.rs:590 crates/kyumus-gtk/src/window.rs:594
 msgid "Music Folders"
 msgstr ""
 
-#: crates/kyumus-gtk/src/window.rs:572
+#: crates/kyumus-gtk/src/window.rs:591
 msgid ""
 "Kyumus indexes these folders and watches them for changes. Removing a folder "
 "only removes it from the library; no files are touched."
 msgstr ""
 
-#: crates/kyumus-gtk/src/window.rs:585
+#: crates/kyumus-gtk/src/window.rs:604
 msgid "Remove from Library"
 msgstr ""
 
-#: crates/kyumus-gtk/src/window.rs:600
+#: crates/kyumus-gtk/src/window.rs:619
 msgid "Add Folder…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/window.rs:623
+#: crates/kyumus-gtk/src/window.rs:642
 msgid "Add Music Folder…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/window.rs:638
+#: crates/kyumus-gtk/src/window.rs:657
 #, rust-format
 msgid "Use {0}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/window.rs:648
+#: crates/kyumus-gtk/src/window.rs:667
 msgid "Welcome to Kyumus"
 msgstr ""
 
-#: crates/kyumus-gtk/src/window.rs:649
+#: crates/kyumus-gtk/src/window.rs:668
 msgid ""
 "Add the folders where your music lives. Kyumus indexes them, keeps watching "
 "for changes, and never modifies your files."
 msgstr ""
 
-#: crates/kyumus-gtk/src/window.rs:656
+#: crates/kyumus-gtk/src/window.rs:675
 msgid "Welcome"
 msgstr ""

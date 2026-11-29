@@ -216,8 +216,10 @@ fn playlist_page(ctx: &Ctx, id: i64) -> adw::NavigationPage {
             &adw::ButtonContent::builder()
                 .icon_name("media-playback-start-symbolic")
                 .label(tr("Play"))
+                .can_shrink(true)
                 .build(),
         )
+        .tooltip_text(tr("Play"))
         .build();
     let shuffle = gtk::Button::builder()
         .action_name("playlist.shuffle")
@@ -226,8 +228,10 @@ fn playlist_page(ctx: &Ctx, id: i64) -> adw::NavigationPage {
             &adw::ButtonContent::builder()
                 .icon_name("media-playlist-shuffle-symbolic")
                 .label(tr("Shuffle"))
+                .can_shrink(true)
                 .build(),
         )
+        .tooltip_text(tr("Shuffle"))
         .build();
     let rule_label = gtk::Label::builder()
         .xalign(0.0)

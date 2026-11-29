@@ -67,18 +67,43 @@ pub fn page(ctx: &Ctx) -> adw::NavigationPage {
         .vexpand(true)
         .build();
 
-    let open_zip = gtk::Button::builder().label(tr("Open Zip…")).build();
-    let open_folder = gtk::Button::builder().label(tr("Open Folder…")).build();
+    // Icon and label; on a very narrow page, icon only.
+    let shrinking = |icon: &str, label: String| {
+        let content = adw::ButtonContent::builder()
+            .icon_name(icon)
+            .label(&label)
+            .can_shrink(true)
+            .build();
+        let button = gtk::Button::builder()
+            .child(&content)
+            .tooltip_text(label)
+            .build();
+        (button, content)
+    };
+    let (open_zip, zip_content) = shrinking("package-x-generic-symbolic", tr("Open Zip…"));
+    let (open_folder, folder_content) = shrinking("folder-open-symbolic", tr("Open Folder…"));
     let header = adw::HeaderBar::new();
     header.pack_start(&open_zip);
     header.pack_start(&open_folder);
     let view = adw::ToolbarView::new();
     view.add_top_bar(&header);
     view.set_content(Some(&scroller));
+    let bin = adw::BreakpointBin::builder()
+        .width_request(300)
+        .height_request(150)
+        .child(&view)
+        .build();
+    let icons_only = adw::Breakpoint::new(
+        adw::BreakpointCondition::parse("max-width: 420sp").expect("valid condition"),
+    );
+    for c in [&zip_content, &folder_content] {
+        icons_only.add_setter(c, "label", Some(&"".to_value()));
+    }
+    bin.add_breakpoint(icons_only);
     let page = adw::NavigationPage::builder()
         .title(tr("Import"))
         .tag("import")
-        .child(&view)
+        .child(&bin)
         .build();
 
     let rows: Rc<RefCell<Vec<gtk::Widget>>> = Rc::default();

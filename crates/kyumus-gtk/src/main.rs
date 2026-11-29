@@ -217,7 +217,11 @@ fn script(win: Rc<window::Window>, open: Vec<String>, shot: Option<PathBuf>) {
                 ("artist", Some(id)) => ctx::open_artist(&win.ctx, id),
                 ("genre", Some(id)) => ctx::open_genre(&win.ctx, id, "Genre"),
                 ("section", _) => match Section::from_name(arg) {
-                    Some(s) => win.show_section(s),
+                    Some(s) => {
+                        // As if its sidebar row were clicked.
+                        win.show_section(s);
+                        win.show_content();
+                    }
                     None => eprintln!("unknown section {arg}"),
                 },
                 ("search", _) => win.search_entry.set_text(arg),
@@ -278,6 +282,11 @@ fn script(win: Rc<window::Window>, open: Vec<String>, shot: Option<PathBuf>) {
                     }
                 }
                 ("bench", _) => bench_scroll(&win).await,
+                // Print the widgets whose minimum size is at least PX.
+                ("sizes", px) => {
+                    let content: gtk::Widget = win.ctx.window.clone().upcast();
+                    print_min_sizes(&content, px.unwrap_or(300) as i32, 0);
+                }
                 _ => eprintln!("cannot open {spec}"),
             }
             glib::timeout_future(Duration::from_millis(500)).await;
@@ -372,6 +381,34 @@ fn find<T: IsA<gtk::Widget>>(w: &gtk::Widget) -> Option<T> {
         child = c.next_sibling();
     }
     None
+}
+
+/// Development helper: the widget tree, pruned to widgets whose minimum
+/// width or height is at least `px`, to find what keeps the window large.
+fn print_min_sizes(w: &gtk::Widget, px: i32, depth: usize) {
+    let (min_w, ..) = w.measure(gtk::Orientation::Horizontal, -1);
+    let (min_h, ..) = w.measure(gtk::Orientation::Vertical, -1);
+    // Keep walking below small widgets: a breakpoint bin reports a small
+    // minimum while its child is large.
+    let big = min_w >= px || min_h >= px;
+    let classes = w.css_classes().join(".");
+    if big {
+        println!(
+            "{:indent$}{} {}{}{} min {min_w}×{min_h}{}",
+            "",
+            w.type_().name(),
+            w.widget_name(),
+            if classes.is_empty() { "" } else { " ." },
+            classes,
+            if w.is_visible() { "" } else { " (hidden)" },
+            indent = depth * 2
+        );
+    }
+    let mut child = w.first_child();
+    while let Some(c) = child {
+        print_min_sizes(&c, px, depth + 1);
+        child = c.next_sibling();
+    }
 }
 
 fn suggested(w: &gtk::Widget) -> Option<gtk::Button> {

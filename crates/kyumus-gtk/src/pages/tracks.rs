@@ -146,8 +146,8 @@ pub fn page(ctx: &Ctx) -> adw::NavigationPage {
         });
     }
 
+    // The table scrolls sideways on windows narrower than its columns.
     let scroller = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
         .child(&table)
         .vexpand(true)
         .build();
