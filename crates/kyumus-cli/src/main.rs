@@ -1,3 +1,4 @@
+mod cd;
 mod cover;
 mod import;
 mod library;
@@ -48,6 +49,9 @@ enum Command {
     Lyrics(lyrics::LyricsArgs),
     /// File a zip or folder of music (a Qobuz purchase, say) into the library.
     Import(import::ImportArgs),
+    /// Read and rip audio CDs.
+    #[command(subcommand)]
+    Cd(cd::CdCommand),
     /// List playback devices, their capabilities, and PipeWire clock settings.
     Devices,
     /// Play files gaplessly and report the signal path for each track.
@@ -89,6 +93,7 @@ fn main() -> Result<()> {
         Command::Playlist(c) => playlist::run(c, &library::resolve_paths(cli.data_dir)?),
         Command::Lyrics(a) => lyrics::run(a),
         Command::Import(a) => import::run(a, &library::resolve_paths(cli.data_dir)?),
+        Command::Cd(c) => cd::run(c),
         Command::Devices => devices(),
         Command::Play {
             output,

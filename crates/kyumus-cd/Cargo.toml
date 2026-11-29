@@ -1,0 +1,26 @@
+[package]
+name = "kyumus-cd"
+description = "Bit-perfect CD reading, AccurateRip verification and disc IDs for Kyumus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+links = "cdio_paranoia"
+
+# Not `workspace = true`: the workspace forbids unsafe code outright, and
+# this crate needs it for its libcdio bindings. Here it is denied instead,
+# and allowed only in `sys.rs`.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+sha1 = "0.10"
+thiserror = "2.0.21"
+ureq = "3"
+
+[build-dependencies]
+pkg-config = "0.3"

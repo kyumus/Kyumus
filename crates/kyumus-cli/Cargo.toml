@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
+kyumus-cd = { version = "1.0.0", path = "../kyumus-cd" }
 kyumus-import = { version = "1.0.0", path = "../kyumus-import" }
 kyumus-library = { version = "1.0.0", path = "../kyumus-library" }
 kyumus-player = { path = "../kyumus-player" }
