@@ -90,7 +90,6 @@ fn build(ctx: &Ctx, d: Data) -> adw::NavigationPage {
             .label(&d.info.name)
             .xalign(0.0)
             .wrap(true)
-            .selectable(true)
             .css_classes(["title-1"])
             .build(),
     );

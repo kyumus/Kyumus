@@ -48,7 +48,6 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
         .xalign(0.0)
         .wrap(true)
         .wrap_mode(gtk::pango::WrapMode::WordChar)
-        .selectable(true)
         .css_classes(["title-1", "album-title"])
         .build();
     info.append(&kind);
