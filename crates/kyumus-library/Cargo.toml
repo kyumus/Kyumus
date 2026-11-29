@@ -1,0 +1,28 @@
+[package]
+name = "kyumus-library"
+description = "Music library scanning, indexing and organisation for Kyumus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+directories = "6"
+lofty = "0.25"
+notify = "8.2.1"
+notify-debouncer-full = "0.7.0"
+kyumus-art = { version = "1.0.0", path = "../kyumus-art" }
+rayon = "1.12.0"
+rusqlite = { version = "0.43", features = ["bundled"] }
+rusqlite_migration = "2.5.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+unicode-normalization = "0.1.26"
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+tempfile = "3.27.0"

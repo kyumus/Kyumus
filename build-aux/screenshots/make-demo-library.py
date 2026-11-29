@@ -9,11 +9,11 @@ FLAC compresses to almost nothing.
 Usage: make-demo-library.py OUTDIR   (run from the repository root)
 
 Makes OUTDIR/home/Music (the music; screenshots run with HOME set to
-OUTDIR/home, so paths show as ~/Music/...) and OUTDIR/data (a Qobux
+OUTDIR/home, so paths show as ~/Music/...) and OUTDIR/data (a Kyumus
 --data-dir: the index, two playlists, and a queue paused in the lyrics).
 
 Needs: Python 3 with Pillow, ffmpeg (with FLAC and LAME), metaflac, and a
-release build of qobux-cli.
+release build of kyumus-cli.
 """
 
 import json
@@ -198,15 +198,15 @@ def main():
 
 
 def make_data(data, music):
-    cli = Path("target/release/qobux-cli").resolve()
+    cli = Path("target/release/kyumus-cli").resolve()
 
-    def qobux(*args):
+    def kyumus(*args):
         subprocess.run([cli, "--data-dir", data, *args], check=True,
                        stdout=subprocess.DEVNULL)
 
-    qobux("library", "add", music)
-    qobux("library", "scan")
-    qobux("playlist", "smart", "Hi-Res Added This Month",
+    kyumus("library", "add", music)
+    kyumus("library", "scan")
+    kyumus("playlist", "smart", "Hi-Res Added This Month",
           "--format", "hi-res", "--days", "30")
     m3u = data / "Sunday Morning.m3u8"
     m3u.write_text("#EXTM3U\n" + "".join(f"{music / p}\n" for p in [
@@ -219,7 +219,7 @@ def make_data(data, music):
         "Mara Quell/Meridian/02. Polar.flac",
         "Amaru Lenz/Saffron Hours/05. Evening Kind.flac",
     ]))
-    qobux("playlist", "import", m3u)
+    kyumus("playlist", "import", m3u)
     m3u.unlink()
     # The queue: Saffron Hours, paused in the first chorus. Null output, so
     # nothing ever plays.

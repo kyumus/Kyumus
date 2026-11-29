@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Kyumus
+Comment=Play your music library bit-perfect, with the album art up front
+Exec=kyumus
+Icon=io.github.kyumus.Kyumus
+Terminal=false
+Type=Application
+Categories=GTK;GNOME;Audio;Music;Player;AudioVideo;
+Keywords=music;player;flac;hi-res;bit-perfect;
+StartupNotify=true

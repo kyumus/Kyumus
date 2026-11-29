@@ -1,4 +1,4 @@
-# Qobux
+# Kyumus
 
 An art-first, bit-perfect music player for Linux, written in Rust with GTK4 and libadwaita. It plays music you own, including Qobuz purchases downloaded from qobuz.com.
 
@@ -8,51 +8,53 @@ Status: 1.0. Every roadmap phase is done; see [ROADMAP.md](ROADMAP.md) and the r
 
 | Crate | Purpose |
 |---|---|
-| `qobux-player` | Play queue and gapless GStreamer engine, output modes, signal-path / bit-perfect checks, EBU R128 loudness |
-| `qobux-library` | Scanning, album/variant grouping, SQLite + FTS5 index, cover selection, folder watching |
-| `qobux-art` | Cover finding, decoding, caching and palettes |
-| `qobux-import` | Import from zips and folders, naming templates, tag and cover editing, journaled changes with undo |
-| `qobux-gtk` | The app (`qobux` binary): browsing, search, playback, queue, MPRIS, import and editing |
-| `qobux-cli` | Command-line tools: `library …`, `import`, `tags`, `cover`, `replaygain`, `devices`, `play`, `gen-tones` |
+| `kyumus-player` | Play queue and gapless GStreamer engine, output modes, signal-path / bit-perfect checks, EBU R128 loudness |
+| `kyumus-library` | Scanning, album/variant grouping, SQLite + FTS5 index, cover selection, folder watching |
+| `kyumus-art` | Cover finding, decoding, caching and palettes |
+| `kyumus-import` | Import from zips and folders, naming templates, tag and cover editing, journaled changes with undo |
+| `kyumus-gtk` | The app (`kyumus` binary): browsing, search, playback, queue, MPRIS, import and editing |
+| `kyumus-cli` | Command-line tools: `library …`, `import`, `tags`, `cover`, `replaygain`, `devices`, `play`, `gen-tones` |
 
 ## Building
 
 Needs GTK ≥ 4.16, libadwaita ≥ 1.7, GStreamer ≥ 1.24 (with base and good plugins) and Rust ≥ 1.90.
 
 ```sh
-cargo run --release -p qobux-gtk   # first run asks for your music folder
-cargo run -p qobux-cli -- devices
+cargo run --release -p kyumus-gtk   # first run asks for your music folder
+cargo run -p kyumus-cli -- devices
 
-# Library index (stored in ~/.local/share/qobux and ~/.cache/qobux)
-cargo run --release -p qobux-cli -- library add ~/Music
-cargo run --release -p qobux-cli -- library scan
-cargo run --release -p qobux-cli -- library albums --sort added
-cargo run --release -p qobux-cli -- library search losing religion
+# Library index (stored in ~/.local/share/kyumus and ~/.cache/kyumus)
+cargo run --release -p kyumus-cli -- library add ~/Music
+cargo run --release -p kyumus-cli -- library scan
+cargo run --release -p kyumus-cli -- library albums --sort added
+cargo run --release -p kyumus-cli -- library search losing religion
 
 # Import a purchase zip or folder (preview first with --dry-run), and undo
-cargo run --release -p qobux-cli -- import --dry-run ~/Downloads/album.zip
-cargo run --release -p qobux-cli -- import ~/Downloads/album.zip
-cargo run --release -p qobux-cli -- import --undo
-cargo run --release -p qobux-cli -- replaygain ~/Music/Artist/Album   # add --write to tag
+cargo run --release -p kyumus-cli -- import --dry-run ~/Downloads/album.zip
+cargo run --release -p kyumus-cli -- import ~/Downloads/album.zip
+cargo run --release -p kyumus-cli -- import --undo
+cargo run --release -p kyumus-cli -- replaygain ~/Music/Artist/Album   # add --write to tag
 
 # Playlists (M3U/M3U8 in and out) and smart playlists
-cargo run --release -p qobux-cli -- playlist import ~/Evening.m3u8
-cargo run --release -p qobux-cli -- playlist smart "Hi-Res This Month" --format hi-res --days 30
-cargo run --release -p qobux-cli -- playlist export 1 ~/Evening.m3u8
+cargo run --release -p kyumus-cli -- playlist import ~/Evening.m3u8
+cargo run --release -p kyumus-cli -- playlist smart "Hi-Res This Month" --format hi-res --days 30
+cargo run --release -p kyumus-cli -- playlist export 1 ~/Evening.m3u8
 
 # Lyrics: embedded or .lrc, or ask LRCLIB with --online
-cargo run --release -p qobux-cli -- lyrics ~/Music/Artist/Album/01.flac --online
+cargo run --release -p kyumus-cli -- lyrics ~/Music/Artist/Album/01.flac --online
 ```
 
-Translations live in `po/`. `po/update-pot.sh` regenerates `po/qobux.pot` (needs GNU gettext ≥ 0.24 for Rust) and merges it into each language listed in `po/LINGUAS`; `po/build-mo.sh DIR` compiles them. The app looks for catalogs in `<prefix>/share/locale`, or in `$QOBUX_LOCALEDIR`.
+Translations live in `po/`. `po/update-pot.sh` regenerates `po/kyumus.pot` (needs GNU gettext ≥ 0.24 for Rust) and merges it into each language listed in `po/LINGUAS`; `po/build-mo.sh DIR` compiles them. The app looks for catalogs in `<prefix>/share/locale`, or in `$KYUMUS_LOCALEDIR`.
 
 Flatpak (builds offline from `build-aux/cargo-sources.json`):
 
 ```sh
-flatpak-builder --force-clean --user --install build-dir build-aux/io.github.qobux.Qobux.json
-flatpak run io.github.qobux.Qobux
+flatpak-builder --force-clean --user --install build-dir build-aux/io.github.kyumus.Kyumus.json
+flatpak run io.github.kyumus.Kyumus
 ```
 
-Problems are logged to `~/.local/state/qobux/qobux.log` (in the Flatpak, under `~/.var/app/io.github.qobux.Qobux/`). About → Troubleshooting shows a diagnostics report to copy or save. Nothing is sent anywhere.
+Problems are logged to `~/.local/state/kyumus/kyumus.log` (in the Flatpak, under `~/.var/app/io.github.kyumus.Kyumus/`). About → Troubleshooting shows a diagnostics report to copy or save. Nothing is sent anywhere.
 
-The app ID `io.github.qobux.Qobux` is a placeholder until the project has a home.
+The app ID is `io.github.kyumus.Kyumus`, for the GitHub organisation `kyumus`.
+
+Kyumus was called Qobux during development. On first start it moves an existing library from `~/.local/share/qobux` and `~/.cache/qobux` to the new folders, unless those already exist.

@@ -5,15 +5,15 @@
 # Usage: build-aux/screenshots/take-screenshots.sh DEMO_DIR [OUT_DIR]
 #   DEMO_DIR  made by make-demo-library.py
 #   OUT_DIR   defaults to data/screenshots
-# Needs: mutter, dbus-run-session, a release build (target/release/qobux).
+# Needs: mutter, dbus-run-session, a release build (target/release/kyumus).
 set -e
 
-if [ -z "$QOBUX_SHOT_INNER" ]; then
+if [ -z "$KYUMUS_SHOT_INNER" ]; then
     data=$(realpath "${1:?usage: take-screenshots.sh DEMO_DIR [OUT_DIR]}")
     out=$(realpath -m "${2:-data/screenshots}")
     mkdir -p "$out"
     # Again, inside a private D-Bus session that starts no services (no
-    # portals or desktop daemons): only mutter and Qobux are on it.
+    # portals or desktop daemons): only mutter and Kyumus are on it.
     conf=$(mktemp)
     cat >"$conf" <<'XML'
 <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
@@ -28,7 +28,7 @@ if [ -z "$QOBUX_SHOT_INNER" ]; then
   </policy>
 </busconfig>
 XML
-    QOBUX_SHOT_INNER=1 dbus-run-session --config-file="$conf" -- "$0" "$data" "$out"
+    KYUMUS_SHOT_INNER=1 dbus-run-session --config-file="$conf" -- "$0" "$data" "$out"
     status=$?
     rm -f "$conf"
     exit $status
@@ -36,9 +36,9 @@ fi
 
 data=$1
 out=$2
-qobux=$(realpath target/release/qobux)
+kyumus=$(realpath target/release/kyumus)
 tmp=$(mktemp -d)
-display=qobux-shot-$$
+display=kyumus-shot-$$
 mutter --headless --no-x11 --wayland-display="$display" \
     --virtual-monitor 1600x1000 >"$tmp/mutter.log" 2>&1 &
 mutter=$!
@@ -55,8 +55,8 @@ shot() {
     WAYLAND_DISPLAY=$display GDK_BACKEND=wayland GDK_DEBUG=no-portals \
         XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" \
         XDG_STATE_HOME="$tmp/state" HOME="$data/home" \
-        "$qobux" --data-dir "$data/data" --no-scan --size 1200x800 "$@" \
-        --screenshot "$out/$name.png" >/dev/null 2>>"$tmp/qobux.log"
+        "$kyumus" --data-dir "$data/data" --no-scan --size 1200x800 "$@" \
+        --screenshot "$out/$name.png" >/dev/null 2>>"$tmp/kyumus.log"
     echo "$out/$name.png"
 }
 

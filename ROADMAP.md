@@ -1,8 +1,10 @@
-# Qobux Roadmap
+# Kyumus Roadmap
 
-Qobux is a native Linux music player for music you own, written in Rust with GTK4 and libadwaita. It aims for bit-perfect playback and puts album art at the centre of the design.
+Kyumus is a native Linux music player for music you own, written in Rust with GTK4 and libadwaita. It aims for bit-perfect playback and puts album art at the centre of the design.
 
-Qobuz purchases are first-class: albums downloaded through Qobuz's own website or download manager can be imported, tagged and organised in one step. Qobux does not connect to the Qobuz API. If Qobuz grants official API credentials later, a Qobuz integration can be added on top (see [Later](#later-qobuz-integration-if-credentials-are-granted)).
+It was called Qobux until after Phase 6, so the phase reports in `docs/` use the old name and old crate paths.
+
+Qobuz purchases are first-class: albums downloaded through Qobuz's own website or download manager can be imported, tagged and organised in one step. Kyumus does not connect to the Qobuz API. If Qobuz grants official API credentials later, a Qobuz integration can be added on top (see [Later](#later-qobuz-integration-if-credentials-are-granted)).
 
 ## Goals
 
@@ -24,7 +26,7 @@ Qobuz purchases are first-class: albums downloaded through Qobuz's own website o
 
 The Python project's networking is not used. Its local-file knowledge is worth porting.
 
-| Area | Python source | Use in Qobux |
+| Area | Python source | Use in Kyumus |
 |---|---|---|
 | Tag conventions | `metadata.py`: Vorbis/ID3 field mapping, classical fields (work, composer, performers), compilation detection via various-artists aliases, `RELEASETYPE`, disc/track totals, genre and copyright formatting | Read side: how the library groups albums, treats compilations and builds the Composer view. Write side: the tag editor and the import normaliser. Ported to `lofty`. |
 | Naming templates | `downloader.py` `_get_album_attr` / `_get_track_attr` / `_get_filename_attr`, `utils.PartialFormatter`, `constants.py` defaults | The "Organise" feature. Same `{album_artist} - {album_title} ({year}) [{format} {bit_depth}]` syntax, so existing qobuz-dl users keep their layout. |
@@ -37,13 +39,13 @@ The Python project's networking is not used. Its local-file knowledge is worth p
 ## Architecture
 
 ```
-qobux/                      (cargo workspace)
+kyumus/                      (cargo workspace)
 ├── crates/
-│   ├── qobux-library/      scanner, folder watcher, tag read/write, SQLite index, import & organise
-│   ├── qobux-art/          cover extraction, disk + memory cache, palette extraction
-│   ├── qobux-player/       GStreamer playback engine, queue, gapless, output device control
-│   ├── qobux-gtk/          GTK4 + libadwaita application (the product)
-│   └── qobux-cli/          thin CLI over library + player (testing, scripting)
+│   ├── kyumus-library/      scanner, folder watcher, tag read/write, SQLite index, import & organise
+│   ├── kyumus-art/          cover extraction, disk + memory cache, palette extraction
+│   ├── kyumus-player/       GStreamer playback engine, queue, gapless, output device control
+│   ├── kyumus-gtk/          GTK4 + libadwaita application (the product)
+│   └── kyumus-cli/          thin CLI over library + player (testing, scripting)
 └── data/                   .desktop, metainfo, icons, GSettings schema, Flatpak manifest
 ```
 
@@ -80,14 +82,14 @@ Each phase ends with a demoable build. Rough sizes assume one developer working 
 
 ### Phase 1: Library core *(3–4 weeks)*: core done 2026-11-28
 
-> **Outcome** ([report](docs/phase-1-report.md)): incremental scanner, album/variant grouping, SQLite + FTS5 index, cover cache with palettes, watcher and `qobux-cli library`. The real library (16,909 tracks) scans cold in 5.0 s and rescans in ~0.1 s. Covers are cached as 256/512 px JPEG rather than WebP: the `image` crate only encodes lossless WebP, which is far larger.
+> **Outcome** ([report](docs/phase-1-report.md)): incremental scanner, album/variant grouping, SQLite + FTS5 index, cover cache with palettes, watcher and `kyumus-cli library`. The real library (16,909 tracks) scans cold in 5.0 s and rescans in ~0.1 s. Covers are cached as 256/512 px JPEG rather than WebP: the `image` crate only encodes lossless WebP, which is far larger.
 
 - Scanner: walk the configured folders in parallel and read tags and stream info (codec, bit depth, sample rate, channels, duration) with `lofty`. Incremental rescans use mtime and size.
 - SQLite schema: files, tracks, albums, artists, composers, genres and artwork, plus an FTS5 search index.
 - Album grouping that handles real-world mess: album artist vs. track artist, compilations (ported alias logic), multi-disc sets, and the same album in two formats or resolutions (shown as one album with format variants).
 - Live updates: `notify` watcher with debouncing, so files added, removed or changed show up without a rescan.
 - Artwork: folder images (`cover.jpg`, `folder.jpg`, `front.*`, also one level up for multi-disc sets), falling back to embedded pictures when the folder image is missing or broken. Pre-scaled into a disk cache (e.g. 256 and 512 px WebP), with a palette per album.
-- `qobux-cli library add|scan|stats|albums|album|search|watch`.
+- `kyumus-cli library add|scan|stats|albums|album|search|watch`.
 
 **Exit:** a 50k-track library scans cold in under 2 minutes and rescans in seconds. Grouping is correct on a test corpus that includes compilations, multi-disc classical sets and mixed-resolution albums.
 
@@ -106,7 +108,7 @@ Each phase ends with a demoable build. Rough sizes assume one developer working 
 
 ### Phase 3: Playback *(4–5 weeks)*: done 2026-11-28
 
-- A `qobux-player` engine on `playbin3`: play queue, gapless playback (`about-to-finish` → next URI), seeking, shuffle and repeat, and resuming where you left off.
+- A `kyumus-player` engine on `playbin3`: play queue, gapless playback (`about-to-finish` → next URI), seeking, shuffle and repeat, and resuming where you left off.
 - **Quality-first output.** Each option is chosen in Preferences → Playback:
   - **Bit-perfect mode:** no software volume, no ReplayGain, no resampling, no mixing. The output is whichever the Phase 0 spike chose: PipeWire with per-track rate switching (guided setup explains `allowed-rates`), or exclusive ALSA `hw:` output.
   - **Standard mode:** the system default output, with software volume and optional ReplayGain (track/album).
@@ -123,7 +125,7 @@ Each phase ends with a demoable build. Rough sizes assume one developer working 
 
 ### Phase 4: Import and organise *(3 weeks)*: done 2026-11-28
 
-- **Import Qobuz purchases:** choose a zip or folder downloaded from qobuz.com. Qobux unpacks it, reads it and shows a preview (cover, tracks, quality), then files it into the library with the naming template. Booklet PDFs are kept and shown on the album page.
+- **Import Qobuz purchases:** choose a zip or folder downloaded from qobuz.com. Kyumus unpacks it, reads it and shows a preview (cover, tracks, quality), then files it into the library with the naming template. Booklet PDFs are kept and shown on the album page.
 - **Import anything else** the same way: folders or zips of FLAC, ALAC, MP3 and so on.
 - **Organise:** naming templates with a live preview (ported syntax), dry run, then move or copy with undo. Duplicate detection: the same album at a lower resolution offers "replace" or "keep both as variants".
 - **Tag editor:** per track and per album (bulk), covering the classical fields. Writes go through `lofty` with a backup of the original tags.
@@ -144,7 +146,7 @@ Each phase ends with a demoable build. Rough sizes assume one developer working 
 - Accessibility: labels on every control, screen-reader checks with Orca.
 - Translations via gettext.
 
-> **Outcome** ([report](docs/phase-5-report.md)): playlists with drag or keyboard reordering, M3U/M3U8 import and export, and smart playlists built from rules (format, recently added, genre, artist, composer, years). Playlists follow files that Qobux renames or imports. Lyrics come from a sidecar `.lrc`, embedded tags or, if switched on, LRCLIB. They are cached and shown in a synced view that highlights and scrolls with the music; clicking a line seeks. Covers fly from the grid into the album page, art changes crossfade, and both are skipped when animations are off. There is an Appearance page (system, light or dark style; accent from the cover or the system), and high contrast was checked. An AT-SPI audit found no unnamed controls on the main screens. All 278 UI strings go through gettext and were checked with a test French catalog. Not done: listening with Orca itself, and no translations are shipped yet.
+> **Outcome** ([report](docs/phase-5-report.md)): playlists with drag or keyboard reordering, M3U/M3U8 import and export, and smart playlists built from rules (format, recently added, genre, artist, composer, years). Playlists follow files that Kyumus renames or imports. Lyrics come from a sidecar `.lrc`, embedded tags or, if switched on, LRCLIB. They are cached and shown in a synced view that highlights and scrolls with the music; clicking a line seeks. Covers fly from the grid into the album page, art changes crossfade, and both are skipped when animations are off. There is an Appearance page (system, light or dark style; accent from the cover or the system), and high contrast was checked. An AT-SPI audit found no unnamed controls on the main screens. All 278 UI strings go through gettext and were checked with a test French catalog. Not done: listening with Orca itself, and no translations are shipped yet.
 
 ### Phase 6: Release *(2 weeks)*
 
@@ -184,7 +186,7 @@ Each phase ends with a demoable build. Rough sizes assume one developer working 
 
 Ask Qobuz for official API access at api@qobuz.com in parallel with v1. If it is granted, the earlier Qobuz design returns as a separate stream on top of the finished player:
 
-- a `qobuz-api` crate (signing and auth, but with Qobux's own app ID and secret, never ones scraped from the web player)
+- a `qobuz-api` crate (signing and auth, but with Kyumus's own app ID and secret, never ones scraped from the web player)
 - browsing Qobuz feeds and the Qobuz Library alongside local music
 - streaming through the same bit-perfect engine
 - offline listening and purchase downloads, within whatever terms the credentials come with
@@ -202,5 +204,5 @@ Other post-v1 candidates: UPnP/DLNA renderer output, CUE sheet support, MusicBra
 ## Immediate next steps
 
 1. Build a small test corpus of awkward albums (compilation, multi-disc classical, mixed resolution, a Qobuz purchase zip).
-2. Start Phase 1: tag-based scanner and SQLite index in `qobux-library`, and the disk cover cache in `qobux-art`.
+2. Start Phase 1: tag-based scanner and SQLite index in `kyumus-library`, and the disk cover cache in `kyumus-art`.
 3. Email api@qobuz.com to ask about API access for the later Qobuz stream.
