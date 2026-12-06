@@ -44,7 +44,7 @@ flatpak run --command=flatpak-builder-lint org.flatpak.Builder builddir build-di
 | `--device=all` | Bit-perfect output opens the DAC (`/dev/snd`) exclusively. Flatpak has no narrower permission for sound devices. Also covers the GPU, and CD drives (`/dev/sr*`) for ripping. |
 | `--filesystem=xdg-music` | The library. Write access is needed for importing, renaming, tag editing and covers. |
 | `--filesystem=xdg-download` | The Import page lists purchase zips in Downloads and can move them into the library. |
-| `--share=network` | Optional lookups the user turns on or confirms: lyrics from LRCLIB, covers from the Cover Art Archive, and for CDs the disc ID and table of contents to MusicBrainz and AccurateRip. Nothing else is sent. |
+| `--share=network` | Optional lookups the user turns on or confirms: lyrics from LRCLIB, covers from the Cover Art Archive, for CDs the disc ID and table of contents to MusicBrainz and AccurateRip, and, when the user presses Check on Discogs, the release's MusicBrainz ID, barcode or catalogue number to MusicBrainz and Discogs, with the user's own Discogs token. Nothing else is sent. |
 | `--own-name=org.mpris.MediaPlayer2.Kyumus` | Media keys and the desktop's media controls (MPRIS). |
 
 Music folders outside Music and Downloads are added through the folder chooser, which grants access through the document portal. Those folders are scanned, and Rescan (Ctrl+R) picks up changes, but changes made outside Kyumus aren't noticed automatically: file watching doesn't reach through the portal.
@@ -56,17 +56,17 @@ Kyumus is distributed from its own Flatpak repository at <https://kyumus.app/rep
 1. Commit the release, wait for CI to pass, then tag and push the tag:
 
    ```sh
-   git tag -a v1.0.2 -m "Kyumus 1.0.2" && git push origin v1.0.2
+   git tag -a v1.1.1 -m "Kyumus 1.1.1" && git push origin v1.1.1
    ```
 
 2. Build the tag into the repository and make the bundle:
 
    ```sh
-   build-aux/publish-repo.sh 1.0.2
+   build-aux/publish-repo.sh 1.1.1
    ```
 
    This expects the `kyumus/repo` checkout at `../flatpak-repo` (or `KYUMUS_REPO_DIR`) and the signing key in your GPG keyring. It signs every commit and the summary, keeps the last ten builds, and generates static deltas so updates download only what changed. The bundle (in `dist/`) carries the repository's URL and key, so a bundle install updates from the repository too.
-3. Publish: commit and push `../flatpak-repo` (the script prints the commands), then create the GitHub release with `dist/Kyumus-1.0.2-x86_64.flatpak` and its `.sha256` attached.
+3. Publish: commit and push `../flatpak-repo` (the script prints the commands), then create the GitHub release with `dist/Kyumus-1.1.1-x86_64.flatpak` and its `.sha256` attached.
 4. Update the download links on the website (`kyumus/kyumus.github.io`, the bundle's file name in `index.html`).
 
 **The signing key** is "Kyumus Flatpak repository", fingerprint `4C16 AA66 F4CB 960A 20F7 1257 A058 0C03 C2B8 E182`, RSA 4096, no expiry and no passphrase. The public key is `build-aux/kyumus-repo.gpg`; the website's `kyumus.flatpakref` and `kyumus.flatpakrepo` embed it, base64-encoded. Backups of the private key and a revocation certificate are kept off GitHub by the maintainer. Losing the key means every user has to re-add the repository with a new one; leaking it means anyone could sign updates, so revoke it and publish a new key.

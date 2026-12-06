@@ -18,12 +18,12 @@ kyumus-art = { path = "../kyumus-art" }
 kyumus-library = { path = "../kyumus-library" }
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync", "net", "time"] }
-kyumus-player = { version = "1.0.1", path = "../kyumus-player" }
+kyumus-player = { version = "1.1.0", path = "../kyumus-player" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 mpris-server = "0.11"
-kyumus-cd = { version = "1.0.1", path = "../kyumus-cd" }
-kyumus-import = { version = "1.0.1", path = "../kyumus-import" }
+kyumus-cd = { version = "1.1.0", path = "../kyumus-cd" }
+kyumus-import = { version = "1.1.0", path = "../kyumus-import" }
 gettext-rs = { version = "0.8.0", features = ["gettext-system"] }
 oo7 = { version = "0.7", default-features = false, features = ["tokio", "native_crypto"] }
 

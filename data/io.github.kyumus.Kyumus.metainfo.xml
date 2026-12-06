@@ -48,23 +48,23 @@
   <screenshots>
     <screenshot type="default">
       <caption>Albums, cover first</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.0.1/data/screenshots/albums.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.1.0/data/screenshots/albums.png</image>
     </screenshot>
     <screenshot>
       <caption>An album, with its quality and the tracks' formats</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.0.1/data/screenshots/album.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.1.0/data/screenshots/album.png</image>
     </screenshot>
     <screenshot>
       <caption>Now playing, with synced lyrics</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.0.1/data/screenshots/now-playing.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.1.0/data/screenshots/now-playing.png</image>
     </screenshot>
     <screenshot>
       <caption>Playlists and smart playlists</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.0.1/data/screenshots/playlist.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.1.0/data/screenshots/playlist.png</image>
     </screenshot>
     <screenshot>
       <caption>The same album in the light style</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.0.1/data/screenshots/album-light.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.1.0/data/screenshots/album-light.png</image>
     </screenshot>
   </screenshots>
 
@@ -94,6 +94,19 @@
   </keywords>
 
   <releases>
+    <release version="1.1.0" date="2026-12-06">
+      <description>
+        <p>Personal tags, collector interest from Discogs, and pre-emphasis.</p>
+        <ul>
+          <li>Tag albums with anything that matters to you, such as where you bought them or a time in your life, and browse them in the new Tags section. Tags can be added when importing, and follow albums that are moved or renamed.</li>
+          <li>Check on Discogs how sought-after a CD is, from an album's page, the import dialog or the Rip dialog before ripping. It needs your own Discogs token, kept in your keyring; figures are never stored.</li>
+          <li>CDs mastered with pre-emphasis are labelled, and an optional filter undoes it during playback.</li>
+          <li>The Rip dialog's release list shows what sets each version apart.</li>
+          <li>Preferences shows output modes and devices separately, so they're no longer cut off.</li>
+          <li>When the audio device is busy, Kyumus now says so reliably.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.0.1" date="2026-11-29">
       <description>
         <p>Kyumus has a new home.</p>

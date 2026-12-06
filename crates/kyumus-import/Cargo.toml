@@ -11,10 +11,10 @@ workspace = true
 
 [dependencies]
 lofty = "0.25"
-kyumus-cd = { version = "1.0.1", path = "../kyumus-cd" }
-kyumus-player = { version = "1.0.1", path = "../kyumus-player" }
-kyumus-art = { version = "1.0.1", path = "../kyumus-art" }
-kyumus-library = { version = "1.0.1", path = "../kyumus-library" }
+kyumus-cd = { version = "1.1.0", path = "../kyumus-cd" }
+kyumus-player = { version = "1.1.0", path = "../kyumus-player" }
+kyumus-art = { version = "1.1.0", path = "../kyumus-art" }
+kyumus-library = { version = "1.1.0", path = "../kyumus-library" }
 rayon = "1.12.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
