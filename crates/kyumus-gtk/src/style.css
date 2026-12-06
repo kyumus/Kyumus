@@ -268,3 +268,26 @@ row.playing label.caption {
 .high-contrast .lyric-line.synced.current label { text-decoration-line: underline; }
 .high-contrast .playlist-row.missing > :not(button) { opacity: 0.85; }
 .high-contrast .drop-zone { border-color: currentColor; }
+
+/* Personal tags on the album page */
+.user-tags {
+    margin-top: 2px;
+}
+.tag-chip > button {
+    min-height: 26px;
+    padding: 0 10px;
+    font-size: 0.9em;
+}
+.tag-chip > button.tag-name {
+    border-radius: 999px 0 0 999px;
+}
+.tag-chip > button.tag-remove {
+    padding: 0 6px;
+    border-radius: 0 999px 999px 0;
+}
+.tag-add {
+    min-height: 26px;
+    padding: 0 10px;
+    font-size: 0.9em;
+    border-radius: 999px;
+}

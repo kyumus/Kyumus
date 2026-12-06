@@ -6,6 +6,7 @@ use std::path::PathBuf;
 pub mod apply;
 pub mod artwork;
 pub mod cdrip;
+pub mod discogs;
 pub mod lrclib;
 pub mod plan;
 pub mod source;

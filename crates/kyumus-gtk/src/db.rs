@@ -10,13 +10,15 @@ use std::time::{Duration, Instant};
 use anyhow::Context;
 use kyumus_library::{Library, Paths, Phase, Progress, ScanReport, Watcher};
 
-/// One Tokio runtime for blocking work. GTK owns the main thread.
+/// One Tokio runtime for blocking work and async I/O (the keyring talks
+/// D-Bus through it). GTK owns the main thread.
 pub fn runtime() -> &'static tokio::runtime::Runtime {
     static RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
     RT.get_or_init(|| {
         tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .thread_name("kyumus-worker")
+            .enable_all()
             .build()
             .expect("tokio runtime")
     })
@@ -203,5 +205,18 @@ fn run(
                 &[("e", &e)],
             ))),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// The keyring (oo7, over zbus) needs Tokio's I/O and timers: without
+    /// them its tasks panic and the Discogs token can't be read.
+    #[test]
+    fn runtime_has_io_and_timers() {
+        super::runtime().block_on(async {
+            tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        });
     }
 }

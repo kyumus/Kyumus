@@ -25,6 +25,8 @@ pub struct Settings {
     pub repeat: String,
     /// Look tracks without lyrics up on LRCLIB.
     pub lyrics_online: bool,
+    /// Undo pre-emphasis on tracks tagged with it.
+    pub deemphasis: bool,
 }
 
 impl Default for Settings {
@@ -35,6 +37,7 @@ impl Default for Settings {
             volume: 1.0,
             repeat: "off".into(),
             lyrics_online: false,
+            deemphasis: false,
         }
     }
 }
@@ -109,6 +112,7 @@ impl Playback {
             Err(_) => Engine::new(Output::System, ReplayGain::Off)?,
         };
         engine.set_volume(settings.volume);
+        engine.set_deemphasis(settings.deemphasis);
         engine.set_repeat(repeat_from(&settings.repeat));
         let this = Self(Rc::new(Inner {
             engine,
@@ -320,6 +324,13 @@ impl Playback {
         }
         self.save();
         Ok(())
+    }
+
+    /// Undo pre-emphasis on tagged tracks. Applies at once, mid-track.
+    pub fn set_deemphasis(&self, on: bool) {
+        self.0.engine.set_deemphasis(on);
+        self.0.settings.borrow_mut().deemphasis = on;
+        self.save();
     }
 
     pub fn set_lyrics_online(&self, on: bool) {

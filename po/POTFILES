@@ -19,3 +19,5 @@ crates/kyumus-gtk/src/pages/playlists.rs
 crates/kyumus-gtk/src/pages/tracks.rs
 crates/kyumus-gtk/src/window.rs
 crates/kyumus-gtk/src/cd_ui.rs
+crates/kyumus-gtk/src/discogs_ui.rs
+crates/kyumus-gtk/src/user_tags_ui.rs

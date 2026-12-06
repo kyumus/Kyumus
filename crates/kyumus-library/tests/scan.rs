@@ -661,3 +661,200 @@ fn tracks_missing_a_disc_number_sort_with_disc_one() {
     let order: Vec<Option<u32>> = album.variants[0].tracks.iter().map(|t| t.track).collect();
     assert_eq!(order, [Some(1), Some(2), Some(3), Some(4), Some(5)]);
 }
+
+#[test]
+fn personal_tags_follow_albums_through_edits_and_moves() {
+    let mut f = fixture();
+    f.lib.scan(&quiet).unwrap();
+    let rem = album_id(&f.lib, "Out of Time").unwrap();
+    let tagged = |lib: &Library, album: i64| -> Vec<String> {
+        lib.album_user_tags(album)
+            .unwrap()
+            .into_iter()
+            .map(|t| t.name)
+            .collect()
+    };
+    let scoped = |lib: &Library, tag: i64| -> Vec<String> {
+        lib.album_list(&AlbumQuery {
+            scope: AlbumScope::UserTag(tag),
+            ..Default::default()
+        })
+        .unwrap()
+        .into_iter()
+        .map(|a| a.title)
+        .collect()
+    };
+
+    // Names are tidied, and match without case.
+    let shop = f.lib.user_tag("  Rough   Trade ").unwrap();
+    assert_eq!(shop.name, "Rough Trade");
+    assert_eq!(f.lib.user_tag("rough trade").unwrap(), shop);
+    assert!(f.lib.user_tag("   ").is_err());
+
+    // Tagging an album tags both of its copies.
+    f.lib.tag_album(rem, shop.id).unwrap();
+    assert_eq!(tagged(&f.lib, rem), ["Rough Trade"]);
+    assert_eq!(scoped(&f.lib, shop.id), ["Out of Time"]);
+    let place = f.lib.user_tag("Glasgow").unwrap();
+    let list = f.lib.user_tags().unwrap();
+    let count = |name: &str| list.iter().find(|t| t.name == name).unwrap().albums;
+    assert_eq!((count("Rough Trade"), count("Glasgow")), (1, 0));
+    assert_eq!(f.lib.stats().unwrap().user_tags, 2);
+
+    // Retitling the album gives it a new identity; the tag stays with it.
+    let cd = f.music.join("R.E.M./Out of Time");
+    let hires = f
+        .music
+        .join("Qobuz/R.E.M. - Out Of Time (1991) [24B-88.2kHz]");
+    for (dir, file, rate, bits, title, n) in [
+        (&cd, "01 Radio Song.wav", 44_100, 16, "Radio Song", "1"),
+        (
+            &cd,
+            "02 Losing My Religion.wav",
+            44_100,
+            16,
+            "Losing My Religion",
+            "2",
+        ),
+        (&hires, "01. Radio Song.wav", 88_200, 24, "Radio Song", "1"),
+        (
+            &hires,
+            "02. Losing My Religion.wav",
+            88_200,
+            24,
+            "Losing My Religion",
+            "2",
+        ),
+    ] {
+        let p = dir.join(file);
+        track(&p, rate, bits, "Out of Time (Deluxe)", "R.E.M.", title, n);
+        touch_later(&p);
+    }
+    f.lib.scan(&quiet).unwrap();
+    assert_eq!(album_id(&f.lib, "Out of Time"), None);
+    let deluxe = album_id(&f.lib, "Out of Time (Deluxe)").unwrap();
+    assert_ne!(deluxe, rem);
+    assert_eq!(tagged(&f.lib, deluxe), ["Rough Trade"]);
+
+    // Renaming a tag to another's name merges them.
+    f.lib
+        .tag_album(album_id(&f.lib, "Testifyin'").unwrap(), place.id)
+        .unwrap();
+    let merged = f.lib.rename_user_tag(place.id, "ROUGH TRADE").unwrap();
+    assert_eq!(merged.id, shop.id);
+    assert_eq!(f.lib.user_tags().unwrap().len(), 1);
+    assert_eq!(scoped(&f.lib, shop.id).len(), 2);
+
+    // Kyumus moves a folder: the tag follows it.
+    let from = f.music.join("Compilations/Testifyin'");
+    let to = f.music.join("Compilations/Testifyin' (1999)");
+    fs::rename(&from, &to).unwrap();
+    let moves: Vec<(PathBuf, PathBuf)> = ["01.wav", "02.wav"]
+        .iter()
+        .map(|n| (from.join(n), to.join(n)))
+        .collect();
+    f.lib.relink(&moves).unwrap();
+    f.lib.scan(&quiet).unwrap();
+    let comp = album_id(&f.lib, "Testifyin'").unwrap();
+    assert_eq!(tagged(&f.lib, comp), ["ROUGH TRADE"]);
+
+    // A multi-disc album, its files in disc folders, moves too.
+    let essential = album_id(&f.lib, "Essential").unwrap();
+    f.lib.tag_album(essential, shop.id).unwrap();
+    let from = f.music.join("10cc/Essential");
+    let to = f.music.join("10cc/The Essential 10cc");
+    fs::rename(&from, &to).unwrap();
+    let moves: Vec<(PathBuf, PathBuf)> = ["Disc 1/01.wav", "Disc 2/01.wav"]
+        .iter()
+        .map(|n| (from.join(n), to.join(n)))
+        .collect();
+    f.lib.relink(&moves).unwrap();
+    f.lib.scan(&quiet).unwrap();
+    let essential = album_id(&f.lib, "Essential").unwrap();
+    assert_eq!(tagged(&f.lib, essential), ["ROUGH TRADE"]);
+
+    // Moved outside Kyumus, with no relink: the next scan finds it by its
+    // music. A tag on a folder that goes away entirely is kept for it.
+    let from = f.music.join("10cc/The Essential 10cc");
+    let to = f.music.join("Elsewhere/Essential");
+    fs::create_dir_all(to.parent().unwrap()).unwrap();
+    fs::rename(&from, &to).unwrap();
+    f.lib.scan(&quiet).unwrap();
+    let essential = album_id(&f.lib, "Essential").unwrap();
+    assert_eq!(tagged(&f.lib, essential), ["ROUGH TRADE"]);
+    let away = f.music.parent().unwrap().join("away");
+    fs::rename(&to, &away).unwrap();
+    f.lib.scan(&quiet).unwrap();
+    assert_eq!(album_id(&f.lib, "Essential"), None);
+    fs::rename(&away, &to).unwrap();
+    f.lib.scan(&quiet).unwrap();
+    let essential = album_id(&f.lib, "Essential").unwrap();
+    assert_eq!(tagged(&f.lib, essential), ["ROUGH TRADE"]);
+
+    // Untag one album; delete the tag entirely.
+    f.lib.untag_album(comp, shop.id).unwrap();
+    assert!(tagged(&f.lib, comp).is_empty());
+    f.lib.delete_user_tag(shop.id).unwrap();
+    assert!(tagged(&f.lib, deluxe).is_empty());
+    assert!(f.lib.user_tags().unwrap().is_empty());
+}
+
+#[test]
+fn personal_tags_are_not_guessed_between_identical_copies() {
+    let mut f = fixture();
+    // The fixture's tones are all the same length: keep only one album of
+    // two tracks, so it's the only one with its fingerprint.
+    fs::remove_dir_all(f.music.join("R.E.M.")).unwrap();
+    fs::remove_dir_all(f.music.join("10cc")).unwrap();
+    f.lib.scan(&quiet).unwrap();
+    let tag = f.lib.user_tag("Mine").unwrap();
+    let comp = album_id(&f.lib, "Testifyin'").unwrap();
+    f.lib.tag_album(comp, tag.id).unwrap();
+
+    // The tagged folder moves, and an identical copy appears beside it:
+    // either could be the one that moved, so neither gets the tag.
+    let from = f.music.join("Compilations/Testifyin'");
+    for to in ["Moved/Testifyin'", "Copy/Testifyin'"] {
+        let to = f.music.join(to);
+        fs::create_dir_all(&to).unwrap();
+        for n in ["01.wav", "02.wav"] {
+            fs::copy(from.join(n), to.join(n)).unwrap();
+        }
+    }
+    fs::remove_dir_all(&from).unwrap();
+    f.lib.scan(&quiet).unwrap();
+    let list = f.lib.user_tags().unwrap();
+    assert_eq!(list[0].albums, 0);
+
+    // Once the copy is gone, the one left is clearly the moved folder.
+    fs::remove_dir_all(f.music.join("Copy")).unwrap();
+    f.lib.scan(&quiet).unwrap();
+    let list = f.lib.user_tags().unwrap();
+    assert_eq!(list[0].albums, 1);
+}
+
+#[test]
+fn imported_folders_can_be_tagged_before_they_are_indexed() {
+    let mut f = fixture();
+    f.lib.scan(&quiet).unwrap();
+    let dir = f.music.join("New/Album");
+    f.lib
+        .tag_dirs(
+            std::slice::from_ref(&dir),
+            &["Fopp, Glasgow".into(), "  fopp,  GLASGOW ".into()],
+        )
+        .unwrap();
+    let from = f.music.join("Compilations/Testifyin'");
+    fs::create_dir_all(f.music.join("New")).unwrap();
+    fs::rename(&from, &dir).unwrap();
+    f.lib.scan(&quiet).unwrap();
+    let id = album_id(&f.lib, "Testifyin'").unwrap();
+    let tags: Vec<String> = f
+        .lib
+        .album_user_tags(id)
+        .unwrap()
+        .into_iter()
+        .map(|t| t.name)
+        .collect();
+    assert_eq!(tags, ["Fopp, Glasgow"]);
+}

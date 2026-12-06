@@ -162,6 +162,34 @@ CREATE TABLE playlist_entries (
 CREATE INDEX playlist_entries_path ON playlist_entries(path);
 ";
 
+/// Tracks mastered with pre-emphasis (`PREEMPHASIS=1`, written when a CD
+/// is ripped). Tags were read before this column existed, so 16-bit FLAC
+/// files are marked changed and read again on the next scan.
+const V5: &str = "
+ALTER TABLE tracks ADD COLUMN preemphasis INTEGER NOT NULL DEFAULT 0;
+UPDATE tracks SET mtime = -1 WHERE codec = 'FLAC' AND bit_depth = 16;
+";
+
+/// Personal album tags, kept by folder (see `user_tags`).
+const V6: &str = "
+CREATE TABLE user_tags (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL,
+    key        TEXT NOT NULL UNIQUE,  -- lower-case name
+    created_at INTEGER NOT NULL
+);
+CREATE TABLE user_tag_dirs (
+    tag_id INTEGER NOT NULL REFERENCES user_tags(id) ON DELETE CASCADE,
+    dir    TEXT NOT NULL,
+    PRIMARY KEY (tag_id, dir)
+);
+CREATE INDEX user_tag_dirs_dir ON user_tag_dirs(dir);
+";
+
+/// What a tagged folder holds, so its tags can find it again after it is
+/// moved outside Kyumus (see `user_tags::rematch`).
+const V7: &str = "ALTER TABLE user_tag_dirs ADD COLUMN fingerprint TEXT;";
+
 pub fn migrations() -> Migrations<'static> {
     Migrations::new(vec![
         M::up(V1),
@@ -169,6 +197,9 @@ pub fn migrations() -> Migrations<'static> {
         M::up(V3),
         M::up(REFRESH_ALBUM_AGGREGATES),
         M::up(V4),
+        M::up(V5),
+        M::up(V6),
+        M::up(V7),
     ])
 }
 

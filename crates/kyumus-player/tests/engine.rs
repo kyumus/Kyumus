@@ -160,3 +160,100 @@ fn seek_after_handover_plays_every_track_in_full_() {
         "track 1 cut short: {played:?}"
     );
 }
+
+/// A 4 s tone, tagged `PREEMPHASIS=1` the way the CD ripper writes it.
+fn preemphasised(path: &std::path::Path) {
+    use kyumus_player::gst::{self, prelude::*};
+    kyumus_player::gst::init().unwrap();
+    let pipeline = gst::parse::launch(&format!(
+        "audiotestsrc num-buffers=172 samplesperbuffer=1024 volume=0.01 \
+         ! audio/x-raw,format=S16LE,rate=44100,channels=2 \
+         ! flacenc name=enc ! filesink location=\"{}\"",
+        path.display()
+    ))
+    .unwrap()
+    .downcast::<gst::Pipeline>()
+    .unwrap();
+    let enc = pipeline.by_name("enc").unwrap();
+    enc.dynamic_cast_ref::<gst::TagSetter>()
+        .unwrap()
+        .add_tag::<gst::tags::ExtendedComment>(&"PREEMPHASIS=1", gst::TagMergeMode::Append);
+    pipeline.set_state(gst::State::Playing).unwrap();
+    let bus = pipeline.bus().unwrap();
+    bus.timed_pop_filtered(
+        gst::ClockTime::from_seconds(10),
+        &[gst::MessageType::Eos, gst::MessageType::Error],
+    );
+    pipeline.set_state(gst::State::Null).unwrap();
+}
+
+/// Tagged tracks are de-emphasised while the option is on, and the signal
+/// path says so; switching it off mid-track takes effect at once.
+#[test]
+fn deemphasis_follows_the_tag_and_the_switch() {
+    isolated(deemphasis_follows_the_tag_and_the_switch_);
+}
+
+fn deemphasis_follows_the_tag_and_the_switch_() {
+    use kyumus_player::{Conversion, Verdict};
+    let tmp = tempfile::tempdir().unwrap();
+    let tagged = tmp.path().join("tagged.flac");
+    preemphasised(&tagged);
+    let plain = tmp.path().join("plain.flac");
+    testsignal::write_flac(&plain, 44_100, 16, 3).unwrap();
+    let plain = Track { id: 2, path: plain };
+
+    let engine = Engine::new(Output::Null, ReplayGain::Off).unwrap();
+    engine.set_deemphasis(true);
+    let paths: Rc<RefCell<Vec<Option<Verdict>>>> = Rc::default();
+    {
+        let paths = paths.clone();
+        engine.connect(move |e| {
+            if let Event::SignalPath(p) = e {
+                paths.borrow_mut().push(p.verdict.clone());
+            }
+        });
+    }
+    let deemphasised = |v: &Option<Verdict>| matches!(v, Some(Verdict::Converted(c)) if c.contains(&Conversion::Deemphasised));
+    let wait_for = |n: usize| {
+        run_until(Duration::from_secs(5), || paths.borrow().len() >= n);
+        assert!(paths.borrow().len() >= n, "no signal path measured");
+    };
+
+    engine.play_tracks(
+        vec![Track {
+            id: 1,
+            path: tagged,
+        }],
+        0,
+    );
+    wait_for(2);
+    assert!(
+        paths.borrow().iter().all(deemphasised),
+        "{:?}",
+        paths.borrow()
+    );
+
+    // Off mid-track: the next measurement shows the plain signal.
+    paths.borrow_mut().clear();
+    engine.set_deemphasis(false);
+    wait_for(2);
+    assert!(
+        !paths.borrow().iter().any(deemphasised),
+        "{:?}",
+        paths.borrow()
+    );
+
+    // An untagged track is never touched, even with the option on.
+    engine.stop();
+    engine.set_deemphasis(true);
+    paths.borrow_mut().clear();
+    engine.play_tracks(vec![plain], 0);
+    wait_for(2);
+    assert!(
+        !paths.borrow().iter().any(deemphasised),
+        "{:?}",
+        paths.borrow()
+    );
+    engine.stop();
+}

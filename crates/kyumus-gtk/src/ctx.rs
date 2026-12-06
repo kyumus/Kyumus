@@ -29,6 +29,7 @@ pub struct Inner {
     pub toasts: adw::ToastOverlay,
     listeners: RefCell<Vec<Box<dyn Fn() -> bool>>>,
     playlist_listeners: RefCell<Vec<Box<dyn Fn() -> bool>>>,
+    tag_listeners: RefCell<Vec<Box<dyn Fn() -> bool>>>,
 }
 
 pub fn new(
@@ -51,6 +52,7 @@ pub fn new(
         toasts,
         listeners: RefCell::default(),
         playlist_listeners: RefCell::default(),
+        tag_listeners: RefCell::default(),
     })
 }
 
@@ -80,6 +82,20 @@ impl Inner {
         let current = self.playlist_listeners.take();
         let kept: Vec<_> = current.into_iter().filter(|f| f()).collect();
         let mut listeners = self.playlist_listeners.borrow_mut();
+        let added = std::mem::replace(&mut *listeners, kept);
+        listeners.extend(added);
+    }
+
+    /// Call `f` whenever personal tags change (made, renamed, deleted, or
+    /// put on or taken off an album), until it returns false.
+    pub fn on_tags_changed(&self, f: impl Fn() -> bool + 'static) {
+        self.tag_listeners.borrow_mut().push(Box::new(f));
+    }
+
+    pub fn tags_changed(&self) {
+        let current = self.tag_listeners.take();
+        let kept: Vec<_> = current.into_iter().filter(|f| f()).collect();
+        let mut listeners = self.tag_listeners.borrow_mut();
         let added = std::mem::replace(&mut *listeners, kept);
         listeners.extend(added);
     }

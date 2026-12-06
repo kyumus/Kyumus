@@ -260,6 +260,7 @@ impl Library {
         if report.changed() {
             collect_garbage(&tx)?;
             rebuild_search(&tx)?;
+            crate::user_tags::rematch(&tx)?;
         }
         drop(w);
         tx.commit()?;
@@ -584,9 +585,9 @@ impl<'a> Writer<'a> {
             "INSERT INTO tracks(path, dir, mtime, size, variant_id, title, artist_display, disc,
                                 disc_total, track, track_total, year, duration_ms, codec, lossless,
                                 sample_rate, bit_depth, channels, bitrate, work, movement,
-                                genre_display, composer_display, tag_error)
+                                genre_display, composer_display, tag_error, preemphasis)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-                     ?18, ?19, ?20, ?21, ?22, ?23, ?24)
+                     ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)
              ON CONFLICT(path) DO UPDATE SET
                 dir = excluded.dir, mtime = excluded.mtime, size = excluded.size,
                 variant_id = excluded.variant_id, title = excluded.title,
@@ -598,7 +599,8 @@ impl<'a> Writer<'a> {
                 bit_depth = excluded.bit_depth, channels = excluded.channels,
                 bitrate = excluded.bitrate, work = excluded.work, movement = excluded.movement,
                 genre_display = excluded.genre_display,
-                composer_display = excluded.composer_display, tag_error = excluded.tag_error
+                composer_display = excluded.composer_display, tag_error = excluded.tag_error,
+                preemphasis = excluded.preemphasis
              RETURNING id",
         )?
         .query_row(
@@ -606,7 +608,7 @@ impl<'a> Writer<'a> {
                 t.path_str, t.dir, t.mtime, t.size, variant_id, t.title, artist_display, t.disc,
                 t.disc_total, t.track, t.track_total, t.year, s.duration_ms as i64, s.codec,
                 s.lossless, s.sample_rate, s.bit_depth, s.channels, s.bitrate, t.work, t.movement,
-                genre_display, composer_display, t.error,
+                genre_display, composer_display, t.error, t.preemphasis,
             ],
             |r| r.get(0),
         )?;

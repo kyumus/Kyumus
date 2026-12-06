@@ -4,7 +4,7 @@
 use adw::glib;
 use adw::prelude::*;
 use adw::subclass::prelude::*;
-use kyumus_library::{AlbumSummary, ArtRef, ArtistSummary, GenreSummary};
+use kyumus_library::{AlbumSummary, ArtRef, ArtistSummary, GenreSummary, TagSummary};
 
 use super::cover::CoverImage;
 
@@ -144,6 +144,15 @@ impl Tile {
             &a.name,
             &crate::format::count(a.albums, "album"),
             a.art.as_ref(),
+            None,
+        );
+    }
+
+    pub fn show_tag(&self, t: &TagSummary) {
+        self.show(
+            &t.name,
+            &crate::format::count(t.albums, "album"),
+            t.art.as_ref(),
             None,
         );
     }

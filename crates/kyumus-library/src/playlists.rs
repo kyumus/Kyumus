@@ -86,7 +86,7 @@ impl PlaylistDetail {
     }
 }
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)
@@ -350,7 +350,7 @@ impl Library {
     }
 
     /// Files moved by Kyumus (a rename, an undo): point playlist entries at
-    /// their new paths.
+    /// their new paths, and move personal tags to the new folders.
     pub fn relink(&mut self, moves: &[(PathBuf, PathBuf)]) -> Result<usize> {
         let tx = self.conn.transaction()?;
         let mut n = 0;
@@ -360,6 +360,7 @@ impl Library {
                 n += stmt.execute(params![path_text(from), path_text(to)])?;
             }
         }
+        n += Self::relink_user_tags(&tx, moves)?;
         tx.commit()?;
         Ok(n)
     }

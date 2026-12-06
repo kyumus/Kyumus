@@ -18,7 +18,7 @@ Status: 1.0. Every roadmap phase is done; see [ROADMAP.md](ROADMAP.md) and the r
 
 ## Building
 
-Needs GTK ≥ 4.16, libadwaita ≥ 1.7, GStreamer ≥ 1.24 (with base and good plugins), libcdio and libcdio-paranoia, and Rust ≥ 1.90.
+Needs GTK ≥ 4.16, libadwaita ≥ 1.7, GStreamer ≥ 1.24 (with base and good plugins), libcdio and libcdio-paranoia, and Rust ≥ 1.95.
 
 ```sh
 cargo run --release -p kyumus-gtk   # first run asks for your music folder
@@ -63,6 +63,8 @@ flatpak run io.github.kyumus.Kyumus
 ```
 
 Problems are logged to `~/.local/state/kyumus/kyumus.log` (in the Flatpak, under `~/.var/app/io.github.kyumus.Kyumus/`). About → Troubleshooting shows a diagnostics report to copy or save. Nothing is sent anywhere.
+
+Discogs lookups happen only when you press "Check on Discogs" on an album page, and need your own Discogs token, kept in your desktop keyring. Discogs figures are kept in memory only, and dropped after six hours, as Discogs' API terms require. This application uses Discogs’ API but is not affiliated with, sponsored or endorsed by Discogs. ‘Discogs’ is a trademark of Zink Media, LLC.
 
 Website: <https://kyumus.app>. Source: <https://github.com/kyumus/Kyumus>. The app ID is `io.github.kyumus.Kyumus`, matching the `kyumus` GitHub organisation.
 

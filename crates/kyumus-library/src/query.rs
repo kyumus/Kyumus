@@ -87,6 +87,8 @@ pub struct TrackRow {
     pub composer: Option<String>,
     pub duration_ms: u64,
     pub quality: Quality,
+    /// Mastered with pre-emphasis (tagged `PREEMPHASIS=1`).
+    pub preemphasis: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -144,6 +146,8 @@ pub struct Stats {
     pub artists: u64,
     pub composers: u64,
     pub genres: u64,
+    /// Personal tags.
+    pub user_tags: u64,
     pub compilations: u64,
     pub hi_res_albums: u64,
     pub albums_without_art: u64,
@@ -269,7 +273,7 @@ impl Library {
 
         let mut stmt = self.conn.prepare_cached(
             "SELECT id, path, disc, track, title, artist_display, composer_display, duration_ms,
-                    codec, lossless, sample_rate, bit_depth
+                    codec, lossless, sample_rate, bit_depth, preemphasis
                FROM tracks WHERE variant_id = ?1
               ORDER BY COALESCE(disc, 1), track IS NULL, track, path",
         )?;
@@ -291,6 +295,7 @@ impl Library {
                             sample_rate: r.get(10)?,
                             bit_depth: r.get(11)?,
                         },
+                        preemphasis: r.get(12)?,
                     })
                 })?
                 .collect::<rusqlite::Result<_>>()?;
@@ -436,6 +441,7 @@ impl Library {
             artists: one("SELECT COUNT(DISTINCT artist_id) FROM album_artists")?,
             composers: one("SELECT COUNT(DISTINCT artist_id) FROM track_artists WHERE role = 1")?,
             genres: one("SELECT COUNT(*) FROM genres")?,
+            user_tags: one("SELECT COUNT(*) FROM user_tags")?,
             compilations: one("SELECT COUNT(*) FROM albums WHERE is_compilation")?,
             hi_res_albums: one("SELECT COUNT(DISTINCT album_id) FROM variants
                   WHERE lossless AND (max_bit_depth > 16 OR max_sample_rate > 48000)")?,

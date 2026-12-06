@@ -8,6 +8,7 @@
 //! volume.
 
 pub mod alsa;
+mod deemphasis;
 mod engine;
 pub mod flac;
 pub mod format;

@@ -29,6 +29,17 @@ const FORMATS: [(&str, &str, FormatFilter); 4] = [
 ];
 
 pub fn page(ctx: &Ctx, scope: AlbumScope, title: &str, tag: &str) -> adw::NavigationPage {
+    page_with(ctx, scope, title, tag, None)
+}
+
+/// [`page`], with an extra button in the header.
+pub fn page_with(
+    ctx: &Ctx,
+    scope: AlbumScope,
+    title: &str,
+    tag: &str,
+    extra: Option<&gtk::Widget>,
+) -> adw::NavigationPage {
     let store = gio::ListStore::new::<glib::BoxedAnyObject>();
     let open = {
         let ctx = ctx.clone();
@@ -68,6 +79,9 @@ pub fn page(ctx: &Ctx, scope: AlbumScope, title: &str, tag: &str) -> adw::Naviga
     let header = adw::HeaderBar::new();
     header.set_title_widget(Some(&heading));
     header.pack_end(&sort);
+    if let Some(w) = extra {
+        header.pack_end(w);
+    }
     let controls = gtk::CenterBox::builder()
         .center_widget(&formats)
         .css_classes(["toolbar", "grid-controls"])

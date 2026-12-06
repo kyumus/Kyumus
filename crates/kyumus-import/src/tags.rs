@@ -439,6 +439,24 @@ pub(crate) fn restore(path: &Path, before: &[(Field, Vec<String>)]) -> std::io::
         .map_err(|e| std::io::Error::other(e.to_string()))
 }
 
+/// What identifies the release `path` belongs to, for finding it on Discogs.
+pub fn release_ids(path: &Path) -> crate::discogs::ReleaseIds {
+    let details = release_details(path);
+    // Several values are joined with "; ": the first will do.
+    let first = |label: &str| {
+        details
+            .iter()
+            .find(|(l, _)| l == label)
+            .and_then(|(_, v)| v.split("; ").next())
+            .map(str::to_owned)
+    };
+    crate::discogs::ReleaseIds {
+        musicbrainz: musicbrainz_release(path),
+        barcode: first("Barcode"),
+        catalogue_number: first("Catalogue number").filter(|c| !c.eq_ignore_ascii_case("none")),
+    }
+}
+
 /// The MusicBrainz release ID tagged in `path`, if any.
 pub fn musicbrainz_release(path: &Path) -> Option<String> {
     let file = lofty::read_from_path(path).ok()?;

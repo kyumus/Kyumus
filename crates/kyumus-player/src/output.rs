@@ -1,7 +1,10 @@
 use gstreamer as gst;
 use gstreamer::prelude::*;
 
+use std::sync::Arc;
+
 use crate::Result;
+use crate::deemphasis::Deemphasis;
 
 /// Where audio goes, and how strictly.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,7 +62,11 @@ pub(crate) struct SinkBin {
     pub sink: gst::Element,
 }
 
-pub(crate) fn build(output: &Output, replaygain: ReplayGain) -> Result<SinkBin> {
+pub(crate) fn build(
+    output: &Output,
+    replaygain: ReplayGain,
+    deemphasis: &Arc<Deemphasis>,
+) -> Result<SinkBin> {
     let bin = gst::Bin::with_name("kyumus-audio-sink");
     // Format conversion only. With dithering and noise shaping off, widening
     // integer conversions are pure zero-padding.
@@ -99,6 +106,9 @@ pub(crate) fn build(output: &Output, replaygain: ReplayGain) -> Result<SinkBin> 
     let pad = chain[0]
         .static_pad("sink")
         .ok_or_else(|| crate::Error::Other("audioconvert has no sink pad".into()))?;
+    // First, so it sees the decoder's own samples (and passes the rest
+    // through untouched).
+    deemphasis.attach(&pad);
     bin.add_pad(&gst::GhostPad::with_target(&pad)?)?;
     Ok(SinkBin { bin, convert, sink })
 }
@@ -110,11 +120,12 @@ mod tests {
     #[test]
     fn sink_bins_build_for_every_mode() {
         crate::init().unwrap();
+        let d = Arc::default();
         for rg in [ReplayGain::Off, ReplayGain::Track, ReplayGain::Album] {
-            build(&Output::System, rg).unwrap();
+            build(&Output::System, rg, &d).unwrap();
         }
         // ReplayGain is ignored outside standard mode.
-        let null = build(&Output::Null, ReplayGain::Album).unwrap();
+        let null = build(&Output::Null, ReplayGain::Album, &d).unwrap();
         assert!(null.bin.by_name("rgvolume0").is_none());
         assert_eq!(
             Output::from_id(

@@ -23,12 +23,13 @@ pub enum Section {
     Artists,
     Composers,
     Genres,
+    Tags,
     Tracks,
     Playlists,
     Import,
 }
 
-const SECTIONS: [(Section, &str, &str); 7] = [
+const SECTIONS: [(Section, &str, &str); 8] = [
     (
         Section::Albums,
         N_("Albums"),
@@ -41,6 +42,7 @@ const SECTIONS: [(Section, &str, &str); 7] = [
         "document-edit-symbolic",
     ),
     (Section::Genres, N_("Genres"), "view-grid-symbolic"),
+    (Section::Tags, N_("Tags"), "user-bookmarks-symbolic"),
     (Section::Tracks, N_("Tracks"), "audio-x-generic-symbolic"),
     (
         Section::Playlists,
@@ -476,6 +478,7 @@ impl Window {
             Section::Artists => pages::people::artists_page(ctx, ArtistRole::AlbumArtist),
             Section::Composers => pages::people::artists_page(ctx, ArtistRole::Composer),
             Section::Genres => pages::people::genres_page(ctx),
+            Section::Tags => crate::user_tags_ui::tags_page(ctx),
             Section::Tracks => pages::tracks::page(ctx),
             Section::Playlists => pages::playlists::page(ctx),
             Section::Import => pages::import::page(ctx),
@@ -541,6 +544,7 @@ impl Window {
                     Section::Artists => s.artists,
                     Section::Composers => s.composers,
                     Section::Genres => s.genres,
+                    Section::Tags => s.user_tags,
                     Section::Tracks => s.tracks,
                     _ => return None,
                 })

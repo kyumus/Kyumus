@@ -3,7 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use lofty::config::ParseOptions;
-use lofty::file::{AudioFile, FileType, TaggedFileExt};
+use lofty::file::{AudioFile, FileType, TaggedFile, TaggedFileExt};
+use lofty::flac::FlacFile;
 use lofty::probe::Probe;
 use lofty::tag::{Accessor, ItemKey, Tag};
 
@@ -60,6 +61,9 @@ pub struct ScannedTrack {
     pub barcode: Option<String>,
     /// The full release date as tagged (`2013-05-17` or just `2013`).
     pub release_date: Option<String>,
+    /// Mastered with pre-emphasis: `PREEMPHASIS=1`, as written by the CD
+    /// ripper. FLAC only (it isn't a standard tag elsewhere).
+    pub preemphasis: bool,
     pub stream: StreamInfo,
     /// Set when tags couldn't be read; the file is still listed.
     pub error: Option<String>,
@@ -136,10 +140,21 @@ pub fn read(file: &FileEntry) -> ScannedTrack {
 }
 
 fn read_into(path: &Path, t: &mut ScannedTrack) -> Result<(), Box<dyn std::error::Error>> {
-    let tagged = Probe::open(path)?
-        .options(ParseOptions::new().read_cover_art(false))
-        .guess_file_type()?
-        .read()?;
+    let options = ParseOptions::new().read_cover_art(false);
+    let probe = Probe::open(path)?.options(options).guess_file_type()?;
+    let tagged = if probe.file_type() == Some(FileType::Flac) {
+        // The generic tag drops comments it has no key for, PREEMPHASIS
+        // among them, so look before converting.
+        let mut reader = probe.into_inner();
+        let flac = FlacFile::read_from(&mut reader, options)?;
+        t.preemphasis = flac
+            .vorbis_comments()
+            .and_then(|c| c.get("PREEMPHASIS"))
+            .is_some_and(is_true);
+        TaggedFile::from(flac)
+    } else {
+        probe.read()?
+    };
 
     let props = tagged.properties();
     let file_type = tagged.file_type();
@@ -198,7 +213,7 @@ fn read_into(path: &Path, t: &mut ScannedTrack) -> Result<(), Box<dyn std::error
     t.movement = text(tag, ItemKey::Movement);
     t.compilation = tag
         .get_string(ItemKey::FlagCompilation)
-        .is_some_and(|v| matches!(v.trim(), "1" | "true" | "True" | "TRUE" | "yes"));
+        .is_some_and(is_true);
     t.release_types = strings(tag, ItemKey::MusicBrainzReleaseType, &[';', ',', '/'])
         .into_iter()
         .map(|s| s.to_lowercase())
@@ -211,6 +226,10 @@ fn read_into(path: &Path, t: &mut ScannedTrack) -> Result<(), Box<dyn std::error
         .into_iter()
         .find_map(|k| text(tag, k));
     Ok(())
+}
+
+fn is_true(v: &str) -> bool {
+    matches!(v.trim(), "1" | "true" | "True" | "TRUE" | "yes")
 }
 
 fn text(tag: &Tag, key: ItemKey) -> Option<String> {
@@ -293,6 +312,48 @@ fn codec_from_extension(path: &Path) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A FLAC file with no audio frames: STREAMINFO and Vorbis comments.
+    fn flac(path: &Path, comments: &[&str]) {
+        let mut b = b"fLaC".to_vec();
+        b.extend_from_slice(&[0, 0, 0, 34]); // STREAMINFO
+        b.extend_from_slice(&4096u16.to_be_bytes());
+        b.extend_from_slice(&4096u16.to_be_bytes());
+        b.extend_from_slice(&[0; 6]); // frame sizes unknown
+        let packed: u64 = (44_100 << 44) | (1 << 41) | (15 << 36); // 2 ch, 16 bit
+        b.extend_from_slice(&packed.to_be_bytes());
+        b.extend_from_slice(&[0; 16]); // MD5
+        let mut vc = Vec::new();
+        vc.extend_from_slice(&4u32.to_le_bytes());
+        vc.extend_from_slice(b"test");
+        vc.extend_from_slice(&(comments.len() as u32).to_le_bytes());
+        for c in comments {
+            vc.extend_from_slice(&(c.len() as u32).to_le_bytes());
+            vc.extend_from_slice(c.as_bytes());
+        }
+        b.push(0x80 | 4); // last block: VORBIS_COMMENT
+        b.extend_from_slice(&(vc.len() as u32).to_be_bytes()[1..]);
+        b.extend_from_slice(&vc);
+        std::fs::write(path, b).unwrap();
+    }
+
+    #[test]
+    fn reads_preemphasis_from_flac() {
+        let dir = tempfile::tempdir().unwrap();
+        let flagged = dir.path().join("a.flac");
+        flac(&flagged, &["TITLE=Flagged", "PREEMPHASIS=1"]);
+        let plain = dir.path().join("b.flac");
+        flac(&plain, &["TITLE=Plain"]);
+
+        let t = read_path(&flagged);
+        assert_eq!(t.error, None);
+        assert_eq!(t.title, "Flagged");
+        assert_eq!(t.stream.codec, "FLAC");
+        assert!(t.preemphasis);
+        let t = read_path(&plain);
+        assert_eq!(t.title, "Plain");
+        assert!(!t.preemphasis);
+    }
 
     #[test]
     fn reads_dsf_header() {

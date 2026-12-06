@@ -17,6 +17,7 @@ use gstreamer::prelude::*;
 use gstreamer_audio as gst_audio;
 use gstreamer_audio::prelude::*;
 
+use crate::deemphasis::Deemphasis;
 use crate::format::Verdict;
 use crate::output::{self, Output, ReplayGain};
 use crate::queue::{Queue, Repeat};
@@ -78,6 +79,7 @@ struct Pipeline {
 struct Inner {
     output: RefCell<Output>,
     replaygain: Cell<ReplayGain>,
+    deemphasis: Arc<Deemphasis>,
     pipeline: RefCell<Option<Pipeline>>,
     shared: Arc<Mutex<Shared>>,
     state: Cell<PlayState>,
@@ -119,6 +121,7 @@ impl Engine {
         let engine = Self(Rc::new(Inner {
             output: RefCell::new(output),
             replaygain: Cell::new(replaygain),
+            deemphasis: Arc::default(),
             pipeline: RefCell::new(None),
             shared: Arc::default(),
             state: Cell::new(PlayState::Stopped),
@@ -147,7 +150,7 @@ impl Engine {
         }
         let output = self.0.output.borrow().clone();
         let playbin = gst::ElementFactory::make("playbin3").build()?;
-        let sink_bin = output::build(&output, self.0.replaygain.get())?;
+        let sink_bin = output::build(&output, self.0.replaygain.get(), &self.0.deemphasis)?;
         playbin.set_property("audio-sink", &sink_bin.bin);
         // Bit-perfect: no soft volume and no converters added by playsink.
         playbin.set_property_from_str(
@@ -573,6 +576,20 @@ impl Engine {
         Ok(())
     }
 
+    /// Undo pre-emphasis on tracks tagged with it. Takes effect at once,
+    /// mid-track, so the two can be compared.
+    pub fn set_deemphasis(&self, on: bool) {
+        self.0.deemphasis.set_enabled(on);
+        // Re-measure so the signal path shows the change.
+        if self.state() != PlayState::Stopped {
+            self.sample_signal_path();
+        }
+    }
+
+    pub fn deemphasis(&self) -> bool {
+        self.0.deemphasis.enabled()
+    }
+
     // ---- signal path ----
 
     pub fn signal_path(&self) -> SignalPath {
@@ -612,6 +629,12 @@ impl Engine {
                 if *x == format::Conversion::FloatSource {
                     *x = format::Conversion::DsdToPcm { rate: s.rate };
                 }
+            }
+        }
+        if self.0.deemphasis.applied() {
+            match &mut verdict {
+                Some(Verdict::Converted(c)) => c.push(format::Conversion::Deemphasised),
+                v => *v = Some(Verdict::Converted(vec![format::Conversion::Deemphasised])),
             }
         }
         SignalPath {
@@ -717,8 +740,11 @@ impl Engine {
                 self.emit(Event::Ended);
             }
             MessageView::Error(e) => {
-                let text = e.error().to_string();
-                let hint = if text.contains("busy") {
+                let err = e.error();
+                let text = err.to_string();
+                // Match the error code, not the message: GStreamer translates
+                // the message. alsasink raises RESOURCE/BUSY on EBUSY.
+                let hint = if err.matches(gst::ResourceError::Busy) {
                     " — another program (usually PipeWire) holds the device"
                 } else {
                     ""

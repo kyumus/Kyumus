@@ -83,6 +83,7 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
             .build(),
     );
     info.append(&badges(&d));
+    info.append(&crate::user_tags_ui::album_row(ctx, a.id));
     info.append(&play_buttons());
 
     let hero = gtk::Box::builder()
@@ -121,6 +122,7 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
             .map(|v| v.tracks.first().map(|t| t.path.clone()))
             .collect(),
     );
+    let discogs = crate::discogs_ui::Card::new(ctx, &format!("{} {}", a.artist, a.title));
     let details = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::None)
         .css_classes(["boxed-list"])
@@ -143,8 +145,10 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
         let booklet_box = booklet_box.clone();
         let details = details.clone();
         let first_tracks = first_tracks.clone();
+        let discogs = discogs.clone();
         move |i: usize| {
             shown.set(i);
+            discogs.set_release(first_tracks.get(i).cloned().flatten());
             if let Some(Some(t)) = first_tracks.get(i) {
                 show_release_details(&details, t.clone());
             }
@@ -189,6 +193,7 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
     }
     show_variant(0);
     content.append(&tracks);
+    content.append(discogs.widget());
     content.append(&details);
     content.append(&footer);
 
@@ -359,6 +364,18 @@ fn artist_links(ctx: &Ctx, d: &AlbumDetail) -> gtk::Widget {
         row.append(&button);
     }
     row.upcast()
+}
+
+/// Marks a track mastered with pre-emphasis.
+fn preemphasis_badge() -> gtk::Label {
+    gtk::Label::builder()
+        .label(tr("Pre-emphasis"))
+        .valign(gtk::Align::Center)
+        .css_classes(["quality-badge", "outline"])
+        .tooltip_text(tr(
+            "Mastered with pre-emphasis. Preferences → Playback can undo it while playing.",
+        ))
+        .build()
 }
 
 fn badges(d: &AlbumDetail) -> gtk::Box {
@@ -752,6 +769,9 @@ fn track_list(
             );
         }
         row.append(&names);
+        if t.preemphasis {
+            row.append(&preemphasis_badge());
+        }
         let q = &t.quality;
         let quality = gtk::Label::builder()
             .label(format::short_quality(q))
@@ -780,10 +800,15 @@ fn track_list(
             // Read as "3. Home, 3:08", not as its tooltip.
             r.update_property(&[
                 gtk::accessible::Property::Label(&format!(
-                    "{}{}, {}",
+                    "{}{}, {}{}",
                     t.track.map(|n| format!("{n}. ")).unwrap_or_default(),
                     t.title,
-                    format::track_time(t.duration_ms)
+                    format::track_time(t.duration_ms),
+                    if t.preemphasis {
+                        format!(", {}", tr("pre-emphasis"))
+                    } else {
+                        String::new()
+                    }
                 )),
                 gtk::accessible::Property::Description("Play"),
             ]);

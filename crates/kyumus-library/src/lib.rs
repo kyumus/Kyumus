@@ -13,6 +13,7 @@ mod query;
 mod scan;
 mod schema;
 mod tags;
+mod user_tags;
 mod watch;
 
 use std::collections::HashSet;
@@ -37,6 +38,7 @@ pub use query::{
 };
 pub use scan::{Phase, Progress, ScanReport};
 pub use tags::{ScannedTrack, StreamInfo, read_path};
+pub use user_tags::{TagSummary, UserTag};
 pub use watch::Watcher;
 
 #[derive(Debug, thiserror::Error)]
@@ -51,6 +53,8 @@ pub enum Error {
     Notify(#[from] notify::Error),
     #[error("path is not valid UTF-8: {}", .0.display())]
     NonUtf8Path(PathBuf),
+    #[error("{0}")]
+    Invalid(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

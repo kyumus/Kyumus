@@ -113,6 +113,8 @@ pub enum Conversion {
     DsdToPcm {
         rate: u32,
     },
+    /// Pre-emphasis undone: the samples are filtered.
+    Deemphasised,
 }
 
 impl fmt::Display for Conversion {
@@ -126,6 +128,7 @@ impl fmt::Display for Conversion {
             Self::DsdToPcm { rate } => {
                 write!(f, "DSD converted to PCM at {} kHz", *rate as f64 / 1000.0)
             }
+            Self::Deemphasised => write!(f, "pre-emphasis undone"),
         }
     }
 }

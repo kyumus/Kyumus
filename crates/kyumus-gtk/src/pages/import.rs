@@ -391,6 +391,10 @@ struct Choice {
     existing: Option<AlbumDetail>,
     action: Cell<Existing>,
     dest: gtk::Label,
+    /// Personal tags to give it, and their chips.
+    tags: Rc<RefCell<Vec<String>>>,
+    tag_row: adw::WrapBox,
+    discogs: crate::discogs_ui::Card,
 }
 
 /// Open `path`, show what's in it and where it will go, and import on
@@ -582,7 +586,16 @@ fn preview_with(ctx: &Ctx, path: PathBuf, rip: bool) {
                         Some(id) => lib.album(id)?,
                         None => None,
                     };
-                    out.push((a, existing));
+                    // A copy of an album already tagged starts with its tags.
+                    let tags = match &existing {
+                        Some(e) => lib
+                            .album_user_tags(e.summary.id)?
+                            .into_iter()
+                            .map(|t| t.name)
+                            .collect(),
+                        None => Vec::new(),
+                    };
+                    out.push((a, existing, tags));
                 }
                 Ok((src, Ok(out)))
             })
@@ -624,12 +637,21 @@ fn preview_with(ctx: &Ctx, path: PathBuf, rip: bool) {
             .margin_start(18)
             .margin_end(18)
             .build();
-        for (album, existing) in albums {
+        for (album, existing, tags) in albums {
+            let (tag_row, tags) = crate::user_tags_ui::pending_row(&ctx, tags);
+            let discogs = crate::discogs_ui::Card::new(
+                &ctx,
+                &format!("{} {}", album.group.artist_display, album.group.title),
+            );
+            discogs.set_release(album.tracks.first().map(|t| PathBuf::from(&t.path_str)));
             let choice = Rc::new(Choice {
                 album,
                 existing,
                 action: Cell::new(Existing::KeepBoth),
                 dest: gtk::Label::new(None),
+                tags,
+                tag_row,
+                discogs,
             });
             body.append(&album_card(&choice, &root, &naming));
             choices.borrow_mut().push(choice);
@@ -675,14 +697,16 @@ fn preview_with(ctx: &Ctx, path: PathBuf, rip: bool) {
         let Some(src) = source.borrow_mut().take() else {
             return;
         };
-        let work: Vec<(Plan, Vec<PathBuf>, String, String)> = choices
+        type Work = (Plan, Vec<PathBuf>, String, String, Vec<String>);
+        let work: Vec<Work> = choices
             .borrow()
             .iter()
             .filter(|c| c.action.get() != Existing::Skip)
             .map(|c| {
                 let (p, replace) = plan_for(c, &src_root(&ctx), &naming);
                 let title = format!("{} — {}", c.album.group.artist_display, c.album.group.title);
-                (p, replace, title, c.album.group.key.clone())
+                let tags = c.tags.borrow().clone();
+                (p, replace, title, c.album.group.key.clone(), tags)
             })
             .collect();
         let mode = match src.kind {
@@ -718,7 +742,7 @@ fn preview_with(ctx: &Ctx, path: PathBuf, rip: bool) {
                 .spawn_blocking(move || {
                     let mut done = Vec::new();
                     let n = work.len().max(1);
-                    for (k, (p, mut replace, title, key)) in work.into_iter().enumerate() {
+                    for (k, (p, mut replace, title, key, tags)) in work.into_iter().enumerate() {
                         let tx = tx.clone();
                         // The zip goes to the trash with the last album, so
                         // undoing that import brings it back.
@@ -737,7 +761,19 @@ fn preview_with(ctx: &Ctx, path: PathBuf, rip: bool) {
                                 // rescan drops the old copy's tracks.
                                 let mut dirs = vec![p.album_dir.clone()];
                                 dirs.extend(j.trashed());
-                                done.push((dirs, title, key, j.moves()));
+                                let files: Vec<(PathBuf, PathBuf)> = p
+                                    .files
+                                    .iter()
+                                    .map(|f| (f.src.clone(), f.dst.clone()))
+                                    .collect();
+                                done.push(Done {
+                                    dirs,
+                                    title,
+                                    key,
+                                    moves: j.moves(),
+                                    tags: (p.album_dir.clone(), tags),
+                                    files,
+                                });
                             }
                             Err(e) => {
                                 src.discard();
@@ -769,18 +805,44 @@ fn preview_with(ctx: &Ctx, path: PathBuf, rip: bool) {
             if done.is_empty() {
                 return;
             }
-            let dirs: Vec<PathBuf> = done.iter().flat_map(|(d, ..)| d.iter().cloned()).collect();
-            let titles: Vec<String> = done.iter().map(|(_, t, ..)| t.clone()).collect();
+            let dirs: Vec<PathBuf> = done.iter().flat_map(|d| d.dirs.iter().cloned()).collect();
+            let titles: Vec<String> = done.iter().map(|d| d.title.clone()).collect();
             let moves: Vec<(PathBuf, PathBuf)> =
-                done.iter().flat_map(|(.., m)| m.iter().cloned()).collect();
-            let keys: Vec<String> = done.into_iter().map(|(_, _, k, _)| k).collect();
-            if !moves.is_empty() {
-                let db = ctx.db.clone();
+                done.iter().flat_map(|d| d.moves.iter().cloned()).collect();
+            let files: Vec<(PathBuf, PathBuf)> =
+                done.iter().flat_map(|d| d.files.iter().cloned()).collect();
+            crate::discogs_ui::carry_over(&files);
+            let tags: Vec<(PathBuf, Vec<String>)> = done
+                .iter()
+                .filter(|d| !d.tags.1.is_empty())
+                .map(|d| d.tags.clone())
+                .collect();
+            let keys: Vec<String> = done.into_iter().map(|d| d.key).collect();
+            {
+                // Tags go on before the scan, so it fingerprints the folders.
+                let ctx = ctx.clone();
                 glib::spawn_future_local(async move {
-                    let _ = db.write(move |lib| lib.relink(&moves)).await;
+                    if !moves.is_empty() {
+                        let _ = ctx.db.write(move |lib| lib.relink(&moves)).await;
+                    }
+                    if !tags.is_empty() {
+                        let tagged = ctx
+                            .db
+                            .write(move |lib| {
+                                for (dir, names) in &tags {
+                                    lib.tag_dirs(std::slice::from_ref(dir), names)?;
+                                }
+                                Ok(())
+                            })
+                            .await;
+                        match tagged {
+                            Ok(()) => ctx.tags_changed(),
+                            Err(e) => ctx.error("Could not tag the imported albums", &e),
+                        }
+                    }
+                    ctx.scanner.send(Command::ScanPaths(dirs));
                 });
             }
-            ctx.scanner.send(Command::ScanPaths(dirs));
             ctx.toast(&if titles.len() == 1 {
                 crate::i18n::trf("Imported {0}", &[("0", &titles[0])])
             } else {
@@ -793,6 +855,19 @@ fn preview_with(ctx: &Ctx, path: PathBuf, rip: bool) {
             open_when_indexed(&ctx, keys);
         });
     });
+}
+
+/// One album imported.
+struct Done {
+    /// Its folder, and any folders of a copy it replaced.
+    dirs: Vec<PathBuf>,
+    title: String,
+    key: String,
+    moves: Vec<(PathBuf, PathBuf)>,
+    /// Its folder and the personal tags to give it.
+    tags: (PathBuf, Vec<String>),
+    /// Every file, from where it was to where it went.
+    files: Vec<(PathBuf, PathBuf)>,
 }
 
 fn bar_of(stack: &gtk::Stack) -> Option<gtk::ProgressBar> {
@@ -933,6 +1008,8 @@ fn album_card(c: &Rc<Choice>, root: &Path, naming: &Rc<Naming>) -> gtk::Box {
     info.append(&title);
     info.append(&artist);
     info.append(&meta);
+    c.tag_row.set_margin_top(6);
+    info.append(&c.tag_row);
     top.append(&cover);
     top.append(&info);
     card.append(&top);
@@ -1021,6 +1098,7 @@ fn album_card(c: &Rc<Choice>, root: &Path, naming: &Rc<Naming>) -> gtk::Box {
     card.append(&dest_title);
     card.append(&c.dest);
     show_dest(c, root, naming);
+    card.append(c.discogs.widget());
 
     let tracks = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::None)

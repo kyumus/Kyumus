@@ -70,7 +70,14 @@ pub fn page(ctx: &Ctx) -> adw::NavigationPage {
         (
             "Format",
             false,
-            |t| format::short_quality(&t.quality),
+            |t| {
+                let q = format::short_quality(&t.quality);
+                if t.preemphasis {
+                    crate::i18n::trf("{q} · Pre-emphasis", &[("q", &q)])
+                } else {
+                    q
+                }
+            },
             |a, b| {
                 by_key(a, b, |t| {
                     (

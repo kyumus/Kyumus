@@ -32,6 +32,8 @@ pub enum AlbumScope {
     /// Albums with at least one track by the composer.
     Composer(i64),
     Genre(i64),
+    /// Albums with the personal tag.
+    UserTag(i64),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -122,6 +124,8 @@ pub struct TrackListRow {
     pub track: Option<u32>,
     pub duration_ms: u64,
     pub quality: Quality,
+    /// Mastered with pre-emphasis (tagged `PREEMPHASIS=1`).
+    pub preemphasis: bool,
 }
 
 /// Everything the player shows about a queued track.
@@ -193,7 +197,7 @@ const BEST_IS_HI_RES: &str =
 /// artist or genre), how many albums it has and its newest album's cover.
 /// `pairs` must select `(owner, album)` rows. One pass, no per-owner
 /// subqueries, which matters at 100k tracks.
-fn owners_with_art(pairs: &str) -> String {
+pub(crate) fn owners_with_art(pairs: &str) -> String {
     format!(
         "WITH p AS (SELECT DISTINCT owner, album FROM ({pairs})),
               counts AS (SELECT owner, COUNT(*) AS n FROM p GROUP BY owner),
@@ -244,6 +248,15 @@ impl Library {
                                 JOIN tracks t ON t.id = ta.track_id
                                 JOIN variants v ON v.id = t.variant_id
                                WHERE ta.artist_id = ?1 AND ta.role = 1)"
+                        .into(),
+                );
+                Some(id)
+            }
+            AlbumScope::UserTag(id) => {
+                conds.push(
+                    "a.id IN (SELECT v.album_id FROM variants v
+                                JOIN user_tag_dirs d ON d.dir = v.dir
+                               WHERE d.tag_id = ?1)"
                         .into(),
                 );
                 Some(id)
@@ -445,7 +458,8 @@ impl Library {
     pub fn track_list(&self, offset: u32, limit: Option<u32>) -> Result<Vec<TrackListRow>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT t.id, t.title, t.artist_display, a.id, a.title, a.artist_display, a.year,
-                    t.disc, t.track, t.duration_ms, t.codec, t.lossless, t.sample_rate, t.bit_depth
+                    t.disc, t.track, t.duration_ms, t.codec, t.lossless, t.sample_rate, t.bit_depth,
+                    t.preemphasis
                FROM albums a
                JOIN tracks t ON t.variant_id = a.best_variant_id
               ORDER BY a.sort_artist, a.year, a.sort_title, a.id, t.disc, t.track, t.path
@@ -546,6 +560,7 @@ fn track_list_row(r: &Row) -> rusqlite::Result<TrackListRow> {
             sample_rate: r.get(12)?,
             bit_depth: r.get(13)?,
         },
+        preemphasis: r.get(14)?,
     })
 }
 

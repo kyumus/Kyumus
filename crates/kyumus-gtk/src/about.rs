@@ -58,6 +58,12 @@ pub fn show(ctx: &Ctx) {
             .debug_info(debug)
             .debug_info_filename("kyumus-diagnostics.txt")
             .build();
+        dialog.add_legal_section(
+            "Discogs",
+            None,
+            gtk::License::Custom,
+            Some(&tr(crate::discogs_ui::NOTICE)),
+        );
         if let Some((version, notes)) = release_notes() {
             dialog.set_release_notes_version(version);
             dialog.set_release_notes(notes);

@@ -6,7 +6,7 @@ members = ["crates/*"]
 version = "1.0.1"
 edition = "2024"
 license = "GPL-3.0-or-later"
-rust-version = "1.90"
+rust-version = "1.95"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

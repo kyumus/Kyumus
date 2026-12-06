@@ -475,6 +475,43 @@ pub fn release(id: &str, disc: &Disc) -> Result<AlbumMeta> {
 
 /// The MusicBrainz page for adding this disc to a release, prefilled with
 /// its TOC. Kyumus only opens it; the user submits.
+/// The Discogs release a MusicBrainz release links to, if it has a link.
+/// Sends only the release ID.
+pub fn discogs_release(id: &str) -> Result<Option<u64>> {
+    #[derive(Deserialize, Default)]
+    #[serde(default)]
+    struct Links {
+        relations: Vec<Link>,
+    }
+    #[derive(Deserialize, Default)]
+    #[serde(default)]
+    struct Link {
+        url: Option<Url>,
+    }
+    #[derive(Deserialize, Default)]
+    #[serde(default)]
+    struct Url {
+        resource: String,
+    }
+    let Some(body) = get(&format!("release/{id}"), &[("inc", "url-rels")])? else {
+        return Ok(None);
+    };
+    let links: Links = parse(&body)?;
+    Ok(links
+        .relations
+        .iter()
+        .filter_map(|r| r.url.as_ref())
+        .find_map(|u| discogs_release_id(&u.resource)))
+}
+
+/// `https://www.discogs.com/release/1873013` (or `/release/1873013-Title`) → 1873013.
+fn discogs_release_id(url: &str) -> Option<u64> {
+    let rest = url.split_once("discogs.com/")?.1;
+    let rest = rest.strip_prefix("release/")?;
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    digits.parse().ok()
+}
+
 pub fn submit_url(disc: &Disc) -> String {
     format!(
         "https://musicbrainz.org/cdtoc/attach?id={}&tracks={}&toc={}",
@@ -487,6 +524,23 @@ pub fn submit_url(disc: &Disc) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_discogs_links() {
+        assert_eq!(
+            discogs_release_id("https://www.discogs.com/release/1873013"),
+            Some(1873013)
+        );
+        assert_eq!(
+            discogs_release_id("https://www.discogs.com/release/42-Some-Title"),
+            Some(42)
+        );
+        assert_eq!(
+            discogs_release_id("https://www.discogs.com/master/10362"),
+            None
+        );
+        assert_eq!(discogs_release_id("https://example.com/release/1"), None);
+    }
 
     #[test]
     fn parses_a_release_with_credits() {

@@ -32,6 +32,7 @@ pub fn count(n: u32, noun: &str) -> String {
         "day" => ntr("{n} day", "{n} days", n),
         "file" => ntr("{n} file", "{n} files", n),
         "genre" => ntr("{n} genre", "{n} genres", n),
+        "tag" => ntr("{n} tag", "{n} tags", n),
         "movement" => ntr("{n} movement", "{n} movements", n),
         "recording" => ntr("{n} recording", "{n} recordings", n),
         "track" => ntr("{n} track", "{n} tracks", n),

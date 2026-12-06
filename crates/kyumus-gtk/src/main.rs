@@ -16,6 +16,7 @@ mod covers;
 mod ctx;
 mod db;
 mod diag;
+mod discogs_ui;
 mod edit;
 mod format;
 mod i18n;
@@ -28,6 +29,7 @@ mod player_ui;
 mod prefs;
 mod prefs_organise;
 mod shortcuts;
+mod user_tags_ui;
 mod widgets;
 mod window;
 
@@ -203,6 +205,9 @@ fn script(win: Rc<window::Window>, open: Vec<String>, shot: Option<PathBuf>) {
             let id = arg.parse::<i64>().ok();
             match (kind, id) {
                 ("album", Some(id)) => ctx::open_album(&win.ctx, id),
+                ("user-tag", Some(id)) => {
+                    crate::user_tags_ui::open_tag(&win.ctx, id, &format!("Tag {id}"))
+                }
                 ("fly", Some(id)) => {
                     // As if the first cover on the page were clicked.
                     if let Some(c) = win
