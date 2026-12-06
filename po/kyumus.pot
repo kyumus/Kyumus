@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kyumus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-06 13:46+0000\n"
+"POT-Creation-Date: 2026-12-06 15:49+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -189,14 +189,14 @@ msgid ""
 "sound server is holding it: pause other audio or pick a different device."
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/albums.rs:18 crates/kyumus-gtk/src/cd_ui.rs:581
-#: crates/kyumus-gtk/src/cd_ui.rs:597
+#: crates/kyumus-gtk/src/pages/albums.rs:18 crates/kyumus-gtk/src/cd_ui.rs:648
+#: crates/kyumus-gtk/src/cd_ui.rs:664
 msgid "Artist"
 msgstr ""
 
 #: crates/kyumus-gtk/src/pages/albums.rs:19
 #: crates/kyumus-gtk/src/pages/playlists.rs:1004
-#: crates/kyumus-gtk/src/cd_ui.rs:580
+#: crates/kyumus-gtk/src/cd_ui.rs:647
 msgid "Title"
 msgstr ""
 
@@ -254,7 +254,7 @@ msgid ""
 msgstr ""
 
 #: crates/kyumus-gtk/src/ctx.rs:159 crates/kyumus-gtk/src/edit.rs:487
-#: crates/kyumus-gtk/src/cd_ui.rs:1142
+#: crates/kyumus-gtk/src/cd_ui.rs:1209
 msgid "Close"
 msgstr ""
 
@@ -571,7 +571,7 @@ msgstr ""
 msgid "Lyrics Unavailable"
 msgstr ""
 
-#: crates/kyumus-gtk/src/lyrics_ui.rs:385 crates/kyumus-gtk/src/cd_ui.rs:569
+#: crates/kyumus-gtk/src/lyrics_ui.rs:385 crates/kyumus-gtk/src/cd_ui.rs:636
 #: crates/kyumus-gtk/src/discogs_ui.rs:311
 #: crates/kyumus-gtk/src/discogs_ui.rs:525
 msgid "Try Again"
@@ -596,7 +596,7 @@ msgstr ""
 #: crates/kyumus-gtk/src/pages/playlists.rs:920
 #: crates/kyumus-gtk/src/pages/playlists.rs:965
 #: crates/kyumus-gtk/src/pages/playlists.rs:1107
-#: crates/kyumus-gtk/src/cd_ui.rs:499
+#: crates/kyumus-gtk/src/cd_ui.rs:565
 msgid "Cancel"
 msgstr ""
 
@@ -614,7 +614,7 @@ msgid "These Files Can't Be Edited"
 msgstr ""
 
 #: crates/kyumus-gtk/src/edit.rs:229 crates/kyumus-gtk/src/edit.rs:564
-#: crates/kyumus-gtk/src/cd_ui.rs:578
+#: crates/kyumus-gtk/src/cd_ui.rs:645
 msgid "Album"
 msgstr ""
 
@@ -625,7 +625,7 @@ msgstr ""
 
 #: crates/kyumus-gtk/src/edit.rs:244 crates/kyumus-gtk/src/edit.rs:586
 #: crates/kyumus-gtk/src/pages/tracks.rs:168 crates/kyumus-gtk/src/window.rs:46
-#: crates/kyumus-gtk/src/cd_ui.rs:617
+#: crates/kyumus-gtk/src/cd_ui.rs:684
 msgid "Tracks"
 msgstr ""
 
@@ -886,7 +886,7 @@ msgstr ""
 msgid "Zips and folders of music you download appear here"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/import.rs:261 crates/kyumus-gtk/src/cd_ui.rs:723
+#: crates/kyumus-gtk/src/pages/import.rs:261 crates/kyumus-gtk/src/cd_ui.rs:790
 msgid "Import…"
 msgstr ""
 
@@ -1449,242 +1449,251 @@ msgstr ""
 msgid "reading CD-Text and track codes…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:394
+#: crates/kyumus-gtk/src/cd_ui.rs:379
+#, rust-format
+msgid "disc {n} of {total}"
+msgstr ""
+
+#: crates/kyumus-gtk/src/cd_ui.rs:383
+msgid "similar track layout"
+msgstr ""
+
+#: crates/kyumus-gtk/src/cd_ui.rs:460
 #, rust-format
 msgid "Accurate (matches {n} other rips)"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:399
+#: crates/kyumus-gtk/src/cd_ui.rs:465
 msgid "Verified by reading twice"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:400
+#: crates/kyumus-gtk/src/cd_ui.rs:466
 msgid "Not verified"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:428 crates/kyumus-gtk/src/cd_ui.rs:1158
+#: crates/kyumus-gtk/src/cd_ui.rs:494 crates/kyumus-gtk/src/cd_ui.rs:1225
 msgid "Show"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:501
+#: crates/kyumus-gtk/src/cd_ui.rs:567
 msgid "Rip"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:512
+#: crates/kyumus-gtk/src/cd_ui.rs:578
 msgid "Hide"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:513
+#: crates/kyumus-gtk/src/cd_ui.rs:579
 msgid "Keep ripping in the background"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:524
+#: crates/kyumus-gtk/src/cd_ui.rs:590
 msgid "Rip CD"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:534 crates/kyumus-gtk/src/cd_ui.rs:544
+#: crates/kyumus-gtk/src/cd_ui.rs:600 crates/kyumus-gtk/src/cd_ui.rs:610
 msgid "Look Up"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:537
+#: crates/kyumus-gtk/src/cd_ui.rs:603
 msgid "Find this disc on MusicBrainz"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:539
+#: crates/kyumus-gtk/src/cd_ui.rs:605
 msgid ""
 "Fills in the label, catalogue number, credits and cover, and checks the rip "
 "against AccurateRip. Only the disc's ID and track layout are sent."
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:551
+#: crates/kyumus-gtk/src/cd_ui.rs:617
 msgid "Release"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:561
+#: crates/kyumus-gtk/src/cd_ui.rs:628
 msgid "Add to MusicBrainz"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:582
+#: crates/kyumus-gtk/src/cd_ui.rs:649
 msgid "Release Date"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:583
+#: crates/kyumus-gtk/src/cd_ui.rs:650
 msgid "First Released"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:584
+#: crates/kyumus-gtk/src/cd_ui.rs:651
 msgid "Label"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:585
+#: crates/kyumus-gtk/src/cd_ui.rs:652
 msgid "Catalogue Number"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:586
+#: crates/kyumus-gtk/src/cd_ui.rs:653
 msgid "Barcode"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:587
+#: crates/kyumus-gtk/src/cd_ui.rs:654
 msgid "Country"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:588
+#: crates/kyumus-gtk/src/cd_ui.rs:655
 msgid "Edition"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:589
+#: crates/kyumus-gtk/src/cd_ui.rs:656
 msgid "Genre"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:596
+#: crates/kyumus-gtk/src/cd_ui.rs:663
 #, rust-format
 msgid "Track {n}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:635
+#: crates/kyumus-gtk/src/cd_ui.rs:702
 msgid "Ripping"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:642
+#: crates/kyumus-gtk/src/cd_ui.rs:709
 msgid "Read Offset"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:655
+#: crates/kyumus-gtk/src/cd_ui.rs:722
 #, rust-format
 msgid "Samples, for the {drive}. Confirmed."
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:659
+#: crates/kyumus-gtk/src/cd_ui.rs:726
 #, rust-format
 msgid "Samples, for the {drive}. Found from one disc so far."
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:662
+#: crates/kyumus-gtk/src/cd_ui.rs:729
 msgid "Not known yet: it will be measured if AccurateRip knows this disc"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:669
+#: crates/kyumus-gtk/src/cd_ui.rs:736
 msgid "Verification"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:670
+#: crates/kyumus-gtk/src/cd_ui.rs:737
 msgid "Each track is read twice and compared"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:718
+#: crates/kyumus-gtk/src/cd_ui.rs:785
 msgid "Rip Unverified Tracks Again"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:772
+#: crates/kyumus-gtk/src/cd_ui.rs:839
 msgid "Looking up the disc…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:803
+#: crates/kyumus-gtk/src/cd_ui.rs:870
 #, rust-format
 msgid ""
 "Against AccurateRip ({n} sets of results); tracks it doesn't match are read "
 "twice"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:809
+#: crates/kyumus-gtk/src/cd_ui.rs:876
 msgid ""
 "AccurateRip doesn't know this disc: each track is read twice and compared"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:815
+#: crates/kyumus-gtk/src/cd_ui.rs:882
 msgid "MusicBrainz doesn't know this disc"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:817
+#: crates/kyumus-gtk/src/cd_ui.rs:884
 msgid ""
 "Fill in the details below. Adding the disc to MusicBrainz helps the next "
 "person."
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:827
+#: crates/kyumus-gtk/src/cd_ui.rs:894
 msgid "None of these (use what's on the disc)"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:837
+#: crates/kyumus-gtk/src/cd_ui.rs:904
 msgid "Could not look the disc up"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:874
+#: crates/kyumus-gtk/src/cd_ui.rs:941
 msgid "Fetching the release's details…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:899
+#: crates/kyumus-gtk/src/cd_ui.rs:966
 msgid "Could not fetch the release"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:970
+#: crates/kyumus-gtk/src/cd_ui.rs:1037
 msgid "Ripping CD…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:973
+#: crates/kyumus-gtk/src/cd_ui.rs:1040
 msgid "Stop"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:976
+#: crates/kyumus-gtk/src/cd_ui.rs:1043
 msgid "Starting…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:980
+#: crates/kyumus-gtk/src/cd_ui.rs:1047
 msgid "Waiting"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:996
+#: crates/kyumus-gtk/src/cd_ui.rs:1063
 msgid "Add a music folder first: Kyumus files rips into it."
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:1010
+#: crates/kyumus-gtk/src/cd_ui.rs:1077
 msgid "Measuring the drive's read offset…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:1022
+#: crates/kyumus-gtk/src/cd_ui.rs:1089
 msgid "Fetching the cover and scans…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:1096
+#: crates/kyumus-gtk/src/cd_ui.rs:1163
 #, rust-format
 msgid "Reading track {n}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:1099
+#: crates/kyumus-gtk/src/cd_ui.rs:1166
 #, rust-format
 msgid "Reading track {n} again to check it"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:1106
+#: crates/kyumus-gtk/src/cd_ui.rs:1173
 #, rust-format
 msgid "Ripping track {n} of {total}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:1124
+#: crates/kyumus-gtk/src/cd_ui.rs:1191
 msgid "Saving"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:1147
+#: crates/kyumus-gtk/src/cd_ui.rs:1214
 msgid "CD ripped: ready to import"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:1149
+#: crates/kyumus-gtk/src/cd_ui.rs:1216
 msgid "Ripping stopped"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:1182
+#: crates/kyumus-gtk/src/cd_ui.rs:1249
 msgid "Ripped"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:1184
+#: crates/kyumus-gtk/src/cd_ui.rs:1251
 msgid "Every track is a verified copy of the disc."
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:1188
+#: crates/kyumus-gtk/src/cd_ui.rs:1255
 msgid "Ripped, with doubts"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:1190
+#: crates/kyumus-gtk/src/cd_ui.rs:1257
 #, rust-format
 msgid ""
 "One track couldn't be verified: the disc may be scratched or dirty. Clean it "
@@ -1695,12 +1704,12 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:1203
+#: crates/kyumus-gtk/src/cd_ui.rs:1270
 #, rust-format
 msgid "Ripping stopped: {e}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/cd_ui.rs:1254
+#: crates/kyumus-gtk/src/cd_ui.rs:1321
 msgid "Stopping…"
 msgstr ""
 

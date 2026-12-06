@@ -362,23 +362,89 @@ fn entry(title: &str) -> adw::EntryRow {
     adw::EntryRow::builder().title(title).build()
 }
 
+/// A release as two lines: what sets it apart from the other versions
+/// (date, country, label, catalogue number, barcode, format, edition), then
+/// its artist and title, which are usually the same for every version.
 fn describe(c: &Candidate) -> String {
-    let mut parts = vec![format!("{} — {}", c.artist, c.title)];
-    let extra: Vec<String> = [
+    let details: Vec<String> = [
         c.date.clone(),
         c.country.clone(),
         Some(c.labels.join(" / ")).filter(|s| !s.is_empty()),
         Some(c.catalog_numbers.join(" / ")).filter(|s| !s.is_empty()),
+        c.barcode.clone(),
+        c.format.clone(),
         c.edition.clone(),
-        (c.disc.1 > 1).then(|| format!("disc {} of {}", c.disc.0, c.disc.1)),
+        (c.disc.1 > 1).then(|| {
+            trf(
+                "disc {n} of {total}",
+                &[("n", &c.disc.0), ("total", &c.disc.1)],
+            )
+        }),
+        (!c.exact).then(|| tr("similar track layout")),
     ]
     .into_iter()
     .flatten()
     .collect();
-    if !extra.is_empty() {
-        parts.push(extra.join(", "));
+    let name = format!("{} — {}", c.artist, c.title);
+    if details.is_empty() {
+        name
+    } else {
+        format!("{}\n{name}", details.join(" · "))
     }
-    parts.join(" · ")
+}
+
+/// The release list's items: [`describe`]'s two lines, wrapped rather than
+/// cut off, so versions can be told apart.
+fn release_factory() -> gtk::SignalListItemFactory {
+    let factory = gtk::SignalListItemFactory::new();
+    factory.connect_setup(|_, item| {
+        let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
+            return;
+        };
+        let bx = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(2)
+            .margin_top(4)
+            .margin_bottom(4)
+            .build();
+        for class in ["", "dim-label"] {
+            let label = gtk::Label::builder()
+                .xalign(0.0)
+                .wrap(true)
+                .wrap_mode(gtk::pango::WrapMode::WordChar)
+                .width_chars(40)
+                .max_width_chars(60)
+                .build();
+            if !class.is_empty() {
+                label.add_css_class(class);
+            }
+            bx.append(&label);
+        }
+        item.set_child(Some(&bx));
+    });
+    factory.connect_bind(|_, item| {
+        let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
+            return;
+        };
+        let Some(text) = item
+            .item()
+            .and_downcast::<gtk::StringObject>()
+            .map(|s| s.string())
+        else {
+            return;
+        };
+        let Some(bx) = item.child() else { return };
+        let first = bx.first_child().and_downcast::<gtk::Label>();
+        let second = bx.last_child().and_downcast::<gtk::Label>();
+        let (Some(first), Some(second)) = (first, second) else {
+            return;
+        };
+        let (a, b) = text.split_once('\n').unwrap_or((text.as_str(), ""));
+        first.set_label(a);
+        second.set_label(b);
+        second.set_visible(!b.is_empty());
+    });
+    factory
 }
 
 enum Msg {
@@ -551,6 +617,7 @@ pub fn dialog_for(ctx: &Ctx, device: PathBuf, disc: Disc, only: Option<Vec<u8>>)
         .title(tr("Release"))
         .use_subtitle(true)
         .model(&releases)
+        .list_factory(&release_factory())
         .visible(false)
         .build();
     lookup.add(&release_row);
