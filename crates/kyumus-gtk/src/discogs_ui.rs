@@ -197,12 +197,42 @@ pub fn prefs_group(ctx: &Ctx) -> adw::PreferencesGroup {
 // ---- the album page ----
 
 thread_local! {
-    /// Reports fetched this run, by the first track of the copy checked.
-    /// Memory only, and dropped once six hours old.
-    static REPORTS: RefCell<HashMap<PathBuf, Report>> = RefCell::default();
+    /// Reports fetched this run, by what was checked (see [`key`]) and by
+    /// MusicBrainz release, so another copy of the release (a CD checked
+    /// before ripping, then its files) shows it too. Memory only, and
+    /// dropped once six hours old.
+    static REPORTS: RefCell<HashMap<String, Report>> = RefCell::default();
 }
 
-fn cached(key: &PathBuf) -> Option<Report> {
+/// What a card is about.
+#[derive(Clone, PartialEq, Eq)]
+enum Subject {
+    /// A copy in the library or being imported, by its first track, whose
+    /// tags identify the release.
+    Track(PathBuf),
+    /// A release chosen in the Rip dialog, before there are files.
+    Release(ReleaseIds),
+}
+
+fn key(s: &Subject) -> String {
+    match s {
+        Subject::Track(p) => file_key(p),
+        Subject::Release(ids) => match &ids.musicbrainz {
+            Some(m) => release_key(m),
+            None => format!("ids:{:?}:{:?}", ids.barcode, ids.catalogue_number),
+        },
+    }
+}
+
+fn file_key(p: &std::path::Path) -> String {
+    format!("file:{}", p.display())
+}
+
+fn release_key(musicbrainz: &str) -> String {
+    format!("mb:{musicbrainz}")
+}
+
+fn cached(key: &str) -> Option<Report> {
     REPORTS.with_borrow_mut(|m| {
         m.retain(|_, r| r.is_fresh());
         m.get(key).cloned()
@@ -214,8 +244,8 @@ fn cached(key: &PathBuf) -> Option<Report> {
 pub fn carry_over(files: &[(PathBuf, PathBuf)]) {
     REPORTS.with_borrow_mut(|m| {
         for (from, to) in files {
-            if let Some(r) = m.get(from).cloned() {
-                m.insert(to.clone(), r);
+            if let Some(r) = m.get(&file_key(from)).cloned() {
+                m.insert(file_key(to), r);
             }
         }
     });
@@ -229,10 +259,9 @@ type Action = Box<dyn Fn(&Card)>;
 pub struct Card {
     list: gtk::ListBox,
     ctx: Ctx,
-    /// The first track of the copy shown; its tags identify the release.
-    track: Rc<RefCell<Option<PathBuf>>>,
+    subject: Rc<RefCell<Option<Subject>>>,
     /// "Artist Title", to search the website by when nothing else works.
-    name: Rc<str>,
+    name: Rc<RefCell<String>>,
 }
 
 impl Card {
@@ -244,8 +273,8 @@ impl Card {
         Self {
             list,
             ctx: ctx.clone(),
-            track: Rc::default(),
-            name: name.into(),
+            subject: Rc::default(),
+            name: Rc::new(RefCell::new(name.to_owned())),
         }
     }
 
@@ -255,11 +284,48 @@ impl Card {
 
     /// Show the copy whose first track is `track`.
     pub fn set_release(&self, track: Option<PathBuf>) {
-        self.track.replace(track.clone());
-        match track.as_ref().and_then(cached) {
-            Some(r) => self.show_report(&r),
-            None => self.show_idle(),
+        self.set_subject(track.map(Subject::Track));
+    }
+
+    /// Show the release with these IDs (the Rip dialog's choice), called
+    /// `name`; hidden for none.
+    pub fn set_ids(&self, ids: Option<ReleaseIds>, name: &str) {
+        name.clone_into(&mut self.name.borrow_mut());
+        self.list.set_visible(ids.is_some());
+        self.set_subject(ids.map(Subject::Release));
+    }
+
+    fn set_subject(&self, subject: Option<Subject>) {
+        self.subject.replace(subject.clone());
+        if let Some(r) = subject.as_ref().and_then(|s| cached(&key(s))) {
+            return self.show_report(&r);
         }
+        self.show_idle();
+        // A copy of a release already checked, as a CD before ripping:
+        // found by the MusicBrainz release in its tags.
+        let Some(Subject::Track(track)) = subject else {
+            return;
+        };
+        if REPORTS.with_borrow(HashMap::is_empty) {
+            return;
+        }
+        let this = self.clone();
+        glib::spawn_future_local(async move {
+            let t = track.clone();
+            let Ok(id) = runtime()
+                .spawn_blocking(move || kyumus_import::tags::musicbrainz_release(&t))
+                .await
+            else {
+                return;
+            };
+            if *this.subject.borrow() != Some(Subject::Track(track.clone())) {
+                return;
+            }
+            if let Some(r) = id.and_then(|m| cached(&release_key(&m))) {
+                REPORTS.with_borrow_mut(|m| m.insert(file_key(&track), r.clone()));
+                this.show_report(&r);
+            }
+        });
     }
 
     fn clear(&self) {
@@ -314,7 +380,7 @@ impl Card {
 
     /// Look the copy up, or fetch release `id` the user picked.
     fn check(&self, id: Option<u64>) {
-        let Some(track) = self.track.borrow().clone() else {
+        let Some(subject) = self.subject.borrow().clone() else {
             return;
         };
         let this = self.clone();
@@ -331,10 +397,13 @@ impl Card {
                 }
             };
             this.show_busy();
-            let t = track.clone();
+            let s = subject.clone();
             let result = runtime()
                 .spawn_blocking(move || {
-                    let ids = kyumus_import::tags::release_ids(&t);
+                    let ids = match s {
+                        Subject::Track(t) => kyumus_import::tags::release_ids(&t),
+                        Subject::Release(ids) => ids,
+                    };
                     let outcome = match id {
                         Some(id) => {
                             discogs::report(&token, id).map(|r| Outcome::Found(Box::new(r)))
@@ -345,12 +414,17 @@ impl Card {
                 })
                 .await;
             // The page may have switched to another copy meanwhile.
-            if this.track.borrow().as_ref() != Some(&track) {
+            if this.subject.borrow().as_ref() != Some(&subject) {
                 return;
             }
             match result {
-                Ok((_, Ok(Outcome::Found(r)))) => {
-                    REPORTS.with_borrow_mut(|m| m.insert(track, (*r).clone()));
+                Ok((ids, Ok(Outcome::Found(r)))) => {
+                    REPORTS.with_borrow_mut(|m| {
+                        m.insert(key(&subject), (*r).clone());
+                        if let Some(mb) = &ids.musicbrainz {
+                            m.insert(release_key(mb), (*r).clone());
+                        }
+                    });
                     this.show_report(&r);
                 }
                 Ok((_, Ok(Outcome::Choose(c)))) => this.show_choices(&c),
@@ -478,10 +552,10 @@ impl Card {
         // Drop it from view once it's six hours old.
         let left = discogs::MAX_AGE.saturating_sub(r.fetched.elapsed());
         let this = self.clone();
-        let track = self.track.borrow().clone();
+        let subject = self.subject.borrow().clone();
         glib::timeout_add_local_once(left, move || {
-            if *this.track.borrow() == track {
-                this.set_release(track);
+            if *this.subject.borrow() == subject {
+                this.set_subject(subject);
             }
         });
     }
@@ -525,7 +599,7 @@ impl Card {
             Some((&tr("Try Again"), Box::new(|c: &Self| c.check(None)))),
         );
         let search = gtk::LinkButton::builder()
-            .uri(discogs::search_url(ids, &self.name))
+            .uri(discogs::search_url(ids, &self.name.borrow()))
             .label(tr("Search on Discogs"))
             .halign(gtk::Align::Start)
             .build();

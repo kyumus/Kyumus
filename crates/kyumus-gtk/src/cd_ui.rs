@@ -393,6 +393,19 @@ fn describe(c: &Candidate) -> String {
     }
 }
 
+/// What Discogs can find a release by.
+fn release_ids(m: &AlbumMeta) -> kyumus_import::discogs::ReleaseIds {
+    kyumus_import::discogs::ReleaseIds {
+        musicbrainz: m.musicbrainz.as_ref().map(|ids| ids.release.clone()),
+        barcode: m.barcode.clone(),
+        catalogue_number: m
+            .catalog_numbers
+            .first()
+            .filter(|c| !c.eq_ignore_ascii_case("none"))
+            .cloned(),
+    }
+}
+
 /// The release list's items: [`describe`]'s two lines, wrapped rather than
 /// cut off, so versions can be told apart.
 fn release_factory() -> gtk::SignalListItemFactory {
@@ -642,6 +655,13 @@ pub fn dialog_for(ctx: &Ctx, device: PathBuf, disc: Disc, only: Option<Vec<u8>>)
     lookup.add(&lookup_status);
     page.add(&lookup);
 
+    // How sought-after the chosen release is: checked before ripping.
+    let discogs = crate::discogs_ui::Card::new(ctx, "");
+    discogs.set_ids(None, "");
+    let collector = adw::PreferencesGroup::new();
+    collector.add(discogs.widget());
+    page.add(&collector);
+
     let album = adw::PreferencesGroup::builder().title(tr("Album")).build();
     let fields = Rc::new(Fields {
         title: entry(&tr("Title")),
@@ -821,9 +841,11 @@ pub fn dialog_for(ctx: &Ctx, device: PathBuf, disc: Disc, only: Option<Vec<u8>>)
         );
         let start = start.clone();
         let (retry, retry_release) = (retry.clone(), retry_release.clone());
+        let discogs = discogs.clone();
         move || {
             online.set(true);
             retry.set_visible(false);
+            discogs.set_ids(None, "");
             releases.splice(0, releases.n_items(), &[]);
             // Not until the details are in: they're what gets tagged.
             start.set_sensitive(false);
@@ -923,7 +945,9 @@ pub fn dialog_for(ctx: &Ctx, device: PathBuf, disc: Disc, only: Option<Vec<u8>>)
         let generation = Rc::new(Cell::new(0u32));
         let start = start.clone();
         let (retry, retry_release) = (retry.clone(), retry_release.clone());
+        let discogs = discogs.clone();
         release_row.connect_selected_notify(move |row| {
+            discogs.set_ids(None, "");
             retry.set_visible(false);
             let i = row.selected() as usize;
             let id = candidates.borrow().get(i).map(|c| c.id.clone());
@@ -947,6 +971,7 @@ pub fn dialog_for(ctx: &Ctx, device: PathBuf, disc: Disc, only: Option<Vec<u8>>)
             let start = start.clone();
             let (retry, retry_release) = (retry.clone(), retry_release.clone());
             let (lookup_status, lookup_spinner) = (lookup_status.clone(), lookup_spinner.clone());
+            let discogs = discogs.clone();
             glib::spawn_future_local(async move {
                 let r = runtime()
                     .spawn_blocking(move || musicbrainz::release(&id, &d))
@@ -960,6 +985,8 @@ pub fn dialog_for(ctx: &Ctx, device: PathBuf, disc: Disc, only: Option<Vec<u8>>)
                     Ok(Ok(m)) => {
                         lookup_status.set_visible(false);
                         fields.show(&m);
+                        discogs
+                            .set_ids(Some(release_ids(&m)), &format!("{} {}", m.artist, m.title));
                         meta.replace(m);
                     }
                     Ok(Err(e)) => {

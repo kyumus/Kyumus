@@ -27,7 +27,7 @@ const USER_AGENT: &str = concat!(
 pub const MAX_AGE: Duration = Duration::from_secs(6 * 60 * 60);
 
 /// What identifies the album's physical release, read from its tags.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ReleaseIds {
     pub musicbrainz: Option<String>,
     pub barcode: Option<String>,
