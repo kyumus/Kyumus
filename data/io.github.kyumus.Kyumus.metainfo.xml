@@ -48,23 +48,23 @@
   <screenshots>
     <screenshot type="default">
       <caption>Albums, cover first</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.1.0/data/screenshots/albums.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.1.1/data/screenshots/albums.png</image>
     </screenshot>
     <screenshot>
       <caption>An album, with its quality and the tracks' formats</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.1.0/data/screenshots/album.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.1.1/data/screenshots/album.png</image>
     </screenshot>
     <screenshot>
       <caption>Now playing, with synced lyrics</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.1.0/data/screenshots/now-playing.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.1.1/data/screenshots/now-playing.png</image>
     </screenshot>
     <screenshot>
       <caption>Playlists and smart playlists</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.1.0/data/screenshots/playlist.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.1.1/data/screenshots/playlist.png</image>
     </screenshot>
     <screenshot>
       <caption>The same album in the light style</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.1.0/data/screenshots/album-light.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.1.1/data/screenshots/album-light.png</image>
     </screenshot>
   </screenshots>
 
@@ -94,6 +94,16 @@
   </keywords>
 
   <releases>
+    <release version="1.1.1" date="2026-12-14">
+      <description>
+        <p>An equalizer.</p>
+        <ul>
+          <li>A 10-band equalizer with built-in presets. Drag each band's slider to set its gain, and right-click or long-press its frequency to move it. Changes are heard at once.</li>
+          <li>Open it from the new button in the player bar, which lights up while it's on, or from Preferences.</li>
+          <li>It works in Standard output. Rate-matched and Bit-perfect output send the music to your DAC unchanged, so there the equalizer is unavailable, with a link to the output settings.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.1.0" date="2026-12-06">
       <description>
         <p>Personal tags, collector interest from Discogs, and pre-emphasis.</p>
