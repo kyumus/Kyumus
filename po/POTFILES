@@ -10,6 +10,7 @@ crates/kyumus-gtk/src/about.rs
 crates/kyumus-gtk/src/prefs_organise.rs
 crates/kyumus-gtk/src/lyrics_ui.rs
 crates/kyumus-gtk/src/edit.rs
+crates/kyumus-gtk/src/equalizer_ui.rs
 crates/kyumus-gtk/src/format.rs
 crates/kyumus-gtk/src/pages/import.rs
 crates/kyumus-gtk/src/player_ui.rs

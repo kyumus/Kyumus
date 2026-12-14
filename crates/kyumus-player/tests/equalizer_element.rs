@@ -9,7 +9,9 @@ fn init() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         gst::init().unwrap();
-        gst::ElementFactory::make("equalizer-nbands").build().unwrap();
+        gst::ElementFactory::make("equalizer-nbands")
+            .build()
+            .unwrap();
     });
 }
 

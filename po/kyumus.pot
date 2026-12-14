@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kyumus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-06 16:01+0000\n"
+"POT-Creation-Date: 2026-12-14 15:48+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -141,7 +141,7 @@ msgid ""
 "title, album and length, nothing else."
 msgstr ""
 
-#: crates/kyumus-gtk/src/prefs.rs:166 crates/kyumus-gtk/src/player_ui.rs:239
+#: crates/kyumus-gtk/src/prefs.rs:166 crates/kyumus-gtk/src/player_ui.rs:280
 msgid "Lyrics"
 msgstr ""
 
@@ -153,19 +153,19 @@ msgstr ""
 msgid "Preferences"
 msgstr ""
 
-#: crates/kyumus-gtk/src/prefs.rs:252
+#: crates/kyumus-gtk/src/prefs.rs:253
 msgid ""
 "Plays through your desktop's sound server like other apps. The signal may be "
 "resampled or mixed; the player shows when it is."
 msgstr ""
 
-#: crates/kyumus-gtk/src/prefs.rs:257
+#: crates/kyumus-gtk/src/prefs.rs:258
 msgid ""
 "PipeWire can switch the device to each track's rate when its clock settings "
 "allow it."
 msgstr ""
 
-#: crates/kyumus-gtk/src/prefs.rs:263
+#: crates/kyumus-gtk/src/prefs.rs:264
 #, rust-format
 msgid ""
 "\n"
@@ -174,7 +174,7 @@ msgid ""
 "Hz. Clear clock.force-rate to let it follow the music."
 msgstr ""
 
-#: crates/kyumus-gtk/src/prefs.rs:269
+#: crates/kyumus-gtk/src/prefs.rs:270
 msgid ""
 "\n"
 "\n"
@@ -182,7 +182,7 @@ msgid ""
 "to clock.allowed-rates (e.g. 44100 48000 88200 96000 176400 192000)."
 msgstr ""
 
-#: crates/kyumus-gtk/src/prefs.rs:278
+#: crates/kyumus-gtk/src/prefs.rs:279
 #, rust-format
 msgid ""
 "Opens {device} exclusively. If it says the device is busy, the desktop's "
@@ -360,7 +360,7 @@ msgid "Play"
 msgstr ""
 
 #: crates/kyumus-gtk/src/pages/album.rs:434
-#: crates/kyumus-gtk/src/player_ui.rs:497
+#: crates/kyumus-gtk/src/player_ui.rs:538
 #: crates/kyumus-gtk/src/pages/playlists.rs:230
 #: crates/kyumus-gtk/src/pages/playlists.rs:234
 msgid "Shuffle"
@@ -749,6 +749,69 @@ msgstr ""
 msgid "Rename · {0}"
 msgstr ""
 
+#: crates/kyumus-gtk/src/equalizer_ui.rs:21
+msgid ""
+"Not available in Rate-matched or Bit-perfect output, which send the music to "
+"the DAC unchanged. Choose Standard output mode under Playback to use it."
+msgstr ""
+
+#: crates/kyumus-gtk/src/equalizer_ui.rs:33
+msgid "Custom"
+msgstr ""
+
+#: crates/kyumus-gtk/src/equalizer_ui.rs:59
+#: crates/kyumus-gtk/src/player_ui.rs:159
+msgid "Equalizer"
+msgstr ""
+
+#: crates/kyumus-gtk/src/equalizer_ui.rs:65
+#: crates/kyumus-gtk/src/player_ui.rs:1104
+msgid "Enable Equalizer"
+msgstr ""
+
+#: crates/kyumus-gtk/src/equalizer_ui.rs:80
+msgid "Status"
+msgstr ""
+
+#: crates/kyumus-gtk/src/equalizer_ui.rs:89
+#: crates/kyumus-gtk/src/player_ui.rs:1132
+msgid "Preset"
+msgstr ""
+
+#: crates/kyumus-gtk/src/equalizer_ui.rs:91
+msgid "Choose a built-in curve or Custom for your own settings"
+msgstr ""
+
+#: crates/kyumus-gtk/src/equalizer_ui.rs:128
+msgid "Bands"
+msgstr ""
+
+#: crates/kyumus-gtk/src/equalizer_ui.rs:130
+msgid ""
+"Drag sliders to adjust gain (dB). Right-click a frequency (Hz) to edit it."
+msgstr ""
+
+#: crates/kyumus-gtk/src/equalizer_ui.rs:146
+msgid "Presets"
+msgstr ""
+
+#: crates/kyumus-gtk/src/equalizer_ui.rs:153
+msgid "Reset to Flat"
+msgstr ""
+
+#: crates/kyumus-gtk/src/equalizer_ui.rs:215
+msgid "Apply a 10-band parametric equalizer to the output"
+msgstr ""
+
+#: crates/kyumus-gtk/src/equalizer_ui.rs:308
+msgid "Center Frequency (Hz)"
+msgstr ""
+
+#: crates/kyumus-gtk/src/equalizer_ui.rs:389
+#, rust-format
+msgid "{hz} Hz — right-click or long-press to edit"
+msgstr ""
+
 #: crates/kyumus-gtk/src/format.rs:29
 #, rust-format
 msgid "{n} album"
@@ -972,53 +1035,69 @@ msgstr ""
 msgid "  … {0} more"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:233
+#: crates/kyumus-gtk/src/player_ui.rs:155
+msgid "Equalizer (not available with this output mode)"
+msgstr ""
+
+#: crates/kyumus-gtk/src/player_ui.rs:157
+msgid "Equalizer (on)"
+msgstr ""
+
+#: crates/kyumus-gtk/src/player_ui.rs:274
 msgid "Queue"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:244
+#: crates/kyumus-gtk/src/player_ui.rs:285
 msgid "Clear"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:253
+#: crates/kyumus-gtk/src/player_ui.rs:294
 msgid "Save Queue as Playlist"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:821
+#: crates/kyumus-gtk/src/player_ui.rs:862
 #, rust-format
 msgid "Source  {s}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:825
+#: crates/kyumus-gtk/src/player_ui.rs:866
 #, rust-format
 msgid "Device  {f}  ({dev})"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:848
+#: crates/kyumus-gtk/src/player_ui.rs:889
 #, rust-format
 msgid "Converted: {0}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:859
+#: crates/kyumus-gtk/src/player_ui.rs:900
 #, rust-format
 msgid "{src} · Bit-perfect"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:864
+#: crates/kyumus-gtk/src/player_ui.rs:905
 #, rust-format
 msgid "{src} · Rate-matched"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:869
+#: crates/kyumus-gtk/src/player_ui.rs:910
 #, rust-format
 msgid "{src} · Unaltered"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:1045
+#: crates/kyumus-gtk/src/player_ui.rs:1172
+msgid "Output Settings…"
+msgstr ""
+
+#: crates/kyumus-gtk/src/player_ui.rs:1230
+msgid "Open Full Equalizer…"
+msgstr ""
+
+#: crates/kyumus-gtk/src/player_ui.rs:1249
 msgid "Play Next"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:1048
+#: crates/kyumus-gtk/src/player_ui.rs:1252
 #: crates/kyumus-gtk/src/pages/playlists.rs:197
 msgid "Add to Queue"
 msgstr ""

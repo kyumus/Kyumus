@@ -155,7 +155,12 @@ impl Engine {
         let output = self.0.output.borrow().clone();
         let equalizer = self.0.equalizer.borrow().clone();
         let playbin = gst::ElementFactory::make("playbin3").build()?;
-        let sink_bin = output::build(&output, self.0.replaygain.get(), &self.0.deemphasis, equalizer.as_ref())?;
+        let sink_bin = output::build(
+            &output,
+            self.0.replaygain.get(),
+            &self.0.deemphasis,
+            equalizer.as_ref(),
+        )?;
         playbin.set_property("audio-sink", &sink_bin.bin);
         // Bit-perfect: no soft volume and no converters added by playsink.
         playbin.set_property_from_str(
@@ -612,7 +617,13 @@ impl Engine {
     /// the standard mode chain. In bit-perfect modes this is a no-op.
     pub fn set_equalizer(&self, eq: Option<Equalizer>) -> Result<()> {
         let available = self.equalizer_available();
-        let was_enabled = self.0.equalizer.borrow().as_ref().map(|e| e.enabled).unwrap_or(false);
+        let was_enabled = self
+            .0
+            .equalizer
+            .borrow()
+            .as_ref()
+            .map(|e| e.enabled)
+            .unwrap_or(false);
         let will_be_enabled = eq.as_ref().map(|e| e.enabled).unwrap_or(false);
 
         self.0.equalizer.replace(eq);
@@ -634,10 +645,10 @@ impl Engine {
             // Equalizer stays enabled but bands changed: update live
             if let Some(pipeline) = self.0.pipeline.borrow().as_ref() {
                 // Find the equalizer element in the sink bin
-                if let Some(eq_elem) = pipeline.sink_bin.by_name(crate::equalizer::ELEMENT_NAME) {
-                    if let Some(ref eq) = *self.0.equalizer.borrow() {
-                        eq.configure_element(&eq_elem)?;
-                    }
+                if let Some(eq_elem) = pipeline.sink_bin.by_name(crate::equalizer::ELEMENT_NAME)
+                    && let Some(ref eq) = *self.0.equalizer.borrow()
+                {
+                    eq.configure_element(&eq_elem)?;
                 }
             }
         }
@@ -650,10 +661,10 @@ impl Engine {
             let mut guard = self.0.equalizer.borrow_mut();
             let eq = guard.get_or_insert_with(Equalizer::new);
             eq.set_band_gain(index, gain);
-            if let Some(pipeline) = self.0.pipeline.borrow().as_ref() {
-                if let Some(eq_elem) = pipeline.sink_bin.by_name(crate::equalizer::ELEMENT_NAME) {
-                    eq.update_band_gain(&eq_elem, index, gain);
-                }
+            if let Some(pipeline) = self.0.pipeline.borrow().as_ref()
+                && let Some(eq_elem) = pipeline.sink_bin.by_name(crate::equalizer::ELEMENT_NAME)
+            {
+                eq.update_band_gain(&eq_elem, index, gain);
             }
         }
     }
@@ -664,10 +675,10 @@ impl Engine {
             let mut guard = self.0.equalizer.borrow_mut();
             let eq = guard.get_or_insert_with(Equalizer::new);
             eq.set_band_frequency(index, frequency);
-            if let Some(pipeline) = self.0.pipeline.borrow().as_ref() {
-                if let Some(eq_elem) = pipeline.sink_bin.by_name(crate::equalizer::ELEMENT_NAME) {
-                    eq.update_band_frequency(&eq_elem, index);
-                }
+            if let Some(pipeline) = self.0.pipeline.borrow().as_ref()
+                && let Some(eq_elem) = pipeline.sink_bin.by_name(crate::equalizer::ELEMENT_NAME)
+            {
+                eq.update_band_frequency(&eq_elem, index);
             }
         }
     }
@@ -695,7 +706,12 @@ impl Engine {
     }
 
     pub fn equalizer_enabled(&self) -> bool {
-        self.0.equalizer.borrow().as_ref().map(|e| e.enabled).unwrap_or(false)
+        self.0
+            .equalizer
+            .borrow()
+            .as_ref()
+            .map(|e| e.enabled)
+            .unwrap_or(false)
     }
 
     // ---- signal path ----

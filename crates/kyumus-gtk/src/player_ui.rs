@@ -1106,9 +1106,7 @@ fn build_eq_popover(ctx: &Ctx, player: &Playback) -> gtk::Popover {
         .hexpand(true)
         .build();
     let syncing: Rc<Cell<bool>> = Rc::default();
-    let enabled_switch = gtk::Switch::builder()
-        .valign(gtk::Align::Center)
-        .build();
+    let enabled_switch = gtk::Switch::builder().valign(gtk::Align::Center).build();
     {
         let player = player.clone();
         let syncing = syncing.clone();
@@ -1213,7 +1211,10 @@ fn build_eq_popover(ctx: &Ctx, player: &Playback) -> gtk::Popover {
             syncing.set(false);
         }
     };
-    sync(&player.equalizer().unwrap_or_default(), player.equalizer_available());
+    sync(
+        &player.equalizer().unwrap_or_default(),
+        player.equalizer_available(),
+    );
     player.connect_equalizer(move |eq, available| {
         sync(eq, available);
         true

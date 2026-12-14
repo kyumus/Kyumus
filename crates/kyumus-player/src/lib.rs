@@ -21,7 +21,10 @@ mod signal;
 pub mod testsignal;
 
 pub use engine::{Engine, Event, PlayState, Track};
-pub use equalizer::{Band, Equalizer, Preset, ELEMENT_NAME, NUM_BANDS, DEFAULT_FREQUENCIES, GAIN_MIN, GAIN_MAX, FREQ_MIN, FREQ_MAX};
+pub use equalizer::{
+    Band, DEFAULT_FREQUENCIES, ELEMENT_NAME, Equalizer, FREQ_MAX, FREQ_MIN, GAIN_MAX, GAIN_MIN,
+    NUM_BANDS, Preset,
+};
 pub use format::{AudioFormat, Conversion, SampleFormat, Verdict};
 pub use output::{Output, ReplayGain};
 pub use queue::{Entry, Queue, Repeat};

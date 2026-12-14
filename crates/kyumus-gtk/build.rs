@@ -18,7 +18,11 @@ fn main() {
         .arg(&xml)
         .status()
         .expect("glib-compile-resources is needed to build kyumus-gtk (install GLib's development tools)");
-    assert!(status.success(), "glib-compile-resources failed on {}", xml.display());
+    assert!(
+        status.success(),
+        "glib-compile-resources failed on {}",
+        xml.display()
+    );
 
     println!("cargo::rerun-if-changed=resources");
 }

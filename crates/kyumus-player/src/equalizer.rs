@@ -78,7 +78,9 @@ impl Default for Band {
 /// Built-in equalizer presets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+#[derive(Default)]
 pub enum Preset {
+    #[default]
     Flat,
     BassBoost,
     TrebleBoost,
@@ -153,12 +155,6 @@ impl Preset {
     }
 }
 
-impl Default for Preset {
-    fn default() -> Self {
-        Preset::Flat
-    }
-}
-
 /// Full equalizer configuration.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -199,11 +195,9 @@ impl Equalizer {
             if self.preset.is_builtin() {
                 // Check if any band differs from the preset
                 let preset_bands = self.preset.bands();
-                let differs = self
-                    .bands
-                    .iter()
-                    .zip(preset_bands.iter())
-                    .any(|(a, b)| (a.gain - b.gain).abs() > 0.1 || (a.frequency - b.frequency).abs() > 0.5);
+                let differs = self.bands.iter().zip(preset_bands.iter()).any(|(a, b)| {
+                    (a.gain - b.gain).abs() > 0.1 || (a.frequency - b.frequency).abs() > 0.5
+                });
                 if differs {
                     self.preset = Preset::Custom;
                 }

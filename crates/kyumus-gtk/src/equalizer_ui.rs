@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use adw::prelude::*;
 use adw::{glib, gtk};
 use gtk::gdk;
-use kyumus_player::{Band, Equalizer, Preset, NUM_BANDS, FREQ_MIN, FREQ_MAX, GAIN_MIN, GAIN_MAX};
+use kyumus_player::{Band, Equalizer, FREQ_MAX, FREQ_MIN, GAIN_MAX, GAIN_MIN, NUM_BANDS, Preset};
 
 use crate::ctx::Ctx;
 use crate::i18n::{tr, trf};
@@ -17,9 +17,11 @@ use crate::playback::Playback;
 /// Why the equalizer can't be used, or None when it can.
 pub fn unavailable_reason(available: bool) -> Option<String> {
     (!available).then(|| {
-        tr("Not available in Rate-matched or Bit-perfect output, which send the \
+        tr(
+            "Not available in Rate-matched or Bit-perfect output, which send the \
             music to the DAC unchanged. Choose Standard output mode under \
-            Playback to use it.")
+            Playback to use it.",
+        )
     })
 }
 
@@ -75,9 +77,7 @@ pub fn page(ctx: &Ctx) -> adw::PreferencesPage {
         });
     }
 
-    let enable_group = adw::PreferencesGroup::builder()
-        .title(tr("Status"))
-        .build();
+    let enable_group = adw::PreferencesGroup::builder().title(tr("Status")).build();
     enable_group.add(&enabled_row);
     page.add(&enable_group);
 
@@ -87,7 +87,9 @@ pub fn page(ctx: &Ctx) -> adw::PreferencesPage {
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let preset_row = adw::ComboRow::builder()
         .title(tr("Preset"))
-        .subtitle(tr("Choose a built-in curve or Custom for your own settings"))
+        .subtitle(tr(
+            "Choose a built-in curve or Custom for your own settings",
+        ))
         .model(&gtk::StringList::new(&names))
         .build();
     {
@@ -124,7 +126,9 @@ pub fn page(ctx: &Ctx) -> adw::PreferencesPage {
 
     let bands_group = adw::PreferencesGroup::builder()
         .title(tr("Bands"))
-        .description(tr("Drag sliders to adjust gain (dB). Right-click a frequency (Hz) to edit it."))
+        .description(tr(
+            "Drag sliders to adjust gain (dB). Right-click a frequency (Hz) to edit it.",
+        ))
         .build();
 
     let bands_scroll = gtk::ScrolledWindow::builder()
@@ -167,8 +171,17 @@ pub fn page(ctx: &Ctx) -> adw::PreferencesPage {
 
     // Show the current state now, then follow every change, from this page
     // or from the player bar popover.
-    let view = PageView { enabled_row, preset_row, reset_button, bands, syncing };
-    view.sync(&player.equalizer().unwrap_or_default(), player.equalizer_available());
+    let view = PageView {
+        enabled_row,
+        preset_row,
+        reset_button,
+        bands,
+        syncing,
+    };
+    view.sync(
+        &player.equalizer().unwrap_or_default(),
+        player.equalizer_available(),
+    );
     let weak = page.downgrade();
     player.connect_equalizer(move |eq, available| {
         if weak.upgrade().is_none() {
@@ -197,9 +210,10 @@ impl PageView {
         self.syncing.set(true);
         self.enabled_row.set_active(eq.enabled);
         self.enabled_row.set_sensitive(available);
-        self.enabled_row.set_subtitle(&unavailable_reason(available).unwrap_or_else(|| {
-            tr("Apply a 10-band parametric equalizer to the output")
-        }));
+        self.enabled_row.set_subtitle(
+            &unavailable_reason(available)
+                .unwrap_or_else(|| tr("Apply a 10-band parametric equalizer to the output")),
+        );
         self.preset_row.set_selected(preset_index(eq.preset));
         self.preset_row.set_sensitive(available);
         self.reset_button.set_sensitive(available);
@@ -281,7 +295,9 @@ impl BandControl {
             .build();
 
         let spin = gtk::SpinButton::builder()
-            .adjustment(&gtk::Adjustment::new(freq_hz, FREQ_MIN, FREQ_MAX, 1.0, 10.0, 0.0))
+            .adjustment(&gtk::Adjustment::new(
+                freq_hz, FREQ_MIN, FREQ_MAX, 1.0, 10.0, 0.0,
+            ))
             .climb_rate(10.0)
             .digits(0)
             .numeric(true)
