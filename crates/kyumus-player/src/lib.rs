@@ -10,6 +10,7 @@
 pub mod alsa;
 mod deemphasis;
 mod engine;
+mod equalizer;
 pub mod flac;
 pub mod format;
 pub mod loudness;
@@ -20,6 +21,7 @@ mod signal;
 pub mod testsignal;
 
 pub use engine::{Engine, Event, PlayState, Track};
+pub use equalizer::{Band, Equalizer, Preset, ELEMENT_NAME, NUM_BANDS, DEFAULT_FREQUENCIES, GAIN_MIN, GAIN_MAX, FREQ_MIN, FREQ_MAX};
 pub use format::{AudioFormat, Conversion, SampleFormat, Verdict};
 pub use output::{Output, ReplayGain};
 pub use queue::{Entry, Queue, Repeat};

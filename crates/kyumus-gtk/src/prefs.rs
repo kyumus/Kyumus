@@ -183,6 +183,7 @@ pub fn show(ctx: &Ctx, page_name: Option<&str>) {
     dialog.add(&page);
     dialog.add(&crate::prefs_organise::page(ctx));
     dialog.add(&crate::appearance::page(ctx));
+    dialog.add(&crate::equalizer_ui::page(ctx));
     if let Some(name) = page_name {
         dialog.set_visible_page_name(name);
     }

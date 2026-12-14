@@ -291,3 +291,57 @@ row.playing label.caption {
     font-size: 0.9em;
     border-radius: 999px;
 }
+
+/* Equalizer */
+menubutton.eq-on > button {
+    color: var(--accent-color);
+}
+
+.equalizer-bands {
+    padding: 12px 4px;
+}
+
+.equalizer-band {
+    min-width: 40px;
+}
+
+.equalizer-freq-button {
+    font-size: 0.85em;
+    font-weight: 600;
+    padding: 4px 2px;
+    min-width: 40px;
+}
+
+.equalizer-freq-button:hover {
+    background: alpha(currentColor, 0.1);
+}
+
+.equalizer-band scale {
+    min-height: 160px;
+}
+
+.equalizer-band scale.trough {
+    min-width: 8px;
+    border-radius: 4px;
+}
+
+.equalizer-band scale.slider {
+    min-width: 20px;
+    min-height: 20px;
+    border-radius: 10px;
+    box-shadow: 0 2px 4px alpha(black, 0.2);
+}
+
+.equalizer-band scale:disabled {
+    opacity: 0.5;
+}
+
+.equalizer-value {
+    font-size: 0.75em;
+    font-feature-settings: "tnum";
+}
+
+/* Equalizer scale marks */
+.equalizer-band scale marks {
+    color: var(--accent-color);
+}

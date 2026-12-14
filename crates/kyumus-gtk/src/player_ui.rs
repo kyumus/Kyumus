@@ -130,6 +130,46 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
         .valign(gtk::Align::Center)
         .css_classes(["flat", "circular"])
         .build();
+
+    // Equalizer popover content
+    let eq_popover = build_eq_popover(ctx, &player);
+    let eq_button = gtk::MenuButton::builder()
+        .icon_name("kyumus-equalizer-symbolic")
+        .popover(&eq_popover)
+        .valign(gtk::Align::Center)
+        .css_classes(["flat", "circular"])
+        .build();
+    // Show in the accent colour while the equalizer is applied. The button
+    // stays clickable when the output mode rules it out, so the popover can
+    // say why.
+    {
+        let show = {
+            let eq_button = eq_button.clone();
+            move |on: bool, available: bool| {
+                eq_button.set_css_classes(if on && available {
+                    &["flat", "circular", "eq-on"]
+                } else {
+                    &["flat", "circular"]
+                });
+                eq_button.set_tooltip_text(Some(&if !available {
+                    tr("Equalizer (not available with this output mode)")
+                } else if on {
+                    tr("Equalizer (on)")
+                } else {
+                    tr("Equalizer")
+                }));
+            }
+        };
+        show(
+            player.equalizer().is_some_and(|e| e.enabled),
+            player.equalizer_available(),
+        );
+        player.connect_equalizer(move |eq, available| {
+            show(eq.enabled, available);
+            true
+        });
+    }
+
     let tail = gtk::Box::builder()
         .spacing(4)
         .halign(gtk::Align::End)
@@ -140,6 +180,7 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
     tail.append(&bar_shuffle);
     tail.append(&bar_repeat);
     tail.append(&volume);
+    tail.append(&eq_button);
 
     let bar = gtk::Box::builder()
         .spacing(18)
@@ -1037,6 +1078,168 @@ fn queue_list(
         });
     }
     list
+}
+
+// Build the equalizer popover for the player bar button.
+fn build_eq_popover(ctx: &Ctx, player: &Playback) -> gtk::Popover {
+    let popover = gtk::Popover::builder()
+        .position(gtk::PositionType::Top)
+        .build();
+
+    let content = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(12)
+        .margin_top(12)
+        .margin_bottom(12)
+        .margin_start(12)
+        .margin_end(12)
+        .build();
+
+    // Enable switch row
+    let enabled_box = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(12)
+        .build();
+    let enabled_label = gtk::Label::builder()
+        .label(tr("Enable Equalizer"))
+        .xalign(0.0)
+        .hexpand(true)
+        .build();
+    let syncing: Rc<Cell<bool>> = Rc::default();
+    let enabled_switch = gtk::Switch::builder()
+        .valign(gtk::Align::Center)
+        .build();
+    {
+        let player = player.clone();
+        let syncing = syncing.clone();
+        enabled_switch.connect_active_notify(move |s| {
+            if syncing.get() {
+                return;
+            }
+            if let Err(e) = player.set_equalizer_enabled(s.is_active()) {
+                crate::diag::warn(&format!("Failed to set equalizer enabled: {e}"));
+            }
+        });
+    }
+    enabled_box.append(&enabled_label);
+    enabled_box.append(&enabled_switch);
+    content.append(&enabled_box);
+
+    // Preset selector row
+    let preset_box = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(12)
+        .build();
+    let preset_label = gtk::Label::builder()
+        .label(tr("Preset"))
+        .xalign(0.0)
+        .hexpand(true)
+        .build();
+    let names = crate::equalizer_ui::preset_names();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let preset_combo = gtk::DropDown::builder()
+        .model(&gtk::StringList::new(&names))
+        .valign(gtk::Align::Center)
+        .build();
+    {
+        let player = player.clone();
+        let syncing = syncing.clone();
+        preset_combo.connect_selected_notify(move |combo| {
+            if syncing.get() {
+                return;
+            }
+            if let Some(preset) = crate::equalizer_ui::preset_at(combo.selected())
+                && let Err(e) = player.set_equalizer_preset(preset)
+            {
+                crate::diag::warn(&format!("Failed to set equalizer preset: {e}"));
+            }
+        });
+    }
+
+    // Show the current state, then follow changes made here or in
+    // Preferences.
+    // Shown instead of usable controls when the output mode rules the
+    // equalizer out.
+    let unavailable = gtk::Label::builder()
+        .wrap(true)
+        .max_width_chars(32)
+        .xalign(0.0)
+        .css_classes(["dim-label", "caption"])
+        .build();
+    // Goes straight to the output mode setting.
+    let output_link = gtk::Label::builder()
+        .use_markup(true)
+        .label(format!(
+            "<a href=\"prefs:playback\">{}</a>",
+            glib::markup_escape_text(&tr("Output Settings…"))
+        ))
+        .xalign(0.0)
+        .css_classes(["caption"])
+        .build();
+    {
+        let ctx = ctx.clone();
+        let popover = popover.clone();
+        output_link.connect_activate_link(move |_, _| {
+            popover.popdown();
+            crate::prefs::show(&ctx, Some("playback"));
+            glib::Propagation::Stop
+        });
+    }
+
+    let sync = {
+        let enabled_box = enabled_box.clone();
+        let preset_box = preset_box.clone();
+        let enabled_switch = enabled_switch.clone();
+        let preset_combo = preset_combo.clone();
+        let unavailable = unavailable.clone();
+        let output_link = output_link.clone();
+        move |eq: &kyumus_player::Equalizer, available: bool| {
+            syncing.set(true);
+            enabled_switch.set_active(eq.enabled);
+            preset_combo.set_selected(crate::equalizer_ui::preset_index(eq.preset));
+            enabled_box.set_sensitive(available);
+            preset_box.set_sensitive(available);
+            match crate::equalizer_ui::unavailable_reason(available) {
+                Some(reason) => {
+                    unavailable.set_label(&reason);
+                    unavailable.set_visible(true);
+                    output_link.set_visible(true);
+                }
+                None => {
+                    unavailable.set_visible(false);
+                    output_link.set_visible(false);
+                }
+            }
+            syncing.set(false);
+        }
+    };
+    sync(&player.equalizer().unwrap_or_default(), player.equalizer_available());
+    player.connect_equalizer(move |eq, available| {
+        sync(eq, available);
+        true
+    });
+    preset_box.append(&preset_label);
+    preset_box.append(&preset_combo);
+    content.append(&preset_box);
+    content.append(&unavailable);
+    content.append(&output_link);
+
+    // Quick link to full preferences
+    let prefs_button = gtk::Button::builder()
+        .label(tr("Open Full Equalizer…"))
+        .halign(gtk::Align::Center)
+        .margin_top(4)
+        .build();
+    {
+        let ctx = ctx.clone();
+        prefs_button.connect_clicked(move |_| {
+            crate::prefs::show(&ctx, Some("equalizer"));
+        });
+    }
+    content.append(&prefs_button);
+
+    popover.set_child(Some(&content));
+    popover
 }
 
 /// What queue changes a track or album offers in menus.

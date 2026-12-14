@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crate::Result;
 use crate::deemphasis::Deemphasis;
+use crate::equalizer::Equalizer;
 
 /// Where audio goes, and how strictly.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,6 +23,12 @@ pub enum Output {
 impl Output {
     pub fn is_bit_perfect(&self) -> bool {
         matches!(self, Self::PipeWire | Self::Alsa { .. })
+    }
+
+    /// Whether the equalizer can be applied: only in the standard (system)
+    /// output, since it would change the signal in the bit-perfect modes.
+    pub fn allows_equalizer(&self) -> bool {
+        *self == Self::System
     }
 
     /// A stable string for settings files: `system`, `pipewire`, `alsa:hw:0,0`.
@@ -66,6 +73,7 @@ pub(crate) fn build(
     output: &Output,
     replaygain: ReplayGain,
     deemphasis: &Arc<Deemphasis>,
+    equalizer: Option<&Equalizer>,
 ) -> Result<SinkBin> {
     let bin = gst::Bin::with_name("kyumus-audio-sink");
     // Format conversion only. With dithering and noise shaping off, widening
@@ -95,6 +103,26 @@ pub(crate) fn build(
         let limiter = gst::ElementFactory::make("rglimiter").build()?;
         chain.extend([pre, rg, limiter]);
     }
+
+    // Add equalizer in standard mode when enabled (not in bit-perfect modes).
+    let equalizer_elem = if output.allows_equalizer() {
+        if let Some(eq) = equalizer.filter(|e| e.enabled) {
+            let eq_elem = gst::ElementFactory::make("equalizer-nbands")
+                .name(crate::equalizer::ELEMENT_NAME)
+                .property("num-bands", crate::equalizer::NUM_BANDS as u32)
+                .build()?;
+            eq.configure_element(&eq_elem)?;
+            Some(eq_elem)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    if let Some(ref eq_elem) = equalizer_elem {
+        chain.push(eq_elem.clone());
+    }
+
     chain.push(convert.clone());
     if *output == Output::System {
         chain.push(gst::ElementFactory::make("audioresample").build()?);
@@ -105,7 +133,7 @@ pub(crate) fn build(
 
     let pad = chain[0]
         .static_pad("sink")
-        .ok_or_else(|| crate::Error::Other("audioconvert has no sink pad".into()))?;
+        .ok_or_else(|| crate::Error::Other("first sink-bin element has no sink pad".into()))?;
     // First, so it sees the decoder's own samples (and passes the rest
     // through untouched).
     deemphasis.attach(&pad);
@@ -122,10 +150,10 @@ mod tests {
         crate::init().unwrap();
         let d = Arc::default();
         for rg in [ReplayGain::Off, ReplayGain::Track, ReplayGain::Album] {
-            build(&Output::System, rg, &d).unwrap();
+            build(&Output::System, rg, &d, None).unwrap();
         }
         // ReplayGain is ignored outside standard mode.
-        let null = build(&Output::Null, ReplayGain::Album, &d).unwrap();
+        let null = build(&Output::Null, ReplayGain::Album, &d, None).unwrap();
         assert!(null.bin.by_name("rgvolume0").is_none());
         assert_eq!(
             Output::from_id(

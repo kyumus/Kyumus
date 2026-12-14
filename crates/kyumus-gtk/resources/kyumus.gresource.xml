@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <!-- GtkApplication looks for icons under <app resource path>/icons. -->
+  <gresource prefix="/io/github/kyumus/Kyumus/icons/scalable/actions">
+    <file preprocess="xml-stripblanks" alias="kyumus-equalizer-symbolic.svg">icons/kyumus-equalizer-symbolic.svg</file>
+  </gresource>
+</gresources>

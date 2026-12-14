@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use adw::glib;
 use kyumus_library::QueueTrack;
-use kyumus_player::{Engine, Event, Output, PlayState, Repeat, ReplayGain, Track};
+use kyumus_player::{Engine, Equalizer, Event, Output, PlayState, Repeat, ReplayGain, Track};
 use serde::{Deserialize, Serialize};
 
 use crate::db::Db;
@@ -27,6 +27,9 @@ pub struct Settings {
     pub lyrics_online: bool,
     /// Undo pre-emphasis on tracks tagged with it.
     pub deemphasis: bool,
+    /// Equalizer configuration.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub equalizer: Option<Equalizer>,
 }
 
 impl Default for Settings {
@@ -38,6 +41,7 @@ impl Default for Settings {
             repeat: "off".into(),
             lyrics_online: false,
             deemphasis: false,
+            equalizer: None,
         }
     }
 }
@@ -84,6 +88,7 @@ struct Saved {
 
 /// Returns false to unregister.
 type Listener = Box<dyn Fn(&Event) -> bool>;
+type EqListener = Box<dyn Fn(&Equalizer, bool) -> bool>;
 
 /// Cheap to clone; main thread only.
 #[derive(Clone)]
@@ -97,6 +102,7 @@ struct Inner {
     file: PathBuf,
     save_pending: Cell<bool>,
     listeners: RefCell<Vec<Listener>>,
+    eq_listeners: RefCell<Vec<EqListener>>,
 }
 
 impl Playback {
@@ -114,6 +120,9 @@ impl Playback {
         engine.set_volume(settings.volume);
         engine.set_deemphasis(settings.deemphasis);
         engine.set_repeat(repeat_from(&settings.repeat));
+        if let Some(ref eq) = settings.equalizer {
+            let _ = engine.set_equalizer(Some(eq.clone()));
+        }
         let this = Self(Rc::new(Inner {
             engine,
             db,
@@ -122,6 +131,7 @@ impl Playback {
             file,
             save_pending: Cell::new(false),
             listeners: RefCell::default(),
+            eq_listeners: RefCell::default(),
         }));
         let weak = Rc::downgrade(&this.0);
         this.0.engine.connect(move |e| {
@@ -323,6 +333,8 @@ impl Playback {
             .into();
         }
         self.save();
+        // Whether the equalizer is available depends on the output.
+        self.equalizer_changed();
         Ok(())
     }
 
@@ -355,6 +367,68 @@ impl Playback {
         self.0.engine.set_repeat(r);
         self.0.settings.borrow_mut().repeat = repeat_name(r).into();
         self.save_soon();
+    }
+
+    /// Enable or disable the equalizer.
+    pub fn set_equalizer_enabled(&self, enabled: bool) -> anyhow::Result<()> {
+        let result = self.0.engine.set_equalizer_enabled(enabled);
+        self.equalizer_changed();
+        Ok(result?)
+    }
+
+    /// Update a single band's gain.
+    pub fn set_equalizer_band_gain(&self, index: usize, gain: f64) {
+        self.0.engine.set_equalizer_band_gain(index, gain);
+        self.equalizer_changed();
+    }
+
+    /// Update a single band's frequency.
+    pub fn set_equalizer_band_frequency(&self, index: usize, frequency: f64) {
+        self.0.engine.set_equalizer_band_frequency(index, frequency);
+        self.equalizer_changed();
+    }
+
+    /// Apply a preset to the equalizer.
+    pub fn set_equalizer_preset(&self, preset: kyumus_player::Preset) -> anyhow::Result<()> {
+        let mut eq = self.0.engine.equalizer().unwrap_or_default();
+        eq.apply_preset(preset);
+        let result = self.0.engine.set_equalizer(Some(eq));
+        self.equalizer_changed();
+        Ok(result?)
+    }
+
+    /// Get the current equalizer configuration.
+    pub fn equalizer(&self) -> Option<Equalizer> {
+        self.0.engine.equalizer()
+    }
+
+    /// Whether the current output mode applies the equalizer. The bit-perfect
+    /// modes don't; the configuration is kept for when it is available again.
+    pub fn equalizer_available(&self) -> bool {
+        self.0.engine.equalizer_available()
+    }
+
+    /// Call `f` with the new configuration, and whether the output mode
+    /// allows the equalizer, whenever either changes. `f` returns false once
+    /// whatever it updates is gone, which unregisters it.
+    pub fn connect_equalizer(&self, f: impl Fn(&Equalizer, bool) -> bool + 'static) {
+        self.0.eq_listeners.borrow_mut().push(Box::new(f));
+    }
+
+    /// The engine holds the equalizer state; copy it into the saved
+    /// settings and tell the equalizer UIs.
+    fn equalizer_changed(&self) {
+        let eq = self.0.engine.equalizer();
+        self.0.settings.borrow_mut().equalizer = eq.clone();
+        self.save_soon();
+        let eq = eq.unwrap_or_default();
+        let available = self.equalizer_available();
+        // Listeners may change the equalizer again, so run them unborrowed.
+        let current = self.0.eq_listeners.take();
+        let kept: Vec<_> = current.into_iter().filter(|f| f(&eq, available)).collect();
+        let mut l = self.0.eq_listeners.borrow_mut();
+        let added = std::mem::replace(&mut *l, kept);
+        l.extend(added);
     }
 
     fn save_soon(&self) {

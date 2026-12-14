@@ -1701,6 +1701,7 @@ dependencies = [
  "gstreamer-app",
  "gstreamer-audio",
  "rayon",
+ "serde",
  "tempfile",
  "thiserror",
 ]

@@ -18,6 +18,7 @@ mod db;
 mod diag;
 mod discogs_ui;
 mod edit;
+mod equalizer_ui;
 mod format;
 mod i18n;
 mod import_settings;
@@ -100,6 +101,8 @@ fn main() -> glib::ExitCode {
         }
     };
     diag::init(diag::log_dir(opts.data_dir.as_deref()));
+    // The app's own icons; built by build.rs.
+    gio::resources_register_include!("kyumus.gresource").expect("bundled resources are valid");
     let mut flags = gio::ApplicationFlags::empty();
     if opts.screenshot.is_some() {
         // Don't hand off to an already-running instance.

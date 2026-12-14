@@ -18,6 +18,7 @@ use gstreamer_audio as gst_audio;
 use gstreamer_audio::prelude::*;
 
 use crate::deemphasis::Deemphasis;
+use crate::equalizer::Equalizer;
 use crate::format::Verdict;
 use crate::output::{self, Output, ReplayGain};
 use crate::queue::{Queue, Repeat};
@@ -73,6 +74,7 @@ struct Pipeline {
     playbin: gst::Element,
     convert: gst::Element,
     sink: gst::Element,
+    sink_bin: gst::Bin,
     _watch: gst::bus::BusWatchGuard,
 }
 
@@ -80,6 +82,7 @@ struct Inner {
     output: RefCell<Output>,
     replaygain: Cell<ReplayGain>,
     deemphasis: Arc<Deemphasis>,
+    equalizer: RefCell<Option<Equalizer>>,
     pipeline: RefCell<Option<Pipeline>>,
     shared: Arc<Mutex<Shared>>,
     state: Cell<PlayState>,
@@ -122,6 +125,7 @@ impl Engine {
             output: RefCell::new(output),
             replaygain: Cell::new(replaygain),
             deemphasis: Arc::default(),
+            equalizer: RefCell::new(None),
             pipeline: RefCell::new(None),
             shared: Arc::default(),
             state: Cell::new(PlayState::Stopped),
@@ -149,8 +153,9 @@ impl Engine {
             retire(old);
         }
         let output = self.0.output.borrow().clone();
+        let equalizer = self.0.equalizer.borrow().clone();
         let playbin = gst::ElementFactory::make("playbin3").build()?;
-        let sink_bin = output::build(&output, self.0.replaygain.get(), &self.0.deemphasis)?;
+        let sink_bin = output::build(&output, self.0.replaygain.get(), &self.0.deemphasis, equalizer.as_ref())?;
         playbin.set_property("audio-sink", &sink_bin.bin);
         // Bit-perfect: no soft volume and no converters added by playsink.
         playbin.set_property_from_str(
@@ -192,6 +197,7 @@ impl Engine {
             playbin,
             convert: sink_bin.convert,
             sink: sink_bin.sink,
+            sink_bin: sink_bin.bin,
             _watch: watch,
         }));
         self.apply_volume();
@@ -588,6 +594,108 @@ impl Engine {
 
     pub fn deemphasis(&self) -> bool {
         self.0.deemphasis.enabled()
+    }
+
+    /// Whether the current output applies the equalizer (see
+    /// [`Output::allows_equalizer`]).
+    pub fn equalizer_available(&self) -> bool {
+        self.0.output.borrow().allows_equalizer()
+    }
+
+    /// Get the current equalizer configuration.
+    pub fn equalizer(&self) -> Option<Equalizer> {
+        self.0.equalizer.borrow().clone()
+    }
+
+    /// Set the equalizer configuration. Rebuilds the pipeline if the output
+    /// mode is standard (not bit-perfect), since the equalizer is only in
+    /// the standard mode chain. In bit-perfect modes this is a no-op.
+    pub fn set_equalizer(&self, eq: Option<Equalizer>) -> Result<()> {
+        let available = self.equalizer_available();
+        let was_enabled = self.0.equalizer.borrow().as_ref().map(|e| e.enabled).unwrap_or(false);
+        let will_be_enabled = eq.as_ref().map(|e| e.enabled).unwrap_or(false);
+
+        self.0.equalizer.replace(eq);
+
+        // Only rebuild pipeline if equalizer enable state changed AND we're in standard mode
+        if available && was_enabled != will_be_enabled {
+            self.build_pipeline()?;
+            let state = self.state();
+            let position = self.position();
+            let current = lock(&self.0.shared).queue.current();
+            if state != PlayState::Stopped
+                && let Some(i) = current
+            {
+                self.start(i, state == PlayState::Playing, position);
+            } else {
+                self.emit(Event::State(PlayState::Stopped));
+            }
+        } else if available && will_be_enabled {
+            // Equalizer stays enabled but bands changed: update live
+            if let Some(pipeline) = self.0.pipeline.borrow().as_ref() {
+                // Find the equalizer element in the sink bin
+                if let Some(eq_elem) = pipeline.sink_bin.by_name(crate::equalizer::ELEMENT_NAME) {
+                    if let Some(ref eq) = *self.0.equalizer.borrow() {
+                        eq.configure_element(&eq_elem)?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Update a single band's gain live (without rebuilding pipeline).
+    pub fn set_equalizer_band_gain(&self, index: usize, gain: f64) {
+        {
+            let mut guard = self.0.equalizer.borrow_mut();
+            let eq = guard.get_or_insert_with(Equalizer::new);
+            eq.set_band_gain(index, gain);
+            if let Some(pipeline) = self.0.pipeline.borrow().as_ref() {
+                if let Some(eq_elem) = pipeline.sink_bin.by_name(crate::equalizer::ELEMENT_NAME) {
+                    eq.update_band_gain(&eq_elem, index, gain);
+                }
+            }
+        }
+    }
+
+    /// Update a single band's frequency live.
+    pub fn set_equalizer_band_frequency(&self, index: usize, frequency: f64) {
+        {
+            let mut guard = self.0.equalizer.borrow_mut();
+            let eq = guard.get_or_insert_with(Equalizer::new);
+            eq.set_band_frequency(index, frequency);
+            if let Some(pipeline) = self.0.pipeline.borrow().as_ref() {
+                if let Some(eq_elem) = pipeline.sink_bin.by_name(crate::equalizer::ELEMENT_NAME) {
+                    eq.update_band_frequency(&eq_elem, index);
+                }
+            }
+        }
+    }
+
+    /// Enable or disable the equalizer.
+    pub fn set_equalizer_enabled(&self, enabled: bool) -> Result<()> {
+        let mut eq_guard = self.0.equalizer.borrow_mut();
+        if let Some(ref mut eq) = *eq_guard {
+            if eq.enabled == enabled {
+                return Ok(());
+            }
+            eq.enabled = enabled;
+            // Release borrow before calling set_equalizer
+            let eq_clone = eq_guard.clone();
+            drop(eq_guard);
+            self.set_equalizer(eq_clone)
+        } else if enabled {
+            drop(eq_guard); // Release borrow before calling set_equalizer
+            let mut new_eq = Equalizer::new();
+            new_eq.enabled = true;
+            self.set_equalizer(Some(new_eq))
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn equalizer_enabled(&self) -> bool {
+        self.0.equalizer.borrow().as_ref().map(|e| e.enabled).unwrap_or(false)
     }
 
     // ---- signal path ----
