@@ -142,11 +142,7 @@ impl Preset {
     /// Create band configuration for this preset.
     pub fn bands(&self) -> [Band; NUM_BANDS] {
         let gains = self.gains();
-        let mut bands = [Band::default(); NUM_BANDS];
-        for i in 0..NUM_BANDS {
-            bands[i] = Band::new(DEFAULT_FREQUENCIES[i], gains[i]);
-        }
-        bands
+        std::array::from_fn(|i| Band::new(DEFAULT_FREQUENCIES[i], gains[i]))
     }
 
     /// Check if this is a built-in preset.
@@ -252,13 +248,11 @@ impl Equalizer {
             .dynamic_cast_ref::<gst::ChildProxy>()
             .ok_or_else(|| crate::Error::Other("Element does not implement ChildProxy".into()))?;
 
-        for i in 0..NUM_BANDS {
-            let child_name = format!("band{i}");
-            let Some(band) = child_proxy.child_by_name(&child_name) else {
+        for (i, band_cfg) in self.bands.iter().enumerate() {
+            let Some(band) = child_proxy.child_by_name(&format!("band{i}")) else {
                 continue;
             };
 
-            let band_cfg = &self.bands[i];
             band.set_property("freq", band_cfg.frequency);
             band.set_property("gain", band_cfg.gain);
             band.set_property("bandwidth", band_cfg.bandwidth_hz());
