@@ -123,6 +123,7 @@ impl Tile {
         self.subtitle().set_visible(!subtitle.is_empty());
         self.badge().set_visible(badge.is_some());
         self.badge().set_label(badge.unwrap_or_default());
+        self.badge().set_tooltip_text(None);
         self.cover().set_art(art);
         self.set_tooltip_text(Some(&if subtitle.is_empty() {
             title.to_owned()
@@ -137,6 +138,14 @@ impl Tile {
             .is_hi_res()
             .then(|| crate::format::short_quality(&a.best));
         self.show(&a.title, &a.artist, a.art.as_ref(), badge.as_deref());
+        if badge.is_some() {
+            // "24/96" alone means little to someone new to hi-res.
+            self.badge().set_tooltip_text(Some(&format!(
+                "{}: {}",
+                crate::i18n::tr("Hi-Res"),
+                a.best
+            )));
+        }
     }
 
     pub fn show_artist(&self, a: &ArtistSummary) {

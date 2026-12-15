@@ -664,10 +664,18 @@ fn show_playing(
         let rows = rows.clone();
         move |playing: Option<i64>| {
             for (id, row) in rows.borrow().iter() {
-                if Some(*id) == playing {
+                let is_playing = Some(*id) == playing;
+                if is_playing {
                     row.add_css_class("playing");
                 } else {
                     row.remove_css_class("playing");
+                }
+                if let Some(number) = row
+                    .child()
+                    .and_then(|c| c.first_child())
+                    .and_downcast::<gtk::Stack>()
+                {
+                    number.set_visible_child_name(if is_playing { "playing" } else { "number" });
                 }
             }
         }
@@ -730,14 +738,27 @@ fn track_list(
             .spacing(14)
             .css_classes(["track-row"])
             .build();
-        row.append(
+        // The track number, or a speaker while it plays (see show_playing).
+        let number = gtk::Stack::builder().hhomogeneous(true).build();
+        number.add_named(
             &gtk::Label::builder()
                 .label(t.track.map_or(String::new(), |n| n.to_string()))
                 .width_chars(2)
                 .xalign(1.0)
                 .css_classes(["dim-label", "numeric", "track-number"])
                 .build(),
+            Some("number"),
         );
+        number.add_named(
+            &gtk::Image::builder()
+                .icon_name("audio-volume-high-symbolic")
+                .halign(gtk::Align::End)
+                .tooltip_text(tr("Playing"))
+                .css_classes(["playing-icon"])
+                .build(),
+            Some("playing"),
+        );
+        row.append(&number);
         let names = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .valign(gtk::Align::Center)

@@ -44,7 +44,8 @@ button.tile-button {
     padding: 0 12px 6px 12px;
 }
 
-/* Quality badges */
+/* Quality badges: one neutral style everywhere (grid, album page, rows).
+   The accent is kept for playback: Play, the artist link, what's playing. */
 .quality-badge {
     font-size: 0.78em;
     font-weight: 700;
@@ -53,10 +54,6 @@ button.tile-button {
     border-radius: 999px;
     background: alpha(currentColor, 0.1);
 }
-.quality-badge.hires {
-    background: var(--accent-bg-color);
-    color: var(--accent-fg-color);
-}
 .quality-badge.outline {
     background: none;
     box-shadow: inset 0 0 0 1px alpha(currentColor, 0.25);
@@ -64,10 +61,6 @@ button.tile-button {
 .tile .quality-badge {
     font-size: 0.7em;
     padding: 0 5px;
-}
-.hires-text {
-    color: var(--accent-color);
-    opacity: 1;
 }
 
 /* Album page */
@@ -197,7 +190,11 @@ listview.queue-list {
     background: none;
 }
 .queue-row {
-    padding: 4px 2px;
+    padding: 4px 8px;
+    border-radius: 8px;
+}
+.queue-row.current {
+    background: alpha(var(--accent-bg-color), 0.16);
 }
 .queue-row cover {
     border-radius: 4px;
@@ -208,7 +205,11 @@ listview.queue-list {
     font-weight: 700;
 }
 .queue-row.current label.caption {
+    color: inherit;
     font-weight: normal;
+}
+.playing-icon {
+    color: var(--accent-color);
 }
 
 /* Album page playback */
@@ -223,6 +224,7 @@ row.playing label {
     font-weight: 700;
 }
 row.playing label.caption {
+    color: inherit;
     font-weight: normal;
 }
 

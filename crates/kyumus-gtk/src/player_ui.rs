@@ -67,7 +67,10 @@ struct View {
     lyrics: Rc<crate::lyrics_ui::LyricsView>,
     shown_album: Cell<Option<i64>>,
     accent: RefCell<Option<String>>,
-    sheet_root: gtk::Widget,
+    /// Carries the playing cover's accent: the whole window, so the player
+    /// bar, the sheet and pages without their own cover share it. Album
+    /// pages set their own on top.
+    accent_root: gtk::Widget,
 }
 
 pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
@@ -131,53 +134,7 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
         .css_classes(["flat", "circular"])
         .build();
 
-    // Equalizer popover content
-    let eq_popover = build_eq_popover(ctx, &player);
-    let eq_button = gtk::MenuButton::builder()
-        .icon_name("kyumus-equalizer-symbolic")
-        .popover(&eq_popover)
-        .valign(gtk::Align::Center)
-        .css_classes(["flat", "circular"])
-        .build();
-    // Show in the accent colour while the equalizer or the analog
-    // character is applied. The button stays clickable when the output mode
-    // rules them out, so the popover can say why.
-    {
-        let show = {
-            let eq_button = eq_button.clone();
-            let player = player.clone();
-            move || {
-                let available = player.equalizer_available();
-                let eq = player.equalizer().is_some_and(|e| e.enabled);
-                let analog = player.analog().enabled;
-                eq_button.set_css_classes(if (eq || analog) && available {
-                    &["flat", "circular", "eq-on"]
-                } else {
-                    &["flat", "circular"]
-                });
-                eq_button.set_tooltip_text(Some(&match (available, eq, analog) {
-                    (false, _, _) => tr("Equalizer (not available with this output mode)"),
-                    (true, true, true) => tr("Equalizer and analog character (on)"),
-                    (true, true, false) => tr("Equalizer (on)"),
-                    (true, false, true) => tr("Analog character (on)"),
-                    (true, false, false) => tr("Equalizer"),
-                }));
-            }
-        };
-        show();
-        let show = Rc::new(show);
-        {
-            let show = show.clone();
-            player.connect_equalizer(move |_, _| {
-                show();
-                true
-            });
-        }
-        player.connect_analog(move |_, _| {
-            show();
-            true
-        });
-    }
+    let eq_button = equalizer_button(ctx, &player);
 
     let tail = gtk::Box::builder()
         .spacing(4)
@@ -248,6 +205,8 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
         .build();
     modes.append(&sheet_shuffle);
     modes.append(&sheet_repeat);
+    // The bar is hidden while the sheet is open, so the sheet has its own.
+    modes.append(&equalizer_button(ctx, &player));
 
     let left = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -404,7 +363,7 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
         lyrics,
         shown_album: Cell::new(None),
         accent: RefCell::default(),
-        sheet_root: sheet.clone().upcast(),
+        accent_root: ctx.window.clone().upcast(),
     });
 
     {
@@ -743,10 +702,10 @@ impl View {
         let class = art.and_then(|a| crate::accent::class_for(&a.palette));
         let old = self.accent.replace(class.clone());
         if let Some(old) = old {
-            self.sheet_root.remove_css_class(&old);
+            self.accent_root.remove_css_class(&old);
         }
         if let Some(c) = class {
-            self.sheet_root.add_css_class(&c);
+            self.accent_root.add_css_class(&c);
         }
     }
 
@@ -974,6 +933,16 @@ fn queue_list(
                 .css_classes(["dim-label", "numeric", "caption"])
                 .build();
             let remove = icon_button("window-close-symbolic", "Remove from Queue", &["small"]);
+            // The playing entry can't be removed: it shows a speaker in the
+            // same place, so the times stay lined up.
+            let playing = gtk::Image::builder()
+                .icon_name("audio-volume-high-symbolic")
+                .tooltip_text(tr("Playing"))
+                .css_classes(["playing-icon"])
+                .build();
+            let end = gtk::Stack::builder().hhomogeneous(true).build();
+            end.add_named(&remove, Some("remove"));
+            end.add_named(&playing, Some("playing"));
             let row = gtk::Box::builder()
                 .spacing(12)
                 .css_classes(["queue-row"])
@@ -981,7 +950,7 @@ fn queue_list(
             row.append(&cover);
             row.append(&names);
             row.append(&time);
-            row.append(&remove);
+            row.append(&end);
             item.set_child(Some(&row));
             keys.register(&row, item);
 
@@ -1065,10 +1034,8 @@ fn queue_list(
             } else {
                 row.remove_css_class("current");
             }
-            // The playing entry can't be removed.
-            if let Some(remove) = row.last_child() {
-                remove.set_opacity(if is_current { 0.0 } else { 1.0 });
-                remove.set_can_target(!is_current);
+            if let Some(end) = row.last_child().and_downcast::<gtk::Stack>() {
+                end.set_visible_child_name(if is_current { "playing" } else { "remove" });
             }
         });
     }
@@ -1106,7 +1073,60 @@ fn queue_list(
     list
 }
 
-// Build the equalizer popover for the player bar button.
+/// The equalizer button, for the player bar and the sheet: it opens the
+/// equalizer popover and shows in the accent colour while the equalizer or
+/// the analog character is applied.
+fn equalizer_button(ctx: &Ctx, player: &Playback) -> gtk::MenuButton {
+    let eq_popover = build_eq_popover(ctx, player);
+    let eq_button = gtk::MenuButton::builder()
+        .icon_name("kyumus-equalizer-symbolic")
+        .popover(&eq_popover)
+        .valign(gtk::Align::Center)
+        .css_classes(["flat", "circular"])
+        .build();
+    // Show in the accent colour while the equalizer or the analog
+    // character is applied. The button stays clickable when the output mode
+    // rules them out, so the popover can say why.
+    {
+        let show = {
+            let eq_button = eq_button.clone();
+            let player = player.clone();
+            move || {
+                let available = player.equalizer_available();
+                let eq = player.equalizer().is_some_and(|e| e.enabled);
+                let analog = player.analog().enabled;
+                eq_button.set_css_classes(if (eq || analog) && available {
+                    &["flat", "circular", "eq-on"]
+                } else {
+                    &["flat", "circular"]
+                });
+                eq_button.set_tooltip_text(Some(&match (available, eq, analog) {
+                    (false, _, _) => tr("Equalizer (not available with this output mode)"),
+                    (true, true, true) => tr("Equalizer and analog character (on)"),
+                    (true, true, false) => tr("Equalizer (on)"),
+                    (true, false, true) => tr("Analog character (on)"),
+                    (true, false, false) => tr("Equalizer"),
+                }));
+            }
+        };
+        show();
+        let show = Rc::new(show);
+        {
+            let show = show.clone();
+            player.connect_equalizer(move |_, _| {
+                show();
+                true
+            });
+        }
+        player.connect_analog(move |_, _| {
+            show();
+            true
+        });
+    }
+    eq_button
+}
+
+// Build the equalizer popover for an equalizer button.
 fn build_eq_popover(ctx: &Ctx, player: &Playback) -> gtk::Popover {
     let popover = gtk::Popover::builder()
         .position(gtk::PositionType::Top)
