@@ -66,21 +66,21 @@ impl Character {
 
     fn voicing(self) -> Voicing {
         match self {
-            // Drive 0.5 is 0 dB into the saturator: a full-scale peak is
-            // squeezed by about 2 dB.
+            // Drive 0.5 is +3 dB into the saturator: a -6 dBFS peak is
+            // squeezed by about 1 dB.
             Self::Tape => Voicing {
-                drive_db: (-6.0, 6.0),
+                drive_db: (-3.0, 9.0),
                 // Tape is mostly 3rd harmonic, with a little 2nd.
                 bias: 0.02,
             },
             // Tracing distortion is subtler than tape saturation.
             Self::Vinyl => Voicing {
-                drive_db: (-20.0, -8.0),
+                drive_db: (-16.0, -4.0),
                 bias: 0.35,
             },
-            // About 1% 2nd harmonic at -18 dBFS, rising with level.
+            // About 1.5% 2nd harmonic at -18 dBFS, rising with level.
             Self::Tube => Voicing {
-                drive_db: (-12.0, 0.0),
+                drive_db: (-8.0, 4.0),
                 bias: 0.3,
             },
         }
@@ -247,8 +247,8 @@ impl Processor {
             Character::Tape => (
                 filters(&[
                     // Head bump, with the small dip above it.
-                    Biquad::peaking(fs, 60.0, 2.0, 1.0),
-                    Biquad::peaking(fs, 150.0, -0.5, 1.5),
+                    Biquad::peaking(fs, 60.0, 3.0, 1.0),
+                    Biquad::peaking(fs, 150.0, -0.75, 1.5),
                     // Record pre-emphasis: treble saturates first.
                     Biquad::high_shelf(fs, 3_000.0, 4.0, 0.707),
                 ]),
@@ -256,8 +256,8 @@ impl Processor {
                     // Playback de-emphasis, the exact inverse.
                     Biquad::high_shelf(fs, 3_000.0, -4.0, 0.707),
                     // Gap and spacing loss.
-                    Biquad::high_shelf(fs, 10_000.0, -1.5, 0.707),
-                    Biquad::lowpass(fs, 18_000.0, 0.6),
+                    Biquad::high_shelf(fs, 10_000.0, -2.5, 0.707),
+                    Biquad::lowpass(fs, 17_000.0, 0.6),
                     // Below the bump the response falls away; also blocks
                     // the DC the bias creates.
                     Biquad::highpass(fs, 20.0, 0.707),
@@ -266,16 +266,16 @@ impl Processor {
             Character::Vinyl => (
                 Vec::new(),
                 filters(&[
-                    Biquad::peaking(fs, 250.0, 0.5, 0.8),
-                    Biquad::high_shelf(fs, 10_000.0, -2.0, 0.707),
+                    Biquad::peaking(fs, 250.0, 1.0, 0.8),
+                    Biquad::high_shelf(fs, 10_000.0, -3.0, 0.707),
                     // Rumble filter.
                     Biquad::highpass(fs, 18.0, 0.707),
                 ]),
             ),
             Character::Tube => (
-                filters(&[Biquad::low_shelf(fs, 100.0, 1.0, 0.707)]),
+                filters(&[Biquad::low_shelf(fs, 100.0, 1.5, 0.707)]),
                 filters(&[
-                    Biquad::high_shelf(fs, 15_000.0, -1.0, 0.707),
+                    Biquad::high_shelf(fs, 15_000.0, -1.5, 0.707),
                     // Output transformer; also blocks the DC.
                     Biquad::highpass(fs, 12.0, 0.707),
                 ]),
@@ -286,8 +286,8 @@ impl Processor {
             .flatten()
             .map(|side_highpass| Stereo {
                 side_highpass,
-                // About -25 dB of crosstalk: (1 - k) / (1 + k), k = 10^(-25/20).
-                width: 0.894,
+                // About -20 dB of crosstalk: (1 - k) / (1 + k), k = 10^(-20/20).
+                width: 0.818,
             });
         let chain = Chain {
             pre,
@@ -706,7 +706,8 @@ mod tests {
         };
         assert!(side(&mut p, 50.0) < -12.0);
         let mut p = Processor::new(Character::Vinyl, FS, 2);
-        assert!(side(&mut p, 2_000.0) > -1.5);
+        // Above it, only the crosstalk narrows the image (about -1.7 dB).
+        assert!(side(&mut p, 2_000.0) > -2.5);
     }
 
     #[test]
