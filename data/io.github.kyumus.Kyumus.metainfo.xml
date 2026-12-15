@@ -23,6 +23,7 @@
       <li>Bit-perfect playback that sends each track to your DAC at its own sample rate, or rate-matched output through PipeWire</li>
       <li>A signal path readout that shows when sound is resampled, converted or changed in volume</li>
       <li>Gapless playback, ReplayGain and a play queue that is remembered</li>
+      <li>An equalizer, and tape, vinyl or tube character, for when you want to change the sound</li>
       <li>Albums, artists, composers, works and genres, with classical music grouped by work</li>
       <li>Import of purchase zips from your Downloads folder, with naming templates, a tag editor and undo</li>
       <li>Playlists, smart playlists and M3U import and export</li>
@@ -48,23 +49,23 @@
   <screenshots>
     <screenshot type="default">
       <caption>Albums, cover first</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.1.1/data/screenshots/albums.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.2.0/data/screenshots/albums.png</image>
     </screenshot>
     <screenshot>
       <caption>An album, with its quality and the tracks' formats</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.1.1/data/screenshots/album.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.2.0/data/screenshots/album.png</image>
     </screenshot>
     <screenshot>
       <caption>Now playing, with synced lyrics</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.1.1/data/screenshots/now-playing.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.2.0/data/screenshots/now-playing.png</image>
     </screenshot>
     <screenshot>
       <caption>Playlists and smart playlists</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.1.1/data/screenshots/playlist.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.2.0/data/screenshots/playlist.png</image>
     </screenshot>
     <screenshot>
       <caption>The same album in the light style</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.1.1/data/screenshots/album-light.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.2.0/data/screenshots/album-light.png</image>
     </screenshot>
   </screenshots>
 
@@ -94,6 +95,18 @@
   </keywords>
 
   <releases>
+    <release version="1.2.0" date="2026-12-15">
+      <description>
+        <p>Analog character.</p>
+        <ul>
+          <li>Give the sound the character of tape, vinyl or a tube amplifier. Each imitates what its medium actually does: tape's soft saturation, low-end bump and gentle treble loss; vinyl's mono bass, slight crosstalk and softer top end; a tube amplifier's warm, even-harmonic saturation. There's no added hiss, crackle or wow.</li>
+          <li>A Drive control sets how strongly it colours the sound, without making it louder.</li>
+          <li>It's separate from the equalizer and its presets, and works in Standard output. Find it in the equalizer popover in the player bar, or under Preferences, Equalizer.</li>
+          <li>The rate pill now shows when the analog character or the equalizer is on, for example "16/44.1 · Tape + EQ".</li>
+          <li>Fixed: once the equalizer had been set up, switching it on or off didn't change the sound until playback restarted. Switching it on or off during playback also no longer restarts the track.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.1.1" date="2026-12-14">
       <description>
         <p>An equalizer.</p>
