@@ -40,6 +40,9 @@ fn changed(ctx: &Ctx) {
 
 // ---------------------------------------------------------------- the list
 
+/// The Playlists section's root page.
+const PLAYLISTS_TAG: &str = "playlists";
+
 pub fn page(ctx: &Ctx) -> adw::NavigationPage {
     let add_menu = gio::Menu::new();
     add_menu.append(Some(&tr("New Playlist…")), Some("playlists.new"));
@@ -113,7 +116,7 @@ pub fn page(ctx: &Ctx) -> adw::NavigationPage {
     view.set_content(Some(&stack));
     let page = adw::NavigationPage::builder()
         .title(tr("Playlists"))
-        .tag("playlists")
+        .tag(PLAYLISTS_TAG)
         .child(&view)
         .build();
 
@@ -177,7 +180,21 @@ pub fn page(ctx: &Ctx) -> adw::NavigationPage {
 
 // ---------------------------------------------------------------- one playlist
 
+/// Open a playlist under the Playlists section, wherever it was opened
+/// from (a toast, a new smart playlist, an import), so the sidebar and Back
+/// lead where they should.
 pub fn open_playlist(ctx: &Ctx, id: i64) {
+    let in_playlists = ctx
+        .nav
+        .navigation_stack()
+        .item(0)
+        .and_downcast::<adw::NavigationPage>()
+        .and_then(|p| p.tag())
+        .is_some_and(|t| t == PLAYLISTS_TAG);
+    if !in_playlists {
+        let _ =
+            WidgetExt::activate_action(&ctx.window, "win.section", Some(&"playlists".to_variant()));
+    }
     let page = playlist_page(ctx, id);
     ctx.push_page(&page);
 }

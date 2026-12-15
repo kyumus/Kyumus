@@ -402,6 +402,23 @@ impl Window {
         rescan.connect_activate(move |_, _| ctx.scanner.send(Command::ScanAll));
         window.add_action(&rescan);
 
+        // Show a section, as if its sidebar row were clicked; for pages
+        // that open something belonging to another section.
+        let section = gio::SimpleAction::new("section", Some(glib::VariantTy::STRING));
+        let this = Rc::downgrade(self);
+        section.connect_activate(move |_, arg| {
+            let Some(this) = this.upgrade() else { return };
+            let name = arg.and_then(|a| a.str()).unwrap_or_default();
+            match Section::from_name(name) {
+                Some(s) => {
+                    this.show_section(s);
+                    this.show_content();
+                }
+                None => eprintln!("unknown section {name}"),
+            }
+        });
+        window.add_action(&section);
+
         let search = gio::SimpleAction::new("search", None);
         let entry = self.search_entry.clone();
         search.connect_activate(move |_, _| {
