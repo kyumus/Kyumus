@@ -692,24 +692,14 @@ impl Engine {
 
     /// Enable or disable the equalizer.
     pub fn set_equalizer_enabled(&self, enabled: bool) -> Result<()> {
-        let mut eq_guard = self.0.equalizer.borrow_mut();
-        if let Some(ref mut eq) = *eq_guard {
-            if eq.enabled == enabled {
-                return Ok(());
-            }
-            eq.enabled = enabled;
-            // Release borrow before calling set_equalizer
-            let eq_clone = eq_guard.clone();
-            drop(eq_guard);
-            self.set_equalizer(eq_clone)
-        } else if enabled {
-            drop(eq_guard); // Release borrow before calling set_equalizer
-            let mut new_eq = Equalizer::new();
-            new_eq.enabled = true;
-            self.set_equalizer(Some(new_eq))
-        } else {
-            Ok(())
+        // Change a copy: set_equalizer compares it with the stored state to
+        // decide whether the pipeline needs the element added or removed.
+        let mut eq = self.0.equalizer.borrow().clone().unwrap_or_default();
+        if eq.enabled == enabled {
+            return Ok(());
         }
+        eq.enabled = enabled;
+        self.set_equalizer(Some(eq))
     }
 
     /// Rebuild the pipeline and carry on from the same place. The position
@@ -1008,5 +998,56 @@ impl Engine {
         };
         self.set_repeat(next);
         next
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Which optional stages the current output bin holds.
+    fn stages(e: &Engine) -> (bool, bool) {
+        let p = e.0.pipeline.borrow();
+        let bin = &p.as_ref().unwrap().sink_bin;
+        (
+            bin.by_name(crate::equalizer::ELEMENT_NAME).is_some(),
+            bin.by_name(analog::ELEMENT_NAME).is_some(),
+        )
+    }
+
+    #[test]
+    fn switches_add_and_remove_stages_in_either_order() {
+        // The bus watch needs a thread-default main context. Nothing plays,
+        // so no device is opened.
+        let ctx = glib::MainContext::new();
+        ctx.with_thread_default(|| {
+            let e = Engine::new(Output::System, ReplayGain::Off).unwrap();
+            let analog = |on: bool| Analog {
+                enabled: on,
+                ..Analog::default()
+            };
+            assert_eq!(stages(&e), (false, false));
+
+            // Equalizer, off and on again: the second time it already has
+            // a configuration, which used to leave the pipeline unchanged.
+            e.set_equalizer_enabled(true).unwrap();
+            assert_eq!(stages(&e), (true, false));
+            e.set_equalizer_enabled(false).unwrap();
+            assert_eq!(stages(&e), (false, false));
+            e.set_equalizer_enabled(true).unwrap();
+            assert_eq!(stages(&e), (true, false));
+            e.set_equalizer_enabled(false).unwrap();
+
+            // Analog first, then the equalizer.
+            e.set_analog(analog(true)).unwrap();
+            assert_eq!(stages(&e), (false, true));
+            e.set_equalizer_enabled(true).unwrap();
+            assert_eq!(stages(&e), (true, true));
+            e.set_analog(analog(false)).unwrap();
+            assert_eq!(stages(&e), (true, false));
+            e.set_equalizer_enabled(false).unwrap();
+            assert_eq!(stages(&e), (false, false));
+        })
+        .unwrap();
     }
 }
