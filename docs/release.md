@@ -56,17 +56,17 @@ Kyumus is distributed from its own Flatpak repository at <https://kyumus.app/rep
 1. Commit the release, wait for CI to pass, then tag and push the tag:
 
    ```sh
-   git tag -a v1.3.0 -m "Kyumus 1.3.0" && git push origin v1.3.0
+   git tag -a v1.3.1 -m "Kyumus 1.3.1" && git push origin v1.3.1
    ```
 
 2. Build the tag into the repository and make the bundle:
 
    ```sh
-   build-aux/publish-repo.sh 1.3.0
+   build-aux/publish-repo.sh 1.3.1
    ```
 
    This expects the `kyumus/repo` checkout at `../flatpak-repo` (or `KYUMUS_REPO_DIR`) and the signing key in your GPG keyring. It signs every commit and the summary, keeps the last ten builds, and generates static deltas so updates download only what changed. The bundle (in `dist/`) carries the repository's URL and key, so a bundle install updates from the repository too.
-3. Publish: commit and push `../flatpak-repo` (the script prints the commands), then create the GitHub release with `dist/Kyumus-1.3.0-x86_64.flatpak` and its `.sha256` attached.
+3. Publish: commit and push `../flatpak-repo` (the script prints the commands), then create the GitHub release with `dist/Kyumus-1.3.1-x86_64.flatpak` and its `.sha256` attached.
 4. Update the download links on the website (`kyumus/kyumus.github.io`, the bundle's file name in `index.html`).
 
 **The signing key** is "Kyumus Flatpak repository", fingerprint `4C16 AA66 F4CB 960A 20F7 1257 A058 0C03 C2B8 E182`, RSA 4096, no expiry and no passphrase. The public key is `build-aux/kyumus-repo.gpg`; the website's `kyumus.flatpakref` and `kyumus.flatpakrepo` embed it, base64-encoded. Backups of the private key and a revocation certificate are kept off GitHub by the maintainer. Losing the key means every user has to re-add the repository with a new one; leaking it means anyone could sign updates, so revoke it and publish a new key.
