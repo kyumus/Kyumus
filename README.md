@@ -20,7 +20,7 @@ If you would rather not use or contribute to AI-written software, that is a perf
 
 ## Status
 
-Version 1.2. Every roadmap phase is done; see [ROADMAP.md](ROADMAP.md) and the reports in [docs/](docs/). Releasing and the Flatpak are described in [docs/release.md](docs/release.md).
+Version 1.3.2 ([release notes](https://github.com/kyumus/Kyumus/releases)). Version 1.3 added the Spectrum pane, a look that follows the colours of the playing cover, and many smaller fixes to the interface. Every roadmap phase is done; see [ROADMAP.md](ROADMAP.md) and the reports in [docs/](docs/). Releasing and the Flatpak are described in [docs/release.md](docs/release.md).
 
 ## Layout
 
