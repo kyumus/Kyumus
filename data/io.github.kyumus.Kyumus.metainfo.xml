@@ -49,23 +49,23 @@
   <screenshots>
     <screenshot type="default">
       <caption>Albums, cover first</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.3.1/data/screenshots/albums.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.3.2/data/screenshots/albums.png</image>
     </screenshot>
     <screenshot>
       <caption>An album, with its quality and the tracks' formats</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.3.1/data/screenshots/album.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.3.2/data/screenshots/album.png</image>
     </screenshot>
     <screenshot>
       <caption>Now playing, with synced lyrics</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.3.1/data/screenshots/now-playing.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.3.2/data/screenshots/now-playing.png</image>
     </screenshot>
     <screenshot>
       <caption>Playlists and smart playlists</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.3.1/data/screenshots/playlist.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.3.2/data/screenshots/playlist.png</image>
     </screenshot>
     <screenshot>
       <caption>The same album in the light style</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.3.1/data/screenshots/album-light.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.3.2/data/screenshots/album-light.png</image>
     </screenshot>
   </screenshots>
 
@@ -95,6 +95,15 @@
   </keywords>
 
   <releases>
+    <release version="1.3.2" date="2026-12-15">
+      <description>
+        <p>The spectrum turns sideways.</p>
+        <ul>
+          <li>The Spectrum pane now shows frequency going up, from 20 Hz at the bottom to 20 kHz at the top, with time running across: the newest sound appears at the right and scrolls to the left.</li>
+          <li>Click the spectrum to switch to the falling layout, with frequency across and the newest sound at the top, and click again to switch back.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.3.1" date="2026-12-15">
       <description>
         <p>A fix for AAC.</p>
