@@ -34,7 +34,8 @@ fn clear(flow: &adw::WrapBox) {
     }
 }
 
-/// The album's tags as chips, and a button to add one.
+/// The album's tags as chips, and a button to add one. Hidden while the
+/// album has none: [`add_to_album`] opens the picker from the album's menu.
 pub fn album_row(ctx: &Ctx, album: i64) -> adw::WrapBox {
     let flow = flow_box();
     let refresh: Rc<dyn Fn()> = {
@@ -108,7 +109,29 @@ fn fill(ctx: &Ctx, flow: &adw::WrapBox, album: i64, tags: &[UserTag]) {
         })
     };
     let names = tags.iter().map(|t| t.name.clone()).collect();
-    flow.append(&add_button(ctx, names, pick));
+    let add = add_button(ctx, names, pick);
+    if tags.is_empty()
+        && let Some(popover) = add.popover()
+    {
+        // Shown only for the picker: hide again if nothing was added.
+        let flow = flow.downgrade();
+        popover.connect_closed(move |_| {
+            if let Some(flow) = flow.upgrade() {
+                flow.set_visible(false);
+            }
+        });
+    }
+    flow.append(&add);
+    flow.set_visible(!tags.is_empty());
+}
+
+/// Open the tag picker of an [`album_row`], showing the row if it was
+/// hidden.
+pub fn add_to_album(row: &adw::WrapBox) {
+    if let Some(add) = row.last_child().and_downcast::<gtk::MenuButton>() {
+        row.set_visible(true);
+        add.popup();
+    }
 }
 
 // ---- the import dialog ----

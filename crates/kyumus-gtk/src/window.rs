@@ -348,6 +348,9 @@ impl Window {
                         .nav
                         .replace(std::slice::from_ref(&this.search.page));
                 }
+                // Results span every section: none is current. Clearing
+                // the search selects the remembered one again.
+                this.sidebar.select_row(None::<&gtk::ListBoxRow>);
                 this.split.set_show_content(true);
                 this.search.search(text);
             }

@@ -83,7 +83,8 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
             .build(),
     );
     info.append(&badges(&d));
-    info.append(&crate::user_tags_ui::album_row(ctx, a.id));
+    let tags_row = crate::user_tags_ui::album_row(ctx, a.id);
+    info.append(&tags_row);
     info.append(&play_buttons());
 
     let hero = gtk::Box::builder()
@@ -123,6 +124,14 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
             .collect(),
     );
     let discogs = crate::discogs_ui::Card::new(ctx, &format!("{} {}", a.artist, a.title));
+    // Collector interest is about CDs: only for copies of CD quality (as
+    // the grid's CD filter has it), not hi-res or lossy downloads.
+    let from_cd: Rc<Vec<bool>> = Rc::new(
+        d.variants
+            .iter()
+            .map(|v| v.quality.lossless && !v.quality.is_hi_res())
+            .collect(),
+    );
     let details = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::None)
         .css_classes(["boxed-list"])
@@ -146,9 +155,12 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
         let details = details.clone();
         let first_tracks = first_tracks.clone();
         let discogs = discogs.clone();
+        let from_cd = from_cd.clone();
         move |i: usize| {
             shown.set(i);
-            discogs.set_release(first_tracks.get(i).cloned().flatten());
+            let cd = from_cd.get(i).copied().unwrap_or(false);
+            discogs.widget().set_visible(cd);
+            discogs.set_release(cd.then(|| first_tracks.get(i).cloned().flatten()).flatten());
             if let Some(Some(t)) = first_tracks.get(i) {
                 show_release_details(&details, t.clone());
             }
@@ -299,6 +311,11 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
         .collect();
     let group = actions(ctx, ids, shown.clone());
     edit_actions(ctx, &group, Rc::new(targets), shown);
+    {
+        let a = gio::SimpleAction::new("add-tag", None);
+        a.connect_activate(move |_, _| crate::user_tags_ui::add_to_album(&tags_row));
+        group.add_action(&a);
+    }
     page.insert_action_group("album", Some(&group));
     show_playing(ctx, &page, rows);
 
@@ -458,6 +475,8 @@ fn more_menu() -> gio::Menu {
     queue.append_item(&item);
     menu.append_section(None, &queue);
     let edit = gio::Menu::new();
+    // Personal tags, not the files' tags (Edit Tags…).
+    edit.append(Some(&tr("Add Personal Tag…")), Some("album.add-tag"));
     edit.append(Some(&tr("Edit Tags…")), Some("album.edit-tags"));
     edit.append(Some(&tr("Change Cover…")), Some("album.change-cover"));
     edit.append(Some(&tr("Find Cover Online…")), Some("album.find-cover"));
