@@ -281,8 +281,9 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
         let toasts = ctx.toasts.clone();
         clear.connect_clicked(move |_| clear_queue(&player, &toasts));
     }
+    // Words, like Clear beside it: the save icon read as "download".
     let save = gtk::Button::builder()
-        .icon_name("document-save-symbolic")
+        .label(tr("Save…"))
         .tooltip_text(tr("Save Queue as Playlist"))
         .css_classes(["flat"])
         .build();
@@ -296,7 +297,10 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
             crate::pages::playlists::add_to_playlist(&ctx, ids);
         });
     }
-    let queue_header = gtk::Box::builder().spacing(6).build();
+    let queue_header = gtk::Box::builder()
+        .spacing(6)
+        .css_classes(["queue-header"])
+        .build();
     queue_header.append(&pane);
     queue_header.append(&queue_heading);
     queue_header.append(&save);
@@ -385,7 +389,7 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
         volume_scale,
         queue_store,
         queue_current,
-        queue_heading,
+        queue_heading: queue_heading.clone(),
         lyrics,
         spectrum,
         shown_album: Cell::new(None),
@@ -468,7 +472,7 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
         bar: bar_outer.upcast(),
         sheet: sheet.upcast(),
         columns,
-        wide_only: vec![tail.upcast(), seek_root.upcast()],
+        wide_only: vec![tail.upcast(), seek_root.upcast(), queue_heading.upcast()],
         narrow_only: vec![bar_progress.upcast()],
         pane,
     }
@@ -894,7 +898,7 @@ fn describe(p: &SignalPath, output: &Output, rg: ReplayGain, volume: f64) -> Pat
             "Device  {f}  ({dev})",
             &[("f", &f), ("dev", &dev)],
         )),
-        None => lines.push("Device  not reported".into()),
+        None => lines.push(tr("Device  not reported")),
     }
     let mut changes: Vec<String> = match &p.verdict {
         Some(Verdict::Converted(c)) => c.iter().map(ToString::to_string).collect(),
@@ -902,10 +906,10 @@ fn describe(p: &SignalPath, output: &Output, rg: ReplayGain, volume: f64) -> Pat
     };
     if !output.is_bit_perfect() {
         if rg != ReplayGain::Off {
-            changes.push("ReplayGain applied".into());
+            changes.push(tr("ReplayGain applied"));
         }
         if volume < 0.999 {
-            changes.push("software volume".into());
+            changes.push(tr("software volume"));
         }
     }
     // The analog character and the equalizer lead the badge, so it is clear
@@ -923,8 +927,12 @@ fn describe(p: &SignalPath, output: &Output, rg: ReplayGain, volume: f64) -> Pat
     };
     let (badge, class, verdict) = if !changes.is_empty() {
         let first = if chosen.is_empty() {
-            let first = changes[0].clone();
-            first[..1].to_uppercase() + &first[1..]
+            // By character: a translation may start with a letter that
+            // takes more than one byte.
+            let mut c = changes[0].chars();
+            c.next()
+                .map(|f| f.to_uppercase().chain(c).collect())
+                .unwrap_or_default()
         } else {
             chosen.join(" + ")
         };
@@ -937,24 +945,24 @@ fn describe(p: &SignalPath, output: &Output, rg: ReplayGain, volume: f64) -> Pat
         (
             src.clone(),
             "neutral",
-            "Could not read the device's format".into(),
+            tr("Could not read the device's format"),
         )
     } else {
         match output {
             Output::Alsa { .. } => (
                 crate::i18n::trf("{src} · Bit-perfect", &[("src", &src)]),
                 "ok",
-                "Bit-perfect: exclusive access, every sample unchanged".into(),
+                tr("Bit-perfect: exclusive access, every sample unchanged"),
             ),
             Output::PipeWire => (
                 crate::i18n::trf("{src} · Rate-matched", &[("src", &src)]),
                 "ok",
-                "Rate-matched through PipeWire: no resampling or volume, but not exclusive".into(),
+                tr("Rate-matched through PipeWire: no resampling or volume, but not exclusive"),
             ),
             _ => (
                 crate::i18n::trf("{src} · Unaltered", &[("src", &src)]),
                 "neutral",
-                "Unaltered right now; standard mode may convert when needed".into(),
+                tr("Unaltered right now; standard mode may convert when needed"),
             ),
         }
     };

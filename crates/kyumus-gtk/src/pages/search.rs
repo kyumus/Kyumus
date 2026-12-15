@@ -188,6 +188,26 @@ fn track_list(ctx: &Ctx, tracks: Vec<SearchHit>) -> gtk::Widget {
         cover.set_art(t.art.as_ref());
         cover.set_valign(gtk::Align::Center);
         row.add_prefix(&cover);
+        // Format and length, as on the album page and in Tracks.
+        if let Some(q) = &t.quality {
+            row.add_suffix(
+                &gtk::Label::builder()
+                    .label(crate::format::short_quality(q))
+                    .tooltip_text(q.to_string())
+                    .css_classes(["dim-label", "caption", "numeric"])
+                    .build(),
+            );
+        }
+        if let Some(ms) = t.duration_ms {
+            row.add_suffix(
+                &gtk::Label::builder()
+                    .label(crate::format::track_time(ms))
+                    .width_chars(5)
+                    .xalign(1.0)
+                    .css_classes(["dim-label", "numeric"])
+                    .build(),
+            );
+        }
         let ctx = ctx.clone();
         let album = t.album_id;
         row.connect_activated(move |_| {

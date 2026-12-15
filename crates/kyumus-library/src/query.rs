@@ -136,6 +136,9 @@ pub struct SearchHit {
     pub album_id: Option<i64>,
     /// The album's cover, or an artist's newest cover.
     pub art: Option<ArtRef>,
+    /// Tracks only: length and format, as other track lists show them.
+    pub duration_ms: Option<u64>,
+    pub quality: Option<Quality>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -371,6 +374,8 @@ impl Library {
                 },
                 album_id: None,
                 art: packed_art(r.get(4)?),
+                duration_ms: None,
+                quality: None,
             })
         })? {
             out.push(row?);
@@ -393,6 +398,8 @@ impl Library {
                 detail: year.map_or(artist.clone(), |y| format!("{artist} · {y}")),
                 album_id: Some(r.get(0)?),
                 art: art_ref(r.get(4)?, r.get(5)?),
+                duration_ms: None,
+                quality: None,
             })
         })? {
             out.push(row?);
@@ -400,7 +407,8 @@ impl Library {
 
         // One hit per (title, album) even when several variants hold the track.
         let mut tracks = self.conn.prepare_cached(
-            "SELECT MIN(t.id), t.title, t.artist_display, a.title, a.id, art.hash, art.palette
+            "SELECT MIN(t.id), t.title, t.artist_display, a.title, a.id, art.hash, art.palette,
+                    t.duration_ms, t.codec, t.lossless, t.sample_rate, t.bit_depth
                FROM search s
                JOIN tracks t ON t.id = s.ref_id
                JOIN variants v ON v.id = t.variant_id
@@ -418,6 +426,14 @@ impl Library {
                 detail: format!("{} · {}", r.get::<_, String>(2)?, r.get::<_, String>(3)?),
                 album_id: Some(r.get(4)?),
                 art: art_ref(r.get(5)?, r.get(6)?),
+                // From the MIN(t.id) row: SQLite takes bare columns from it.
+                duration_ms: r.get::<_, Option<i64>>(7)?.map(|d| d as u64),
+                quality: Some(Quality {
+                    codec: r.get::<_, Option<String>>(8)?.unwrap_or_default(),
+                    lossless: r.get(9)?,
+                    sample_rate: r.get(10)?,
+                    bit_depth: r.get(11)?,
+                }),
             })
         })? {
             out.push(row?);

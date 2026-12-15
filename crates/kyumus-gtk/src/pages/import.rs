@@ -182,9 +182,12 @@ fn downloads_dir() -> Option<PathBuf> {
 
 /// List zips and folders in Downloads that hold music, newest first.
 fn fill_downloads(ctx: &Ctx, group: &adw::PreferencesGroup, rows: &Rc<RefCell<Vec<gtk::Widget>>>) {
+    // No Downloads folder set up: nowhere to look, so no empty heading.
     let Some(dir) = downloads_dir() else {
+        group.set_visible(false);
         return;
     };
+    group.set_visible(true);
     group.set_description(Some(&dir.to_string_lossy()));
     let ctx = ctx.clone();
     let group = group.clone();

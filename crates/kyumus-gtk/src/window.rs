@@ -321,6 +321,16 @@ pub fn build(
     win.connect();
     win.add_actions();
     win.refresh_counts();
+    {
+        let this = Rc::downgrade(&win);
+        win.ctx.on_tags_changed(move || {
+            let Some(this) = this.upgrade() else {
+                return false;
+            };
+            this.refresh_counts();
+            true
+        });
+    }
     win
 }
 
@@ -557,6 +567,14 @@ impl Window {
             };
             for (sec, label) in &this.counts {
                 label.set_label(&n(&s, *sec).map(|v| v.to_string()).unwrap_or_default());
+            }
+            // Tags appears with the first tag (added from an album's menu),
+            // not as an empty section; it stays while it's the one shown.
+            let tags = SECTIONS
+                .iter()
+                .position(|(sec, _, _)| *sec == Section::Tags);
+            if let Some(row) = tags.and_then(|i| this.sidebar.row_at_index(i as i32)) {
+                row.set_visible(s.user_tags > 0 || this.current.get() == Section::Tags);
             }
         });
     }

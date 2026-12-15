@@ -181,6 +181,15 @@ button.mode-on {
 .sheet-columns.compact {
     padding: 24px 16px 20px 16px;
 }
+/* Room for the three panes, Save… and Clear at phone width. */
+.sheet-columns.compact .queue-header toggle {
+    padding-left: 8px;
+    padding-right: 8px;
+}
+.sheet-columns.compact .queue-header > button {
+    padding-left: 6px;
+    padding-right: 6px;
+}
 .now-playing .title-2 {
     margin-top: 14px;
 }
