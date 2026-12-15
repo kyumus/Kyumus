@@ -49,23 +49,23 @@
   <screenshots>
     <screenshot type="default">
       <caption>Albums, cover first</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.2.0/data/screenshots/albums.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.3.0/data/screenshots/albums.png</image>
     </screenshot>
     <screenshot>
       <caption>An album, with its quality and the tracks' formats</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.2.0/data/screenshots/album.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.3.0/data/screenshots/album.png</image>
     </screenshot>
     <screenshot>
       <caption>Now playing, with synced lyrics</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.2.0/data/screenshots/now-playing.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.3.0/data/screenshots/now-playing.png</image>
     </screenshot>
     <screenshot>
       <caption>Playlists and smart playlists</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.2.0/data/screenshots/playlist.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.3.0/data/screenshots/playlist.png</image>
     </screenshot>
     <screenshot>
       <caption>The same album in the light style</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.2.0/data/screenshots/album-light.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.3.0/data/screenshots/album-light.png</image>
     </screenshot>
   </screenshots>
 
@@ -95,6 +95,24 @@
   </keywords>
 
   <releases>
+    <release version="1.3.0" date="2026-12-15">
+      <description>
+        <p>A spectrum, and a look that follows the music.</p>
+        <ul>
+          <li>A new Spectrum pane in the now-playing sheet shows a waterfall of what's playing, from 20 Hz to 20 kHz, in the colours of the cover.</li>
+          <li>One accent colour, taken from the playing album's cover, runs through the app, and text in it stays readable over the cover's glow. The playing track is marked with a speaker in the queue and on the album page.</li>
+          <li>The equaliser button is in the now-playing sheet too.</li>
+          <li>Clearing the queue can be undone.</li>
+          <li>Album grids fill the window's width instead of leaving wide gaps.</li>
+          <li>On narrow windows, a thin line along the player bar shows how far through the track you are, and playlist rows give the names more room.</li>
+          <li>Search results show each track's format and length.</li>
+          <li>The Tags section and an album's tags row appear once there's a personal tag; add one with Add Personal Tag… in the album menu.</li>
+          <li>Check on Discogs is offered only for CD-quality copies, and an empty CD drive shows No disc rather than an error.</li>
+          <li>Playlists opened from a notification, a new smart playlist or an import open under Playlists.</li>
+          <li>British spelling throughout: equaliser, analogue, centre.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.2.0" date="2026-12-15">
       <description>
         <p>Analogue character.</p>
