@@ -257,3 +257,42 @@ fn deemphasis_follows_the_tag_and_the_switch_() {
     );
     engine.stop();
 }
+
+#[test]
+fn spectrum_shows_the_tone_being_played() {
+    isolated(spectrum_shows_the_tone_being_played_);
+}
+
+fn spectrum_shows_the_tone_being_played_() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("tone.flac");
+    // 440 Hz at about -50 dBFS.
+    testsignal::write_flac(&path, 96_000, 24, 3).unwrap();
+    let engine = Engine::new(Output::Null, ReplayGain::Off).unwrap();
+    // Off by default: nothing is copied.
+    engine.play_tracks(vec![Track { id: 1, path }], 0);
+    run_until(Duration::from_secs(5), || {
+        engine
+            .position()
+            .is_some_and(|p| p > Duration::from_millis(300))
+    });
+    assert!(engine.spectrum_window(8192).is_none());
+
+    engine.set_spectrum_enabled(true);
+    let n = 8192;
+    run_until(Duration::from_secs(5), || {
+        engine.spectrum_window(n).is_some()
+    });
+    let (samples, rate) = engine.spectrum_window(n).expect("a window while playing");
+    assert_eq!(rate, 96_000);
+    let db = kyumus_player::spectrum::spectrum(&samples);
+    let (peak, level) = db
+        .iter()
+        .enumerate()
+        .max_by(|a, b| a.1.total_cmp(b.1))
+        .unwrap();
+    let hz = peak as f32 * rate as f32 / n as f32;
+    assert!((hz - 440.0).abs() < 15.0, "peak at {hz} Hz");
+    assert!((-54.0..-48.0).contains(level), "peak level {level} dB");
+    engine.stop();
+}

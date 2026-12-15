@@ -35,7 +35,7 @@ pub struct PlayerUi {
     pub columns: gtk::Box,
     /// Parts of the bar hidden on narrow windows.
     pub wide_only: Vec<gtk::Widget>,
-    /// Chooses the sheet's queue or lyrics pane ("queue", "lyrics").
+    /// Chooses the sheet's pane ("queue", "lyrics", "spectrum").
     pub pane: adw::ToggleGroup,
     /// Switches the sheet to its compact layout (smaller cover, less
     /// padding), for narrow windows.
@@ -65,6 +65,7 @@ struct View {
     queue_current: Rc<Cell<Option<usize>>>,
     queue_heading: gtk::Label,
     lyrics: Rc<crate::lyrics_ui::LyricsView>,
+    spectrum: crate::spectrum_ui::SpectrumView,
     shown_album: Cell<Option<i64>>,
     accent: RefCell<Option<String>>,
     /// Carries the playing cover's accent: the whole window, so the player
@@ -248,7 +249,14 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
             .label(tr("Lyrics"))
             .build(),
     );
+    pane.add(
+        adw::Toggle::builder()
+            .name("spectrum")
+            .label(tr("Spectrum"))
+            .build(),
+    );
     pane.set_active_name(Some("queue"));
+    let spectrum = crate::spectrum_ui::SpectrumView::new(&player);
     let clear = gtk::Button::builder()
         .label(tr("Clear"))
         .css_classes(["flat"])
@@ -298,6 +306,7 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
         .build();
     panes.add_named(&queue_scroll, Some("queue"));
     panes.add_named(&lyrics.root, Some("lyrics"));
+    panes.add_named(&spectrum.root, Some("spectrum"));
     {
         let (panes, heading, save, clear) = (
             panes.clone(),
@@ -361,6 +370,7 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
         queue_current,
         queue_heading,
         lyrics,
+        spectrum,
         shown_album: Cell::new(None),
         accent: RefCell::default(),
         accent_root: ctx.window.clone().upcast(),
@@ -699,6 +709,7 @@ impl View {
     }
 
     fn show_accent(&self, art: Option<&kyumus_library::ArtRef>) {
+        self.spectrum.set_tint(art.and_then(|a| a.palette.accent()));
         let class = art.and_then(|a| crate::accent::class_for(&a.palette));
         let old = self.accent.replace(class.clone());
         if let Some(old) = old {

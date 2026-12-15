@@ -31,6 +31,7 @@ mod player_ui;
 mod prefs;
 mod prefs_organise;
 mod shortcuts;
+mod spectrum_ui;
 mod user_tags_ui;
 mod widgets;
 mod window;

@@ -63,7 +63,11 @@ pub fn class_for(palette: &Palette) -> Option<String> {
     let added = STATE.with(|s| {
         let s = s.get()?;
         let mut colors = s.colors.borrow_mut();
-        Some(colors.insert(class.clone(), Accent { color, mean }).is_none())
+        Some(
+            colors
+                .insert(class.clone(), Accent { color, mean })
+                .is_none(),
+        )
     });
     if added == Some(true) {
         reload();

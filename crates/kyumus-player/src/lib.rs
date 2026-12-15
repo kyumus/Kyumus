@@ -19,6 +19,7 @@ mod output;
 pub mod pipewire;
 pub mod queue;
 mod signal;
+pub mod spectrum;
 pub mod testsignal;
 
 pub use analog::{Analog, Character};

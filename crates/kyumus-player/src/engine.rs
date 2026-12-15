@@ -86,6 +86,7 @@ struct Inner {
     deemphasis: Arc<Deemphasis>,
     equalizer: RefCell<Option<Equalizer>>,
     analog: Arc<analog::Shared>,
+    spectrum: Arc<crate::spectrum::Tap>,
     pipeline: RefCell<Option<Pipeline>>,
     shared: Arc<Mutex<Shared>>,
     state: Cell<PlayState>,
@@ -130,6 +131,7 @@ impl Engine {
             deemphasis: Arc::default(),
             equalizer: RefCell::new(None),
             analog: Arc::default(),
+            spectrum: Arc::default(),
             pipeline: RefCell::new(None),
             shared: Arc::default(),
             state: Cell::new(PlayState::Stopped),
@@ -165,6 +167,7 @@ impl Engine {
             &self.0.deemphasis,
             equalizer.as_ref(),
             &self.0.analog,
+            &self.0.spectrum,
         )?;
         playbin.set_property("audio-sink", &sink_bin.bin);
         // Bit-perfect: no soft volume and no converters added by playsink.
@@ -540,6 +543,22 @@ impl Engine {
         self.playbin()?
             .query_position::<gst::ClockTime>()
             .map(|t| Duration::from_nanos(t.nseconds()))
+    }
+
+    /// Start or stop copying audio for [`Engine::spectrum_window`]. Off by
+    /// default; it costs a little while on.
+    pub fn set_spectrum_enabled(&self, on: bool) {
+        self.0.spectrum.set_enabled(on);
+    }
+
+    /// The last `n` samples heard (mono, -1 to 1) and their sample rate, for
+    /// a spectrum: see [`crate::spectrum::spectrum`]. `None` while stopped or
+    /// until enough has played since the tap was enabled.
+    pub fn spectrum_window(&self, n: usize) -> Option<(Vec<f32>, u32)> {
+        if self.state() == PlayState::Stopped {
+            return None;
+        }
+        self.0.spectrum.window(self.position()?, n)
     }
 
     pub fn duration(&self) -> Option<Duration> {

@@ -7,6 +7,7 @@ use crate::Result;
 use crate::analog;
 use crate::deemphasis::Deemphasis;
 use crate::equalizer::Equalizer;
+use crate::spectrum::Tap;
 
 /// Where audio goes, and how strictly.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +78,7 @@ pub(crate) fn build(
     deemphasis: &Arc<Deemphasis>,
     equalizer: Option<&Equalizer>,
     analog: &Arc<analog::Shared>,
+    tap: &Arc<Tap>,
 ) -> Result<SinkBin> {
     let bin = gst::Bin::with_name("kyumus-audio-sink");
     // Format conversion only. With dithering and noise shaping off, widening
@@ -168,6 +170,10 @@ pub(crate) fn build(
         Some(pad) => analog.attach(&pad),
         None => analog.detach(),
     }
+    // Last, so the spectrum shows what is heard. It only reads.
+    if let Some(sink_pad) = sink.static_pad("sink") {
+        tap.attach(&sink_pad);
+    }
     bin.add_pad(&gst::GhostPad::with_target(&pad)?)?;
     Ok(SinkBin {
         bin,
@@ -185,21 +191,22 @@ mod tests {
         crate::init().unwrap();
         let d = Arc::default();
         let a = Arc::<analog::Shared>::default();
+        let t = Arc::<Tap>::default();
         for rg in [ReplayGain::Off, ReplayGain::Track, ReplayGain::Album] {
-            build(&Output::System, rg, &d, None, &a).unwrap();
+            build(&Output::System, rg, &d, None, &a, &t).unwrap();
         }
         // With the analog character on, and its float conversion in place.
         a.set(analog::Analog {
             enabled: true,
             ..Default::default()
         });
-        let bin = build(&Output::System, ReplayGain::Track, &d, None, &a).unwrap();
+        let bin = build(&Output::System, ReplayGain::Track, &d, None, &a, &t).unwrap();
         assert!(bin.bin.by_name(analog::ELEMENT_NAME).is_some());
         // Never in the bit-perfect modes.
-        let pw = build(&Output::Null, ReplayGain::Off, &d, None, &a).unwrap();
+        let pw = build(&Output::Null, ReplayGain::Off, &d, None, &a, &t).unwrap();
         assert!(pw.bin.by_name(analog::ELEMENT_NAME).is_none());
         // ReplayGain is ignored outside standard mode.
-        let null = build(&Output::Null, ReplayGain::Album, &d, None, &a).unwrap();
+        let null = build(&Output::Null, ReplayGain::Album, &d, None, &a, &t).unwrap();
         assert!(null.bin.by_name("rgvolume0").is_none());
         assert_eq!(
             Output::from_id(
