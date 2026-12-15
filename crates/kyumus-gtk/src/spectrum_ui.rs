@@ -244,10 +244,16 @@ fn fg(w: &impl IsA<gtk::Widget>) -> [u8; 3] {
 fn draw(st: &State, area: &gtk::DrawingArea, cr: &cairo::Context, w: i32, h: i32) {
     let (w, h) = (f64::from(w), f64::from(h));
     let graph = (h - AXIS).max(1.0);
+    let fg = area.color();
+    // Rounded like the covers, on a faint backing so the shape shows
+    // while it is quiet (quiet is transparent).
+    let _ = cr.save();
+    rounded_rect(cr, w, graph, f64::from(crate::widgets::cover::RADIUS));
+    cr.clip();
+    cr.set_source_rgba(fg.red().into(), fg.green().into(), fg.blue().into(), 0.04);
+    let _ = cr.paint();
     // The waterfall, scaled smoothly to the space.
     let _ = cr.save();
-    cr.rectangle(0.0, 0.0, w, graph);
-    cr.clip();
     cr.scale(w / COLS as f64, graph / ROWS as f64);
     // A fresh surface over a copy, each frame (see State::image).
     if let Ok(image) = cairo::ImageSurface::create_for_data(
@@ -263,18 +269,22 @@ fn draw(st: &State, area: &gtk::DrawingArea, cr: &cairo::Context, w: i32, h: i32
     }
     let _ = cr.restore();
 
-    // Frequency marks: faint lines through the picture, labels below.
-    let fg = area.color();
+    // Frequency marks: faint lines through the picture (still clipped to
+    // its corners), labels below.
     let x_of = |f: f32| f64::from((f / F_MIN).ln() / (st.f_max / F_MIN).ln()) * w;
-    cr.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-    cr.set_font_size(11.0);
-    for (f, label) in MARKS.iter().filter(|(f, _)| *f <= st.f_max) {
+    for (f, _) in MARKS.iter().filter(|(f, _)| *f <= st.f_max) {
         let x = x_of(*f).round() + 0.5;
         cr.set_source_rgba(fg.red().into(), fg.green().into(), fg.blue().into(), 0.12);
         cr.set_line_width(1.0);
         cr.move_to(x, 0.0);
         cr.line_to(x, graph);
         let _ = cr.stroke();
+    }
+    let _ = cr.restore();
+    cr.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+    cr.set_font_size(11.0);
+    for (f, label) in MARKS.iter().filter(|(f, _)| *f <= st.f_max) {
+        let x = x_of(*f).round() + 0.5;
         let Ok(ext) = cr.text_extents(label) else {
             continue;
         };
@@ -283,6 +293,18 @@ fn draw(st: &State, area: &gtk::DrawingArea, cr: &cairo::Context, w: i32, h: i32
         cr.move_to(tx, graph + 15.0);
         let _ = cr.show_text(label);
     }
+}
+
+/// A `w` × `h` rectangle at the origin with corners of radius `r`.
+fn rounded_rect(cr: &cairo::Context, w: f64, h: f64, r: f64) {
+    use std::f64::consts::{FRAC_PI_2, PI};
+    let r = r.min(w / 2.0).min(h / 2.0);
+    cr.new_sub_path();
+    cr.arc(w - r, r, r, -FRAC_PI_2, 0.0);
+    cr.arc(w - r, h - r, r, 0.0, FRAC_PI_2);
+    cr.arc(r, h - r, r, FRAC_PI_2, PI);
+    cr.arc(r, r, r, PI, 3.0 * FRAC_PI_2);
+    cr.close_path();
 }
 
 #[cfg(test)]
