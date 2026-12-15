@@ -272,9 +272,16 @@ fn playlist_page(ctx: &Ctx, id: i64) -> adw::NavigationPage {
     // A row to focus after the next reload (keyboard moves).
     let refocus: Rc<Cell<Option<u32>>> = Rc::default();
     let keys = RowKeys::default();
+    let formats = Formats::default();
     let list = gtk::ListView::builder()
         .model(&gtk::NoSelection::new(Some(store.clone())))
-        .factory(&row_factory(ctx, id, smart.clone(), keys.clone()))
+        .factory(&row_factory(
+            ctx,
+            id,
+            smart.clone(),
+            keys.clone(),
+            formats.clone(),
+        ))
         .single_click_activate(true)
         .css_classes(["playlist-list", "navigation-sidebar"])
         .build();
@@ -333,10 +340,25 @@ fn playlist_page(ctx: &Ctx, id: i64) -> adw::NavigationPage {
     let view = adw::ToolbarView::new();
     view.add_top_bar(&header);
     view.set_content(Some(&body));
+    // On a narrow page the format column gives its width to the names.
+    let bin = adw::BreakpointBin::builder()
+        .width_request(300)
+        .height_request(150)
+        .child(&view)
+        .build();
+    let narrow = adw::Breakpoint::new(
+        adw::BreakpointCondition::parse("max-width: 500sp").expect("valid condition"),
+    );
+    {
+        let formats = formats.clone();
+        narrow.connect_apply(move |_| formats.set_visible(false));
+    }
+    narrow.connect_unapply(move |_| formats.set_visible(true));
+    bin.add_breakpoint(narrow);
     let page = adw::NavigationPage::builder()
         .title(tr("Playlist"))
         .tag(format!("playlist-{id}"))
-        .child(&view)
+        .child(&bin)
         .build();
 
     let shown = Rc::new(std::cell::RefCell::new(Shown { detail: None }));
@@ -559,11 +581,39 @@ fn play_ids(ctx: &Ctx, ids: Vec<i64>, shuffle: bool) {
     });
 }
 
+/// The rows' format labels, shown only while the page is wide enough.
+/// Rows are made as the list scrolls, so each new one asks.
+#[derive(Clone, Default)]
+struct Formats(Rc<FormatsInner>);
+
+#[derive(Default)]
+struct FormatsInner {
+    hidden: Cell<bool>,
+    labels: std::cell::RefCell<Vec<glib::WeakRef<gtk::Label>>>,
+}
+
+impl Formats {
+    fn add(&self, label: &gtk::Label) {
+        label.set_visible(!self.0.hidden.get());
+        let mut labels = self.0.labels.borrow_mut();
+        labels.retain(|l| l.upgrade().is_some());
+        labels.push(label.downgrade());
+    }
+
+    fn set_visible(&self, visible: bool) {
+        self.0.hidden.set(!visible);
+        for l in self.0.labels.borrow().iter().filter_map(|l| l.upgrade()) {
+            l.set_visible(visible);
+        }
+    }
+}
+
 fn row_factory(
     ctx: &Ctx,
     id: i64,
     smart: Rc<Cell<bool>>,
     keys: RowKeys,
+    formats: Formats,
 ) -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
     let ctx2 = ctx.clone();
@@ -578,7 +628,7 @@ fn row_factory(
             .build();
         let sub = gtk::Label::builder()
             .xalign(0.0)
-            .ellipsize(gtk::pango::EllipsizeMode::Middle)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
             .css_classes(["dim-label", "caption"])
             .build();
         let names = gtk::Box::builder()
@@ -591,6 +641,7 @@ fn row_factory(
         let quality = gtk::Label::builder()
             .css_classes(["dim-label", "caption", "numeric"])
             .build();
+        formats.add(&quality);
         let time = gtk::Label::builder()
             .width_chars(5)
             .xalign(1.0)
