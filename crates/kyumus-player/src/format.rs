@@ -115,6 +115,10 @@ pub enum Conversion {
     },
     /// Pre-emphasis undone: the samples are filtered.
     Deemphasised,
+    /// Analog character applied (tape, vinyl or tube).
+    Analog {
+        character: &'static str,
+    },
 }
 
 impl fmt::Display for Conversion {
@@ -129,6 +133,7 @@ impl fmt::Display for Conversion {
                 write!(f, "DSD converted to PCM at {} kHz", *rate as f64 / 1000.0)
             }
             Self::Deemphasised => write!(f, "pre-emphasis undone"),
+            Self::Analog { character } => write!(f, "{} character added", character.to_lowercase()),
         }
     }
 }

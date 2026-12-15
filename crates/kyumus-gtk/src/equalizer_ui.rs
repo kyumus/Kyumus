@@ -169,6 +169,8 @@ pub fn page(ctx: &Ctx) -> adw::PreferencesPage {
     reset_group.add(&reset_button);
     page.add(&reset_group);
 
+    page.add(&crate::analog_ui::prefs_group(&player));
+
     // Show the current state now, then follow every change, from this page
     // or from the player bar popover.
     let view = PageView {

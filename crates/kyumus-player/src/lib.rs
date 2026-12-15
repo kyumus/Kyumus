@@ -8,6 +8,7 @@
 //! volume.
 
 pub mod alsa;
+mod analog;
 mod deemphasis;
 mod engine;
 mod equalizer;
@@ -20,6 +21,7 @@ pub mod queue;
 mod signal;
 pub mod testsignal;
 
+pub use analog::{Analog, Character};
 pub use engine::{Engine, Event, PlayState, Track};
 pub use equalizer::{
     Band, DEFAULT_FREQUENCIES, ELEMENT_NAME, Equalizer, FREQ_MAX, FREQ_MIN, GAIN_MAX, GAIN_MIN,

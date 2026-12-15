@@ -17,6 +17,7 @@ use gstreamer::prelude::*;
 use gstreamer_audio as gst_audio;
 use gstreamer_audio::prelude::*;
 
+use crate::analog::{self, Analog};
 use crate::deemphasis::Deemphasis;
 use crate::equalizer::Equalizer;
 use crate::format::Verdict;
@@ -72,7 +73,8 @@ struct Shared {
 
 struct Pipeline {
     playbin: gst::Element,
-    convert: gst::Element,
+    /// First element of the sink bin: sees the decoder's format.
+    input: gst::Element,
     sink: gst::Element,
     sink_bin: gst::Bin,
     _watch: gst::bus::BusWatchGuard,
@@ -83,6 +85,7 @@ struct Inner {
     replaygain: Cell<ReplayGain>,
     deemphasis: Arc<Deemphasis>,
     equalizer: RefCell<Option<Equalizer>>,
+    analog: Arc<analog::Shared>,
     pipeline: RefCell<Option<Pipeline>>,
     shared: Arc<Mutex<Shared>>,
     state: Cell<PlayState>,
@@ -126,6 +129,7 @@ impl Engine {
             replaygain: Cell::new(replaygain),
             deemphasis: Arc::default(),
             equalizer: RefCell::new(None),
+            analog: Arc::default(),
             pipeline: RefCell::new(None),
             shared: Arc::default(),
             state: Cell::new(PlayState::Stopped),
@@ -160,6 +164,7 @@ impl Engine {
             self.0.replaygain.get(),
             &self.0.deemphasis,
             equalizer.as_ref(),
+            &self.0.analog,
         )?;
         playbin.set_property("audio-sink", &sink_bin.bin);
         // Bit-perfect: no soft volume and no converters added by playsink.
@@ -200,7 +205,7 @@ impl Engine {
             })?;
         self.0.pipeline.replace(Some(Pipeline {
             playbin,
-            convert: sink_bin.convert,
+            input: sink_bin.input,
             sink: sink_bin.sink,
             sink_bin: sink_bin.bin,
             _watch: watch,
@@ -630,17 +635,7 @@ impl Engine {
 
         // Only rebuild pipeline if equalizer enable state changed AND we're in standard mode
         if available && was_enabled != will_be_enabled {
-            self.build_pipeline()?;
-            let state = self.state();
-            let position = self.position();
-            let current = lock(&self.0.shared).queue.current();
-            if state != PlayState::Stopped
-                && let Some(i) = current
-            {
-                self.start(i, state == PlayState::Playing, position);
-            } else {
-                self.emit(Event::State(PlayState::Stopped));
-            }
+            self.rebuild_in_place()?;
         } else if available && will_be_enabled {
             // Equalizer stays enabled but bands changed: update live
             if let Some(pipeline) = self.0.pipeline.borrow().as_ref() {
@@ -705,6 +700,43 @@ impl Engine {
         }
     }
 
+    /// Rebuild the pipeline and carry on from the same place. The position
+    /// is read first: the new pipeline has none.
+    fn rebuild_in_place(&self) -> Result<()> {
+        let state = self.state();
+        let position = self.position();
+        self.build_pipeline()?;
+        self.0.state.set(PlayState::Stopped);
+        let current = lock(&self.0.shared).queue.current();
+        if state != PlayState::Stopped
+            && let Some(i) = current
+        {
+            self.start(i, state == PlayState::Playing, position);
+        } else {
+            self.emit(Event::State(PlayState::Stopped));
+        }
+        Ok(())
+    }
+
+    /// The analog character settings.
+    pub fn analog(&self) -> Analog {
+        self.0.analog.get()
+    }
+
+    /// Change the analog character. Character and drive apply live;
+    /// switching it on or off rebuilds the pipeline (standard mode only),
+    /// so the float conversion it needs is only there while it is used.
+    pub fn set_analog(&self, a: Analog) -> Result<()> {
+        let was_enabled = self.0.analog.get().enabled;
+        self.0.analog.set(a);
+        if self.equalizer_available() && was_enabled != a.enabled {
+            self.rebuild_in_place()?;
+        } else if self.state() != PlayState::Stopped {
+            self.sample_signal_path();
+        }
+        Ok(())
+    }
+
     pub fn equalizer_enabled(&self) -> bool {
         self.0
             .equalizer
@@ -726,7 +758,7 @@ impl Engine {
                 verdict: None,
             };
         };
-        let source = pad_format(&p.convert, "sink");
+        let source = pad_format(&p.input, "sink");
         let sink = pad_format(&p.sink, "sink");
         let hardware = match &*self.0.output.borrow() {
             Output::Alsa { device } => alsa::resolve(device)
@@ -752,6 +784,17 @@ impl Engine {
             for x in c.iter_mut() {
                 if *x == format::Conversion::FloatSource {
                     *x = format::Conversion::DsdToPcm { rate: s.rate };
+                }
+            }
+        }
+        if self.0.analog.applied() {
+            let character = self.0.analog.get().character.name();
+            match &mut verdict {
+                Some(Verdict::Converted(c)) => c.push(format::Conversion::Analog { character }),
+                v => {
+                    *v = Some(Verdict::Converted(vec![format::Conversion::Analog {
+                        character,
+                    }]))
                 }
             }
         }

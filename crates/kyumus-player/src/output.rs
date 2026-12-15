@@ -4,6 +4,7 @@ use gstreamer::prelude::*;
 use std::sync::Arc;
 
 use crate::Result;
+use crate::analog;
 use crate::deemphasis::Deemphasis;
 use crate::equalizer::Equalizer;
 
@@ -65,7 +66,8 @@ pub enum ReplayGain {
 
 pub(crate) struct SinkBin {
     pub bin: gst::Bin,
-    pub convert: gst::Element,
+    /// The first element: its sink pad sees the decoder's own format.
+    pub input: gst::Element,
     pub sink: gst::Element,
 }
 
@@ -74,6 +76,7 @@ pub(crate) fn build(
     replaygain: ReplayGain,
     deemphasis: &Arc<Deemphasis>,
     equalizer: Option<&Equalizer>,
+    analog: &Arc<analog::Shared>,
 ) -> Result<SinkBin> {
     let bin = gst::Bin::with_name("kyumus-audio-sink");
     // Format conversion only. With dithering and noise shaping off, widening
@@ -103,6 +106,30 @@ pub(crate) fn build(
         let limiter = gst::ElementFactory::make("rglimiter").build()?;
         chain.extend([pre, rg, limiter]);
     }
+
+    // Analog character, standard mode only: 64-bit float into a probe that
+    // colours it in place. After ReplayGain, so the drive sees a steady
+    // level; before the equalizer, which stays the listener's tone control.
+    let analog_out = if output.allows_equalizer() && analog.get().enabled {
+        let to_float = gst::ElementFactory::make("audioconvert")
+            .property_from_str("dithering", "none")
+            .property_from_str("noise-shaping", "none")
+            .build()?;
+        let caps = gst::ElementFactory::make("capsfilter")
+            .name(analog::ELEMENT_NAME)
+            .property(
+                "caps",
+                gst::Caps::builder("audio/x-raw")
+                    .field("format", "F64LE")
+                    .field("layout", "interleaved")
+                    .build(),
+            )
+            .build()?;
+        chain.extend([to_float, caps.clone()]);
+        Some(caps)
+    } else {
+        None
+    };
 
     // Add equalizer in standard mode when enabled (not in bit-perfect modes).
     let equalizer_elem = if output.allows_equalizer() {
@@ -137,8 +164,15 @@ pub(crate) fn build(
     // First, so it sees the decoder's own samples (and passes the rest
     // through untouched).
     deemphasis.attach(&pad);
+    if let Some(pad) = analog_out.and_then(|c| c.static_pad("src")) {
+        analog.attach(&pad);
+    }
     bin.add_pad(&gst::GhostPad::with_target(&pad)?)?;
-    Ok(SinkBin { bin, convert, sink })
+    Ok(SinkBin {
+        bin,
+        input: chain[0].clone(),
+        sink,
+    })
 }
 
 #[cfg(test)]
@@ -149,11 +183,22 @@ mod tests {
     fn sink_bins_build_for_every_mode() {
         crate::init().unwrap();
         let d = Arc::default();
+        let a = Arc::<analog::Shared>::default();
         for rg in [ReplayGain::Off, ReplayGain::Track, ReplayGain::Album] {
-            build(&Output::System, rg, &d, None).unwrap();
+            build(&Output::System, rg, &d, None, &a).unwrap();
         }
+        // With the analog character on, and its float conversion in place.
+        a.set(analog::Analog {
+            enabled: true,
+            ..Default::default()
+        });
+        let bin = build(&Output::System, ReplayGain::Track, &d, None, &a).unwrap();
+        assert!(bin.bin.by_name(analog::ELEMENT_NAME).is_some());
+        // Never in the bit-perfect modes.
+        let pw = build(&Output::Null, ReplayGain::Off, &d, None, &a).unwrap();
+        assert!(pw.bin.by_name(analog::ELEMENT_NAME).is_none());
         // ReplayGain is ignored outside standard mode.
-        let null = build(&Output::Null, ReplayGain::Album, &d, None).unwrap();
+        let null = build(&Output::Null, ReplayGain::Album, &d, None, &a).unwrap();
         assert!(null.bin.by_name("rgvolume0").is_none());
         assert_eq!(
             Output::from_id(

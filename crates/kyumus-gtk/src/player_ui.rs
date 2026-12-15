@@ -139,33 +139,42 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
         .valign(gtk::Align::Center)
         .css_classes(["flat", "circular"])
         .build();
-    // Show in the accent colour while the equalizer is applied. The button
-    // stays clickable when the output mode rules it out, so the popover can
-    // say why.
+    // Show in the accent colour while the equalizer or the analog
+    // character is applied. The button stays clickable when the output mode
+    // rules them out, so the popover can say why.
     {
         let show = {
             let eq_button = eq_button.clone();
-            move |on: bool, available: bool| {
-                eq_button.set_css_classes(if on && available {
+            let player = player.clone();
+            move || {
+                let available = player.equalizer_available();
+                let eq = player.equalizer().is_some_and(|e| e.enabled);
+                let analog = player.analog().enabled;
+                eq_button.set_css_classes(if (eq || analog) && available {
                     &["flat", "circular", "eq-on"]
                 } else {
                     &["flat", "circular"]
                 });
-                eq_button.set_tooltip_text(Some(&if !available {
-                    tr("Equalizer (not available with this output mode)")
-                } else if on {
-                    tr("Equalizer (on)")
-                } else {
-                    tr("Equalizer")
+                eq_button.set_tooltip_text(Some(&match (available, eq, analog) {
+                    (false, _, _) => tr("Equalizer (not available with this output mode)"),
+                    (true, true, true) => tr("Equalizer and analog character (on)"),
+                    (true, true, false) => tr("Equalizer (on)"),
+                    (true, false, true) => tr("Analog character (on)"),
+                    (true, false, false) => tr("Equalizer"),
                 }));
             }
         };
-        show(
-            player.equalizer().is_some_and(|e| e.enabled),
-            player.equalizer_available(),
-        );
-        player.connect_equalizer(move |eq, available| {
-            show(eq.enabled, available);
+        show();
+        let show = Rc::new(show);
+        {
+            let show = show.clone();
+            player.connect_equalizer(move |_, _| {
+                show();
+                true
+            });
+        }
+        player.connect_analog(move |_, _| {
+            show();
             true
         });
     }
@@ -1224,6 +1233,8 @@ fn build_eq_popover(ctx: &Ctx, player: &Playback) -> gtk::Popover {
     content.append(&preset_box);
     content.append(&unavailable);
     content.append(&output_link);
+    content.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    content.append(&crate::analog_ui::popover_section(player));
 
     // Quick link to full preferences
     let prefs_button = gtk::Button::builder()

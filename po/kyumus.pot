@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kyumus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-14 15:48+0000\n"
+"POT-Creation-Date: 2026-12-15 08:37+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -141,7 +141,7 @@ msgid ""
 "title, album and length, nothing else."
 msgstr ""
 
-#: crates/kyumus-gtk/src/prefs.rs:166 crates/kyumus-gtk/src/player_ui.rs:280
+#: crates/kyumus-gtk/src/prefs.rs:166 crates/kyumus-gtk/src/player_ui.rs:289
 msgid "Lyrics"
 msgstr ""
 
@@ -360,7 +360,7 @@ msgid "Play"
 msgstr ""
 
 #: crates/kyumus-gtk/src/pages/album.rs:434
-#: crates/kyumus-gtk/src/player_ui.rs:538
+#: crates/kyumus-gtk/src/player_ui.rs:547
 #: crates/kyumus-gtk/src/pages/playlists.rs:230
 #: crates/kyumus-gtk/src/pages/playlists.rs:234
 msgid "Shuffle"
@@ -760,12 +760,12 @@ msgid "Custom"
 msgstr ""
 
 #: crates/kyumus-gtk/src/equalizer_ui.rs:59
-#: crates/kyumus-gtk/src/player_ui.rs:159
+#: crates/kyumus-gtk/src/player_ui.rs:163
 msgid "Equalizer"
 msgstr ""
 
 #: crates/kyumus-gtk/src/equalizer_ui.rs:65
-#: crates/kyumus-gtk/src/player_ui.rs:1104
+#: crates/kyumus-gtk/src/player_ui.rs:1113
 msgid "Enable Equalizer"
 msgstr ""
 
@@ -774,7 +774,7 @@ msgid "Status"
 msgstr ""
 
 #: crates/kyumus-gtk/src/equalizer_ui.rs:89
-#: crates/kyumus-gtk/src/player_ui.rs:1132
+#: crates/kyumus-gtk/src/player_ui.rs:1141
 msgid "Preset"
 msgstr ""
 
@@ -799,17 +799,74 @@ msgstr ""
 msgid "Reset to Flat"
 msgstr ""
 
-#: crates/kyumus-gtk/src/equalizer_ui.rs:215
+#: crates/kyumus-gtk/src/equalizer_ui.rs:217
 msgid "Apply a 10-band parametric equalizer to the output"
 msgstr ""
 
-#: crates/kyumus-gtk/src/equalizer_ui.rs:308
+#: crates/kyumus-gtk/src/equalizer_ui.rs:310
 msgid "Center Frequency (Hz)"
 msgstr ""
 
-#: crates/kyumus-gtk/src/equalizer_ui.rs:389
+#: crates/kyumus-gtk/src/equalizer_ui.rs:391
 #, rust-format
 msgid "{hz} Hz — right-click or long-press to edit"
+msgstr ""
+
+#: crates/kyumus-gtk/src/analog_ui.rs:18
+msgid "Tape"
+msgstr ""
+
+#: crates/kyumus-gtk/src/analog_ui.rs:19
+msgid "Vinyl"
+msgstr ""
+
+#: crates/kyumus-gtk/src/analog_ui.rs:20
+msgid "Tube"
+msgstr ""
+
+#: crates/kyumus-gtk/src/analog_ui.rs:27
+msgid "Soft saturation, a low-end bump and gentle treble loss"
+msgstr ""
+
+#: crates/kyumus-gtk/src/analog_ui.rs:28
+msgid "Mono bass, slight crosstalk and a softer top end"
+msgstr ""
+
+#: crates/kyumus-gtk/src/analog_ui.rs:29
+msgid "Warm, even-harmonic saturation"
+msgstr ""
+
+#: crates/kyumus-gtk/src/analog_ui.rs:53 crates/kyumus-gtk/src/analog_ui.rs:136
+#: crates/kyumus-gtk/src/analog_ui.rs:180
+msgid "Drive"
+msgstr ""
+
+#: crates/kyumus-gtk/src/analog_ui.rs:134
+#: crates/kyumus-gtk/src/analog_ui.rs:165
+msgid "Analog Character"
+msgstr ""
+
+#: crates/kyumus-gtk/src/analog_ui.rs:135
+#: crates/kyumus-gtk/src/analog_ui.rs:175
+msgid "Character"
+msgstr ""
+
+#: crates/kyumus-gtk/src/analog_ui.rs:167
+msgid ""
+"Colour the sound the way tape, vinyl or a tube amplifier would. Separate "
+"from the equalizer, and without noise or clicks."
+msgstr ""
+
+#: crates/kyumus-gtk/src/analog_ui.rs:172
+msgid "Enable Analog Character"
+msgstr ""
+
+#: crates/kyumus-gtk/src/analog_ui.rs:182
+msgid "How hard the medium is pushed: more colour, not more volume"
+msgstr ""
+
+#: crates/kyumus-gtk/src/analog_ui.rs:203
+msgid "Applied before the equalizer"
 msgstr ""
 
 #: crates/kyumus-gtk/src/format.rs:29
@@ -1035,69 +1092,77 @@ msgstr ""
 msgid "  … {0} more"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:155
+#: crates/kyumus-gtk/src/player_ui.rs:159
 msgid "Equalizer (not available with this output mode)"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:157
+#: crates/kyumus-gtk/src/player_ui.rs:160
+msgid "Equalizer and analog character (on)"
+msgstr ""
+
+#: crates/kyumus-gtk/src/player_ui.rs:161
 msgid "Equalizer (on)"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:274
+#: crates/kyumus-gtk/src/player_ui.rs:162
+msgid "Analog character (on)"
+msgstr ""
+
+#: crates/kyumus-gtk/src/player_ui.rs:283
 msgid "Queue"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:285
+#: crates/kyumus-gtk/src/player_ui.rs:294
 msgid "Clear"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:294
+#: crates/kyumus-gtk/src/player_ui.rs:303
 msgid "Save Queue as Playlist"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:862
+#: crates/kyumus-gtk/src/player_ui.rs:871
 #, rust-format
 msgid "Source  {s}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:866
+#: crates/kyumus-gtk/src/player_ui.rs:875
 #, rust-format
 msgid "Device  {f}  ({dev})"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:889
+#: crates/kyumus-gtk/src/player_ui.rs:898
 #, rust-format
 msgid "Converted: {0}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:900
+#: crates/kyumus-gtk/src/player_ui.rs:909
 #, rust-format
 msgid "{src} · Bit-perfect"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:905
+#: crates/kyumus-gtk/src/player_ui.rs:914
 #, rust-format
 msgid "{src} · Rate-matched"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:910
+#: crates/kyumus-gtk/src/player_ui.rs:919
 #, rust-format
 msgid "{src} · Unaltered"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:1172
+#: crates/kyumus-gtk/src/player_ui.rs:1181
 msgid "Output Settings…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:1230
+#: crates/kyumus-gtk/src/player_ui.rs:1241
 msgid "Open Full Equalizer…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:1249
+#: crates/kyumus-gtk/src/player_ui.rs:1260
 msgid "Play Next"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:1252
+#: crates/kyumus-gtk/src/player_ui.rs:1263
 #: crates/kyumus-gtk/src/pages/playlists.rs:197
 msgid "Add to Queue"
 msgstr ""

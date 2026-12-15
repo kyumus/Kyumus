@@ -9,7 +9,9 @@ use std::time::Duration;
 
 use adw::glib;
 use kyumus_library::QueueTrack;
-use kyumus_player::{Engine, Equalizer, Event, Output, PlayState, Repeat, ReplayGain, Track};
+use kyumus_player::{
+    Analog, Engine, Equalizer, Event, Output, PlayState, Repeat, ReplayGain, Track,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::db::Db;
@@ -30,6 +32,8 @@ pub struct Settings {
     /// Equalizer configuration.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub equalizer: Option<Equalizer>,
+    /// Tape, vinyl or tube character. Independent of the equalizer.
+    pub analog: Analog,
 }
 
 impl Default for Settings {
@@ -42,6 +46,7 @@ impl Default for Settings {
             lyrics_online: false,
             deemphasis: false,
             equalizer: None,
+            analog: Analog::default(),
         }
     }
 }
@@ -89,6 +94,7 @@ struct Saved {
 /// Returns false to unregister.
 type Listener = Box<dyn Fn(&Event) -> bool>;
 type EqListener = Box<dyn Fn(&Equalizer, bool) -> bool>;
+type AnalogListener = Box<dyn Fn(&Analog, bool) -> bool>;
 
 /// Cheap to clone; main thread only.
 #[derive(Clone)]
@@ -103,6 +109,7 @@ struct Inner {
     save_pending: Cell<bool>,
     listeners: RefCell<Vec<Listener>>,
     eq_listeners: RefCell<Vec<EqListener>>,
+    analog_listeners: RefCell<Vec<AnalogListener>>,
 }
 
 impl Playback {
@@ -123,6 +130,7 @@ impl Playback {
         if let Some(ref eq) = settings.equalizer {
             let _ = engine.set_equalizer(Some(eq.clone()));
         }
+        let _ = engine.set_analog(settings.analog);
         let this = Self(Rc::new(Inner {
             engine,
             db,
@@ -132,6 +140,7 @@ impl Playback {
             save_pending: Cell::new(false),
             listeners: RefCell::default(),
             eq_listeners: RefCell::default(),
+            analog_listeners: RefCell::default(),
         }));
         let weak = Rc::downgrade(&this.0);
         this.0.engine.connect(move |e| {
@@ -333,8 +342,10 @@ impl Playback {
             .into();
         }
         self.save();
-        // Whether the equalizer is available depends on the output.
+        // Whether the equalizer and analog character are available
+        // depends on the output.
         self.equalizer_changed();
+        self.analog_changed();
         Ok(())
     }
 
@@ -427,6 +438,36 @@ impl Playback {
         let current = self.0.eq_listeners.take();
         let kept: Vec<_> = current.into_iter().filter(|f| f(&eq, available)).collect();
         let mut l = self.0.eq_listeners.borrow_mut();
+        let added = std::mem::replace(&mut *l, kept);
+        l.extend(added);
+    }
+
+    /// The analog character settings.
+    pub fn analog(&self) -> Analog {
+        self.0.engine.analog()
+    }
+
+    /// Change the analog character. Character and drive apply live.
+    pub fn set_analog(&self, a: Analog) -> anyhow::Result<()> {
+        let result = self.0.engine.set_analog(a);
+        self.analog_changed();
+        Ok(result?)
+    }
+
+    /// Like [`Self::connect_equalizer`], for the analog character. It is
+    /// available in the same output modes as the equalizer.
+    pub fn connect_analog(&self, f: impl Fn(&Analog, bool) -> bool + 'static) {
+        self.0.analog_listeners.borrow_mut().push(Box::new(f));
+    }
+
+    fn analog_changed(&self) {
+        let a = self.0.engine.analog();
+        self.0.settings.borrow_mut().analog = a;
+        self.save_soon();
+        let available = self.equalizer_available();
+        let current = self.0.analog_listeners.take();
+        let kept: Vec<_> = current.into_iter().filter(|f| f(&a, available)).collect();
+        let mut l = self.0.analog_listeners.borrow_mut();
         let added = std::mem::replace(&mut *l, kept);
         l.extend(added);
     }

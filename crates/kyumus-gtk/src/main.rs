@@ -10,6 +10,7 @@
 
 mod about;
 mod accent;
+mod analog_ui;
 mod appearance;
 mod cd_ui;
 mod covers;
