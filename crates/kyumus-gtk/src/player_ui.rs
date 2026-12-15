@@ -889,19 +889,26 @@ fn describe(p: &SignalPath, output: &Output, rg: ReplayGain, volume: f64) -> Pat
             changes.push("software volume".into());
         }
     }
-    // An analog character leads the badge, so it is clear whether one is on.
-    let character = match &p.verdict {
-        Some(Verdict::Converted(c)) => c.iter().find_map(|x| match x {
-            kyumus_player::Conversion::Analog { character } => Some(crate::i18n::tr(character)),
-            _ => None,
-        }),
-        _ => None,
+    // The analog character and the equalizer lead the badge, so it is clear
+    // whether either is on: "Tape + EQ".
+    let chosen: Vec<String> = match &p.verdict {
+        Some(Verdict::Converted(c)) => c
+            .iter()
+            .filter_map(|x| match x {
+                kyumus_player::Conversion::Analog { character } => Some(crate::i18n::tr(character)),
+                kyumus_player::Conversion::Equalized { .. } => Some(crate::i18n::tr("EQ")),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
     };
     let (badge, class, verdict) = if !changes.is_empty() {
-        let first = character.unwrap_or_else(|| {
+        let first = if chosen.is_empty() {
             let first = changes[0].clone();
             first[..1].to_uppercase() + &first[1..]
-        });
+        } else {
+            chosen.join(" + ")
+        };
         (
             format!("{src} · {first}"),
             "converted",

@@ -119,6 +119,10 @@ pub enum Conversion {
     Analog {
         character: &'static str,
     },
+    /// Equalizer applied, with this preset (or "Custom").
+    Equalized {
+        preset: &'static str,
+    },
 }
 
 impl fmt::Display for Conversion {
@@ -133,6 +137,7 @@ impl fmt::Display for Conversion {
                 write!(f, "DSD converted to PCM at {} kHz", *rate as f64 / 1000.0)
             }
             Self::Deemphasised => write!(f, "pre-emphasis undone"),
+            Self::Equalized { preset } => write!(f, "equalizer ({preset})"),
             Self::Analog { character } => write!(f, "{} character added", character.to_lowercase()),
         }
     }

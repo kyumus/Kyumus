@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kyumus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 08:37+0000\n"
+"POT-Creation-Date: 2026-12-15 09:00+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -765,7 +765,7 @@ msgid "Equalizer"
 msgstr ""
 
 #: crates/kyumus-gtk/src/equalizer_ui.rs:65
-#: crates/kyumus-gtk/src/player_ui.rs:1113
+#: crates/kyumus-gtk/src/player_ui.rs:1130
 msgid "Enable Equalizer"
 msgstr ""
 
@@ -774,7 +774,7 @@ msgid "Status"
 msgstr ""
 
 #: crates/kyumus-gtk/src/equalizer_ui.rs:89
-#: crates/kyumus-gtk/src/player_ui.rs:1141
+#: crates/kyumus-gtk/src/player_ui.rs:1158
 msgid "Preset"
 msgstr ""
 
@@ -1130,39 +1130,43 @@ msgstr ""
 msgid "Device  {f}  ({dev})"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:898
+#: crates/kyumus-gtk/src/player_ui.rs:899
+msgid "EQ"
+msgstr ""
+
+#: crates/kyumus-gtk/src/player_ui.rs:915
 #, rust-format
 msgid "Converted: {0}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:909
+#: crates/kyumus-gtk/src/player_ui.rs:926
 #, rust-format
 msgid "{src} · Bit-perfect"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:914
+#: crates/kyumus-gtk/src/player_ui.rs:931
 #, rust-format
 msgid "{src} · Rate-matched"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:919
+#: crates/kyumus-gtk/src/player_ui.rs:936
 #, rust-format
 msgid "{src} · Unaltered"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:1181
+#: crates/kyumus-gtk/src/player_ui.rs:1198
 msgid "Output Settings…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:1241
+#: crates/kyumus-gtk/src/player_ui.rs:1258
 msgid "Open Full Equalizer…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:1260
+#: crates/kyumus-gtk/src/player_ui.rs:1277
 msgid "Play Next"
 msgstr ""
 
-#: crates/kyumus-gtk/src/player_ui.rs:1263
+#: crates/kyumus-gtk/src/player_ui.rs:1280
 #: crates/kyumus-gtk/src/pages/playlists.rs:197
 msgid "Add to Queue"
 msgstr ""

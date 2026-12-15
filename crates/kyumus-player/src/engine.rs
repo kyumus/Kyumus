@@ -646,8 +646,17 @@ impl Engine {
                     eq.configure_element(&eq_elem)?;
                 }
             }
+            self.resample_signal_path();
         }
         Ok(())
+    }
+
+    /// Re-measure the signal path while playing, so it shows a settings
+    /// change. Repeated calls in quick succession measure once.
+    fn resample_signal_path(&self) {
+        if self.state() != PlayState::Stopped {
+            self.sample_signal_path();
+        }
     }
 
     /// Update a single band's gain live (without rebuilding pipeline).
@@ -662,6 +671,8 @@ impl Engine {
                 eq.update_band_gain(&eq_elem, index, gain);
             }
         }
+        // The preset may have become Custom.
+        self.resample_signal_path();
     }
 
     /// Update a single band's frequency live.
@@ -676,6 +687,7 @@ impl Engine {
                 eq.update_band_frequency(&eq_elem, index);
             }
         }
+        self.resample_signal_path();
     }
 
     /// Enable or disable the equalizer.
@@ -787,9 +799,22 @@ impl Engine {
                 }
             }
         }
+        // The user's choices lead, in pipeline order: analog, then EQ.
+        if p.sink_bin.by_name(crate::equalizer::ELEMENT_NAME).is_some() {
+            let preset = self
+                .0
+                .equalizer
+                .borrow()
+                .as_ref()
+                .map_or("Custom", |e| e.preset.name());
+            let eq = format::Conversion::Equalized { preset };
+            match &mut verdict {
+                Some(Verdict::Converted(c)) => c.insert(0, eq),
+                v => *v = Some(Verdict::Converted(vec![eq])),
+            }
+        }
         if self.0.analog.applied() {
             let character = self.0.analog.get().character.name();
-            // First: it is the user's choice, not an incidental conversion.
             match &mut verdict {
                 Some(Verdict::Converted(c)) => {
                     c.insert(0, format::Conversion::Analog { character });
