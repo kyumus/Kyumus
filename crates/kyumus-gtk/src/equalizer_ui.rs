@@ -56,13 +56,13 @@ pub fn page(ctx: &Ctx) -> adw::PreferencesPage {
 
     let page = adw::PreferencesPage::builder()
         .name("equalizer")
-        .title(tr("Equalizer"))
+        .title(tr("Equaliser"))
         .icon_name("kyumus-equalizer-symbolic")
         .build();
 
     // Enable/disable row
     let enabled_row = adw::SwitchRow::builder()
-        .title(tr("Enable Equalizer"))
+        .title(tr("Enable Equaliser"))
         .build();
     {
         let player = player.clone();
@@ -214,7 +214,7 @@ impl PageView {
         self.enabled_row.set_sensitive(available);
         self.enabled_row.set_subtitle(
             &unavailable_reason(available)
-                .unwrap_or_else(|| tr("Apply a 10-band parametric equalizer to the output")),
+                .unwrap_or_else(|| tr("Apply a 10-band parametric equaliser to the output")),
         );
         self.preset_row.set_selected(preset_index(eq.preset));
         self.preset_row.set_sensitive(available);
@@ -307,7 +307,7 @@ impl BandControl {
         spin.set_size_request(120, -1);
 
         let spin_label = gtk::Label::builder()
-            .label(tr("Center Frequency (Hz)"))
+            .label(tr("Centre Frequency (Hz)"))
             .halign(gtk::Align::Start)
             .css_classes(["caption", "dim-label"])
             .build();

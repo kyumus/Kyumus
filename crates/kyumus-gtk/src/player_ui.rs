@@ -35,6 +35,8 @@ pub struct PlayerUi {
     pub columns: gtk::Box,
     /// Parts of the bar hidden on narrow windows.
     pub wide_only: Vec<gtk::Widget>,
+    /// Parts shown only on narrow windows.
+    pub narrow_only: Vec<gtk::Widget>,
     /// Chooses the sheet's pane ("queue", "lyrics", "spectrum").
     pub pane: adw::ToggleGroup,
     /// Switches the sheet to its compact layout (smaller cover, less
@@ -45,6 +47,7 @@ pub struct PlayerUi {
 /// Everything that shows "now playing", updated from playback events.
 struct View {
     player: Playback,
+    bar_progress: gtk::ProgressBar,
     bar_cover: CoverImage,
     bar_title: gtk::Label,
     bar_artist: gtk::Label,
@@ -156,6 +159,18 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
     bar.append(&now);
     bar.append(&centre);
     bar.append(&tail);
+    // Narrow windows drop the seek bar: a thin line along the top still
+    // shows how far in the track is.
+    let bar_progress = gtk::ProgressBar::builder()
+        .css_classes(["bar-progress"])
+        .visible(false)
+        .build();
+    bar_progress.update_property(&[gtk::accessible::Property::Label(&tr("Playback position"))]);
+    let bar_outer = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .build();
+    bar_outer.append(&bar_progress);
+    bar_outer.append(&bar);
 
     // ---- sheet ----
     let sheet_cover = CoverImage::new(SHEET_COVER);
@@ -263,7 +278,8 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
         .build();
     {
         let player = player.clone();
-        clear.connect_clicked(move |_| player.engine().clear());
+        let toasts = ctx.toasts.clone();
+        clear.connect_clicked(move |_| clear_queue(&player, &toasts));
     }
     let save = gtk::Button::builder()
         .icon_name("document-save-symbolic")
@@ -362,6 +378,7 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
         shuffle_buttons: vec![bar_shuffle, sheet_shuffle],
         repeat_buttons: vec![bar_repeat, sheet_repeat],
         seek_bars: vec![bar_seek, sheet_seek],
+        bar_progress: bar_progress.clone(),
         badges: vec![bar_badge, sheet_badge],
         path_detail,
         volume,
@@ -448,12 +465,39 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
 
     PlayerUi {
         set_compact,
-        bar: bar.upcast(),
+        bar: bar_outer.upcast(),
         sheet: sheet.upcast(),
         columns,
         wide_only: vec![tail.upcast(), seek_root.upcast()],
+        narrow_only: vec![bar_progress.upcast()],
         pane,
     }
+}
+
+/// Clear the queue, with a toast to undo it: the same tracks, place and
+/// position, playing again if they were.
+fn clear_queue(player: &Playback, toasts: &adw::ToastOverlay) {
+    let e = player.engine();
+    let (tracks, current) = e.queue();
+    if tracks.is_empty() {
+        return;
+    }
+    let position = e.position().unwrap_or_default();
+    let was_playing = e.state() == PlayState::Playing;
+    e.clear();
+    let toast = adw::Toast::builder()
+        .title(tr("Queue cleared"))
+        .button_label(tr("Undo"))
+        .build();
+    let player = player.clone();
+    toast.connect_button_clicked(move |_| {
+        let e = player.engine();
+        e.restore(tracks.clone(), current.unwrap_or(0), position);
+        if was_playing {
+            e.play();
+        }
+    });
+    toasts.add_toast(toast);
 }
 
 fn show_toast(window: &adw::ApplicationWindow, text: &str) {
@@ -650,6 +694,11 @@ impl View {
         for s in &self.seek_bars {
             s.show(e.position(), duration);
         }
+        let fraction = match (e.position(), duration) {
+            (Some(p), Some(d)) if !d.is_zero() => p.as_secs_f64() / d.as_secs_f64(),
+            _ => 0.0,
+        };
+        self.bar_progress.set_fraction(fraction.clamp(0.0, 1.0));
     }
 
     fn show_track(&self) {
@@ -1112,11 +1161,11 @@ fn equalizer_button(ctx: &Ctx, player: &Playback) -> gtk::MenuButton {
                     &["flat", "circular"]
                 });
                 eq_button.set_tooltip_text(Some(&match (available, eq, analog) {
-                    (false, _, _) => tr("Equalizer (not available with this output mode)"),
-                    (true, true, true) => tr("Equalizer and analog character (on)"),
-                    (true, true, false) => tr("Equalizer (on)"),
-                    (true, false, true) => tr("Analog character (on)"),
-                    (true, false, false) => tr("Equalizer"),
+                    (false, _, _) => tr("Equaliser (not available with this output mode)"),
+                    (true, true, true) => tr("Equaliser and analogue character (on)"),
+                    (true, true, false) => tr("Equaliser (on)"),
+                    (true, false, true) => tr("Analogue character (on)"),
+                    (true, false, false) => tr("Equaliser"),
                 }));
             }
         };
@@ -1158,7 +1207,7 @@ fn build_eq_popover(ctx: &Ctx, player: &Playback) -> gtk::Popover {
         .spacing(12)
         .build();
     let enabled_label = gtk::Label::builder()
-        .label(tr("Enable Equalizer"))
+        .label(tr("Enable Equaliser"))
         .xalign(0.0)
         .hexpand(true)
         .build();
@@ -1286,7 +1335,7 @@ fn build_eq_popover(ctx: &Ctx, player: &Playback) -> gtk::Popover {
 
     // Quick link to full preferences
     let prefs_button = gtk::Button::builder()
-        .label(tr("Open Full Equalizer…"))
+        .label(tr("Open Full Equaliser…"))
         .halign(gtk::Align::Center)
         .margin_top(4)
         .build();

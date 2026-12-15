@@ -131,7 +131,7 @@ pub fn popover_section(player: &Playback) -> gtk::Box {
         .valign(gtk::Align::Center)
         .build();
     let drive = drive_scale();
-    let switch_row = row(&tr("Analog Character"), switch.upcast_ref());
+    let switch_row = row(&tr("Analogue Character"), switch.upcast_ref());
     let character_row = row(&tr("Character"), character.upcast_ref());
     let drive_row = row(&tr("Drive"), drive.upcast_ref());
     section.append(&switch_row);
@@ -162,14 +162,14 @@ pub fn popover_section(player: &Playback) -> gtk::Box {
 /// The group for the Equalizer preferences page.
 pub fn prefs_group(player: &Playback) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
-        .title(tr("Analog Character"))
+        .title(tr("Analogue Character"))
         .description(tr(
             "Colour the sound the way tape, vinyl or a tube amplifier would. \
             Separate from the equalizer, and without noise or clicks.",
         ))
         .build();
     let switch = adw::SwitchRow::builder()
-        .title(tr("Enable Analog Character"))
+        .title(tr("Enable Analogue Character"))
         .build();
     let character = adw::ComboRow::builder()
         .title(tr("Character"))
@@ -200,7 +200,7 @@ pub fn prefs_group(player: &Playback) -> adw::PreferencesGroup {
             switch.set_sensitive(available);
             switch.set_subtitle(
                 &crate::equalizer_ui::unavailable_reason(available)
-                    .unwrap_or_else(|| tr("Applied before the equalizer")),
+                    .unwrap_or_else(|| tr("Applied before the equaliser")),
             );
             character.set_selected(index(a.character));
             character.set_subtitle(&description(a.character));

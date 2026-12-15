@@ -283,6 +283,9 @@ pub fn build(
     for w in &player_ui.wide_only {
         narrow.add_setter(w, "visible", Some(&false.to_value()));
     }
+    for w in &player_ui.narrow_only {
+        narrow.add_setter(w, "visible", Some(&true.to_value()));
+    }
     // Narrow windows, and medium ones too narrow for the full-size cover
     // beside the queue, get the compact now-playing sheet. Only one
     // breakpoint applies at a time; the narrow one is added last so it wins.

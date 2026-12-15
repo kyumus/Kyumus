@@ -137,7 +137,7 @@ impl fmt::Display for Conversion {
                 write!(f, "DSD converted to PCM at {} kHz", *rate as f64 / 1000.0)
             }
             Self::Deemphasised => write!(f, "pre-emphasis undone"),
-            Self::Equalized { preset } => write!(f, "equalizer ({preset})"),
+            Self::Equalized { preset } => write!(f, "equaliser ({preset})"),
             Self::Analog { character } => write!(f, "{} character added", character.to_lowercase()),
         }
     }

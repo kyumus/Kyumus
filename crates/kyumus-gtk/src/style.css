@@ -111,6 +111,11 @@ columnview.track-table > listview > row > cell {
 }
 
 /* Player bar */
+progressbar.bar-progress trough,
+progressbar.bar-progress progress {
+    min-height: 3px;
+    border-radius: 0;
+}
 .player-bar {
     padding: 8px 16px;
     min-height: 64px;

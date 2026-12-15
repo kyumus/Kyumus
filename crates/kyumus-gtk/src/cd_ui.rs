@@ -70,6 +70,25 @@ fn drive_name(device: &Path) -> String {
         .to_owned()
 }
 
+/// The empty drive: a state, not an error, so no Eject button either.
+fn show_no_disc(row: &adw::ActionRow, device: &Path) {
+    row.set_title(&tr("No disc"));
+    let drive = drive_name(device);
+    row.set_subtitle(&glib::markup_escape_text(&if drive.is_empty() {
+        tr("Insert an audio CD")
+    } else {
+        trf("Insert an audio CD into the {drive}", &[("drive", &drive)])
+    }));
+}
+
+/// A lower-case error message as a sentence: "No disc in the drive".
+fn sentence(s: &str) -> String {
+    let mut c = s.chars();
+    c.next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
+}
+
 fn length(disc: &Disc) -> String {
     let toc = &disc.toc;
     let secs = (toc.audio_leadout() - toc.hidden_pregap()) / SECTORS_PER_SECOND;
@@ -153,11 +172,7 @@ pub fn section(ctx: &Ctx) -> adw::PreferencesGroup {
                 b.set_visible(false);
             }
             if size == 0 {
-                row.set_title(&tr("No disc"));
-                row.set_subtitle(&glib::markup_escape_text(&trf(
-                    "Insert an audio CD into the {drive}",
-                    &[("drive", &drive_name(&device))],
-                )));
+                show_no_disc(&row, &device);
                 return glib::ControlFlow::Continue;
             }
             row.set_title(&tr("Reading the disc…"));
@@ -182,6 +197,13 @@ pub fn section(ctx: &Ctx) -> adw::PreferencesGroup {
                 };
                 let mut d = match read {
                     Ok(d) => d,
+                    // Some drives report a size with the tray empty.
+                    Err(kyumus_cd::Error::NoDisc) => {
+                        busy.set(false);
+                        spinner.set_visible(false);
+                        show_no_disc(&row, &device);
+                        return;
+                    }
                     Err(kyumus_cd::Error::NotAudio) => {
                         busy.set(false);
                         spinner.set_visible(false);
@@ -194,7 +216,7 @@ pub fn section(ctx: &Ctx) -> adw::PreferencesGroup {
                         busy.set(false);
                         spinner.set_visible(false);
                         row.set_title(&tr("Could not read the disc"));
-                        row.set_subtitle(&glib::markup_escape_text(&e.to_string()));
+                        row.set_subtitle(&glib::markup_escape_text(&sentence(&e.to_string())));
                         eject.set_visible(true);
                         return;
                     }
@@ -218,17 +240,26 @@ pub fn section(ctx: &Ctx) -> adw::PreferencesGroup {
                 disc.replace(Some(d.clone()));
 
                 // ISRCs and CD-Text take a second or so per track.
-                let device = device.clone();
+                let dev = device.clone();
                 let codes = runtime()
-                    .spawn_blocking(move || d.read_codes(&device).map(|()| d))
+                    .spawn_blocking(move || d.read_codes(&dev).map(|()| d))
                     .await;
                 busy.set(false);
                 spinner.set_visible(false);
                 match codes {
                     Ok(Ok(full)) => d = full,
+                    // Ejected while reading the codes.
+                    Ok(Err(kyumus_cd::Error::NoDisc)) => {
+                        eject.set_visible(false);
+                        rip.set_visible(false);
+                        import_rip.set_visible(false);
+                        disc.replace(None);
+                        show_no_disc(&row, &device);
+                        return;
+                    }
                     Ok(Err(e)) => {
                         row.set_title(&tr("Could not read the disc"));
-                        row.set_subtitle(&glib::markup_escape_text(&e.to_string()));
+                        row.set_subtitle(&glib::markup_escape_text(&sentence(&e.to_string())));
                         return;
                     }
                     Err(_) => return,
