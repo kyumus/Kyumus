@@ -1,8 +1,26 @@
 # Kyumus
 
+*Pronounced "Queue Muse".*
+
 An art-first, bit-perfect music player for Linux, written in Rust with GTK4 and libadwaita. It plays music you own, including Qobuz purchases downloaded from qobuz.com, and rips CDs to verified FLAC.
 
-Status: 1.0. Every roadmap phase is done; see [ROADMAP.md](ROADMAP.md) and the reports in [docs/](docs/). Releasing and the Flatpak are described in [docs/release.md](docs/release.md).
+![Kyumus showing an album library](data/screenshots/albums.png)
+
+## About this project
+
+Kyumus is a personal project with a simple aim: to be the best, most beautiful bit-perfect music player on Linux, for my own listening. It is shaped around how I listen: music I own, on files and CDs, in high resolution where I can get it, reaching the DAC untouched. Decisions are made with that in mind.
+
+You are very welcome to use it, read the source, or build on it under the GPL. But it isn't trying to suit everyone, so requests that would take it in another direction may well be politely declined.
+
+### Written by Claude
+
+Kyumus is written entirely by Claude, Anthropic's AI model. I decide what it should be, review what it does, and listen to the result; Claude writes the code, the tests and the documentation. This is a deliberate choice and central to how the project is made, and it won't change.
+
+If you would rather not use or contribute to AI-written software, that is a perfectly reasonable view, and Kyumus is probably not for you. There are many fine hand-written players for Linux, and you will likely be happier with one of them. Debates about AI-written code are best had elsewhere; they won't change how this project is made.
+
+## Status
+
+Version 1.2. Every roadmap phase is done; see [ROADMAP.md](ROADMAP.md) and the reports in [docs/](docs/). Releasing and the Flatpak are described in [docs/release.md](docs/release.md).
 
 ## Layout
 
