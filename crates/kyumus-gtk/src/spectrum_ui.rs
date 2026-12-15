@@ -1,7 +1,9 @@
 //! The sheet's spectrum pane: a waterfall of what is playing. Frequency runs
-//! across on a log scale, time runs down (newest at the top), and loudness
-//! is the playing cover's colour, brightening to the text colour at the top
-//! of the range. Quiet parts are transparent, so the cover backdrop shows.
+//! up on a log scale and time runs across, newest at the right, scrolling
+//! left; a click switches to the falling layout (frequency across, newest at
+//! the top). Loudness is the playing cover's colour, brightening to the text
+//! colour at the top of the range. Quiet parts are transparent, so the cover
+//! backdrop shows.
 //!
 //! The engine only copies audio for it while the pane is on screen.
 
@@ -25,8 +27,10 @@ const FLOOR_DB: f32 = -96.0;
 const TOP_DB: f32 = -12.0;
 const F_MIN: f32 = 20.0;
 const F_MAX: f32 = 20_000.0;
-/// Room below the image for the frequency labels.
+/// Room below the image for the frequency labels (falling layout).
 const AXIS: f64 = 22.0;
+/// Room left of the image for them (sideways layout).
+const AXIS_W: f64 = 34.0;
 const MARKS: [(f32, &str); 9] = [
     (50.0, "50"),
     (100.0, "100"),
@@ -62,6 +66,17 @@ struct State {
     /// The highest frequency drawn: 20 kHz, or less for low sample rates.
     f_max: f32,
     tick: Option<gtk::TickCallbackId>,
+    layout: Layout,
+}
+
+/// How the waterfall is laid out. The image is always kept falling, one row
+/// per moment with frequency across; the sideways layout only turns it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Layout {
+    /// Frequency up, time across: newest at the right, scrolling left.
+    Sideways,
+    /// Frequency across, time down: newest at the top.
+    Falling,
 }
 
 impl SpectrumView {
@@ -83,12 +98,30 @@ impl SpectrumView {
             n: 4096,
             f_max: F_MAX,
             tick: None,
+            layout: Layout::Sideways,
         }));
         let tint = Rc::new(Cell::new(DEFAULT_TINT));
 
         {
             let state = state.clone();
             area.set_draw_func(move |area, cr, w, h| draw(&state.borrow(), area, cr, w, h));
+        }
+        // A click switches layout (an experiment; not remembered).
+        {
+            let click = gtk::GestureClick::new();
+            let state = state.clone();
+            click.connect_released(move |g, _, _, _| {
+                let mut st = state.borrow_mut();
+                st.layout = match st.layout {
+                    Layout::Sideways => Layout::Falling,
+                    Layout::Falling => Layout::Sideways,
+                };
+                drop(st);
+                if let Some(w) = g.widget() {
+                    w.queue_draw();
+                }
+            });
+            area.add_controller(click);
         }
         // Only while on screen: start the engine's copy and the frame clock.
         {
@@ -242,7 +275,80 @@ fn fg(w: &impl IsA<gtk::Widget>) -> [u8; 3] {
 }
 
 fn draw(st: &State, area: &gtk::DrawingArea, cr: &cairo::Context, w: i32, h: i32) {
-    let (w, h) = (f64::from(w), f64::from(h));
+    match st.layout {
+        Layout::Sideways => draw_sideways(st, area, cr, f64::from(w), f64::from(h)),
+        Layout::Falling => draw_falling(st, area, cr, f64::from(w), f64::from(h)),
+    }
+}
+
+/// The image as a fresh surface over a copy, each frame (see State::image).
+fn paint_image(st: &State, cr: &cairo::Context) {
+    if let Ok(image) = cairo::ImageSurface::create_for_data(
+        st.image.clone(),
+        cairo::Format::ARgb32,
+        COLS as i32,
+        ROWS as i32,
+        STRIDE as i32,
+    ) && cr.set_source_surface(&image, 0.0, 0.0).is_ok()
+    {
+        cr.source().set_filter(cairo::Filter::Good);
+        let _ = cr.paint();
+    }
+}
+
+/// Where `f` falls between 20 Hz and the top frequency, from 0 to 1.
+fn log_pos(f: f32, f_max: f32) -> f64 {
+    f64::from((f / F_MIN).ln() / (f_max / F_MIN).ln())
+}
+
+/// Frequency up the left, time across: the newest moment at the right edge.
+fn draw_sideways(st: &State, area: &gtk::DrawingArea, cr: &cairo::Context, w: f64, h: f64) {
+    let (gx, gw, gh) = (AXIS_W, (w - AXIS_W).max(1.0), h.max(1.0));
+    let fg = area.color();
+    let _ = cr.save();
+    cr.translate(gx, 0.0);
+    rounded_rect(cr, gw, gh, f64::from(crate::widgets::cover::RADIUS));
+    cr.clip();
+    cr.set_source_rgba(fg.red().into(), fg.green().into(), fg.blue().into(), 0.04);
+    let _ = cr.paint();
+    // Turn the falling image a quarter: its columns (frequency) go up from
+    // the bottom, its rows (newest first) go left from the right edge.
+    let _ = cr.save();
+    cr.transform(cairo::Matrix::new(
+        0.0,
+        -gh / COLS as f64,
+        -gw / ROWS as f64,
+        0.0,
+        gw,
+        gh,
+    ));
+    paint_image(st, cr);
+    let _ = cr.restore();
+    let y_of = |f: f32| (gh - log_pos(f, st.f_max) * gh).round() + 0.5;
+    for (f, _) in MARKS.iter().filter(|(f, _)| *f <= st.f_max) {
+        cr.set_source_rgba(fg.red().into(), fg.green().into(), fg.blue().into(), 0.12);
+        cr.set_line_width(1.0);
+        cr.move_to(0.0, y_of(*f));
+        cr.line_to(gw, y_of(*f));
+        let _ = cr.stroke();
+    }
+    let _ = cr.restore();
+    // Labels to the left, right-aligned against the picture.
+    cr.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+    cr.set_font_size(11.0);
+    for (f, label) in MARKS.iter().filter(|(f, _)| *f <= st.f_max) {
+        let Ok(ext) = cr.text_extents(label) else {
+            continue;
+        };
+        let ty = (y_of(*f) + ext.height() / 2.0).clamp(ext.height(), gh);
+        cr.set_source_rgba(fg.red().into(), fg.green().into(), fg.blue().into(), 0.6);
+        cr.move_to(gx - 6.0 - ext.x_advance(), ty);
+        let _ = cr.show_text(label);
+    }
+}
+
+/// Frequency across, time down: the newest moment at the top.
+fn draw_falling(st: &State, area: &gtk::DrawingArea, cr: &cairo::Context, w: f64, h: f64) {
     let graph = (h - AXIS).max(1.0);
     let fg = area.color();
     // Rounded like the covers, on a faint backing so the shape shows
@@ -255,23 +361,12 @@ fn draw(st: &State, area: &gtk::DrawingArea, cr: &cairo::Context, w: i32, h: i32
     // The waterfall, scaled smoothly to the space.
     let _ = cr.save();
     cr.scale(w / COLS as f64, graph / ROWS as f64);
-    // A fresh surface over a copy, each frame (see State::image).
-    if let Ok(image) = cairo::ImageSurface::create_for_data(
-        st.image.clone(),
-        cairo::Format::ARgb32,
-        COLS as i32,
-        ROWS as i32,
-        STRIDE as i32,
-    ) && cr.set_source_surface(&image, 0.0, 0.0).is_ok()
-    {
-        cr.source().set_filter(cairo::Filter::Good);
-        let _ = cr.paint();
-    }
+    paint_image(st, cr);
     let _ = cr.restore();
 
     // Frequency marks: faint lines through the picture (still clipped to
     // its corners), labels below.
-    let x_of = |f: f32| f64::from((f / F_MIN).ln() / (st.f_max / F_MIN).ln()) * w;
+    let x_of = |f: f32| log_pos(f, st.f_max) * w;
     for (f, _) in MARKS.iter().filter(|(f, _)| *f <= st.f_max) {
         let x = x_of(*f).round() + 0.5;
         cr.set_source_rgba(fg.red().into(), fg.green().into(), fg.blue().into(), 0.12);
