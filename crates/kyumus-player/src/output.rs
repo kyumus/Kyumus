@@ -164,8 +164,9 @@ pub(crate) fn build(
     // First, so it sees the decoder's own samples (and passes the rest
     // through untouched).
     deemphasis.attach(&pad);
-    if let Some(pad) = analog_out.and_then(|c| c.static_pad("src")) {
-        analog.attach(&pad);
+    match analog_out.and_then(|c| c.static_pad("src")) {
+        Some(pad) => analog.attach(&pad),
+        None => analog.detach(),
     }
     bin.add_pad(&gst::GhostPad::with_target(&pad)?)?;
     Ok(SinkBin {

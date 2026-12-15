@@ -132,6 +132,12 @@ impl Shared {
         self.applied.load(Ordering::Relaxed)
     }
 
+    /// The output bin was built without the stage: nothing is coloured,
+    /// whatever the last buffer through an earlier pipeline was.
+    pub fn detach(&self) {
+        self.applied.store(false, Ordering::Relaxed);
+    }
+
     /// Process the 64-bit float audio leaving `pad`.
     pub fn attach(self: &Arc<Self>, pad: &gst::Pad) {
         self.applied.store(false, Ordering::Relaxed);
@@ -739,6 +745,14 @@ mod tests {
             amplitude(&out[n / 2..], 900.0)
         };
         assert!(alias(4) < alias(1) / 30.0);
+    }
+
+    #[test]
+    fn detaching_clears_applied() {
+        let s = Shared::default();
+        s.applied.store(true, Ordering::Relaxed);
+        s.detach();
+        assert!(!s.applied());
     }
 
     #[test]

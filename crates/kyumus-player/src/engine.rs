@@ -789,8 +789,11 @@ impl Engine {
         }
         if self.0.analog.applied() {
             let character = self.0.analog.get().character.name();
+            // First: it is the user's choice, not an incidental conversion.
             match &mut verdict {
-                Some(Verdict::Converted(c)) => c.push(format::Conversion::Analog { character }),
+                Some(Verdict::Converted(c)) => {
+                    c.insert(0, format::Conversion::Analog { character });
+                }
                 v => {
                     *v = Some(Verdict::Converted(vec![format::Conversion::Analog {
                         character,
