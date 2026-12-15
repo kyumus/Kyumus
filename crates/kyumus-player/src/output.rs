@@ -156,6 +156,21 @@ pub(crate) fn build(
     if *output == Output::System {
         chain.push(gst::ElementFactory::make("audioresample").build()?);
     }
+    // Interleaved samples to the sink. Some decoders (FFmpeg's AAC) give
+    // each channel its own block, and pipewiresink accepts any caps, so
+    // audioconvert passed that through and PipeWire played the blocks as
+    // interleaved frames: each channel twice as fast, an octave up.
+    // Interleaving only reorders the samples, so bit-perfect stays so.
+    chain.push(
+        gst::ElementFactory::make("capsfilter")
+            .property(
+                "caps",
+                gst::Caps::builder("audio/x-raw")
+                    .field("layout", "interleaved")
+                    .build(),
+            )
+            .build()?,
+    );
     chain.push(sink.clone());
     bin.add_many(&chain)?;
     gst::Element::link_many(&chain)?;
@@ -219,5 +234,59 @@ mod tests {
                 device: "hw:1,0".into()
             })
         );
+    }
+
+    /// Planar input (as FFmpeg's AAC decoder gives) reaches the sink
+    /// interleaved, with the same rate: played as is, it was chipmunks.
+    #[test]
+    fn planar_audio_reaches_the_sink_interleaved() {
+        crate::init().unwrap();
+        let out = build(
+            &Output::Null,
+            ReplayGain::Off,
+            &Arc::default(),
+            None,
+            &Arc::default(),
+            &Arc::default(),
+        )
+        .unwrap();
+        out.sink.set_property("sync", false);
+        let pipeline = gst::Pipeline::new();
+        let src = gst::ElementFactory::make("audiotestsrc")
+            .property("num-buffers", 4)
+            .build()
+            .unwrap();
+        let planar = gst::ElementFactory::make("audioconvert").build().unwrap();
+        let caps = gst::ElementFactory::make("capsfilter")
+            .property(
+                "caps",
+                gst::Caps::builder("audio/x-raw")
+                    .field("format", "F32LE")
+                    .field("layout", "non-interleaved")
+                    .field("rate", 44_100)
+                    .field("channels", 2)
+                    .build(),
+            )
+            .build()
+            .unwrap();
+        pipeline
+            .add_many([&src, &planar, &caps, out.bin.upcast_ref()])
+            .unwrap();
+        gst::Element::link_many([&src, &planar, &caps, out.bin.upcast_ref()]).unwrap();
+        pipeline.set_state(gst::State::Playing).unwrap();
+        let bus = pipeline.bus().unwrap();
+        let msg = bus
+            .timed_pop_filtered(
+                gst::ClockTime::from_seconds(10),
+                &[gst::MessageType::Eos, gst::MessageType::Error],
+            )
+            .expect("finishes");
+        assert!(matches!(msg.view(), gst::MessageView::Eos(_)), "{msg:?}");
+        let got = out.sink.static_pad("sink").unwrap().current_caps().unwrap();
+        pipeline.set_state(gst::State::Null).unwrap();
+        let s = got.structure(0).unwrap();
+        assert_eq!(s.get::<&str>("layout").unwrap(), "interleaved");
+        assert_eq!(s.get::<i32>("rate").unwrap(), 44_100);
+        assert_eq!(s.get::<i32>("channels").unwrap(), 2);
     }
 }
