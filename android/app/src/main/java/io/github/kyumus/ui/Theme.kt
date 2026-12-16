@@ -2,6 +2,8 @@ package io.github.kyumus.ui
 
 import android.graphics.BitmapFactory
 import android.os.Build
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -69,6 +71,37 @@ fun CoverTheme(accent: Int?, content: @Composable () -> Unit) {
         animate = true,
         content = content,
     )
+}
+
+/**
+ * The bottom edge (mini player and navigation bar) under an album page:
+ * the album's colours while [accent] is set, the library's otherwise,
+ * cross-fading between them as album pages open and close. Only the
+ * colours those bars use change, so they keep their state as it fades.
+ */
+@Composable
+fun EdgeTheme(accent: Int?, content: @Composable () -> Unit) {
+    val library = MaterialTheme.colorScheme
+    val album = rememberDynamicColorScheme(
+        seedColor = accent?.let { Color(0xff000000.toInt() or it) } ?: library.primary,
+        isDark = isSystemInDarkTheme(),
+        style = PaletteStyle.Content,
+    )
+    val target = if (accent != null) album else library
+    @Composable
+    fun fade(c: (androidx.compose.material3.ColorScheme) -> Color) =
+        animateColorAsState(c(target), tween(400), label = "edge").value
+    val scheme = library.copy(
+        primary = fade { it.primary },
+        onSurface = fade { it.onSurface },
+        onSurfaceVariant = fade { it.onSurfaceVariant },
+        surfaceVariant = fade { it.surfaceVariant },
+        surfaceContainer = fade { it.surfaceContainer },
+        surfaceContainerHighest = fade { it.surfaceContainerHighest },
+        secondaryContainer = fade { it.secondaryContainer },
+        onSecondaryContainer = fade { it.onSecondaryContainer },
+    )
+    MaterialTheme(colorScheme = scheme, content = content)
 }
 
 /** The cover, blurred and faint, behind album pages and now playing. */

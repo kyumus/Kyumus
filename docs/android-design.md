@@ -35,6 +35,7 @@ The rule that keeps this coherent: **the wallpaper's colours are for the app; th
 - **Backdrop** behind album pages and now playing:
   - The cover is heavily blurred and laid over the surface colour at low strength, echoing the desktop. Blur needs Android 12 or later.
   - Android 11 gets a gradient made from the cover's palette instead.
+- **Edge to edge**: on a phone, an album page's colours reach both edges of the screen. The strip under the clock takes them, and so do the mini player and the navigation bar below the page, fading over 400 ms as the page opens and back as it closes. They take the open album's colours, not the playing one's, because they belong to the page. On a tablet the bars sit beside or under both panes, so they keep the library's colours.
 - **Changing colour**: when the scheme changes (a track from another album starts, or another album opens), colours cross-fade over about 400 ms. With animations turned off, they switch instantly.
 - **Light and dark** follow the system. Dark is designed in its own right, not inverted: the dim room at home is a main scene.
 - **Signal path status never uses red or the error colour**: resampling is a fact, not a fault.
@@ -114,7 +115,7 @@ The rule that keeps this coherent: **the wallpaper's colours are for the app; th
 
 **Mini player**:
 - A bar above the navigation bar while something plays: a small cover, title, artist, a play/pause button, and a thin progress line along its top edge.
-- It uses the library's (wallpaper) colours.
+- It uses the library's (wallpaper) colours, except under an album page on a phone (see below).
 - Tapping it, or swiping it up, opens now playing.
 
 **Now playing** is full screen and opens by growing from the mini player.

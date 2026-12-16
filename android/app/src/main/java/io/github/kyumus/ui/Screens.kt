@@ -175,8 +175,15 @@ fun KyumusRoot(model: LibraryModel, player: PlayerModel) {
                 }
                 // The mini player's cover grows into now playing's, except
                 // beside the tablet's panel, where both stay on screen.
-                MiniPlayer(player, coverShared = !panel, bottomInset = rail)
-                if (!rail) Bar(model)
+                // On a phone the album's colours reach the bottom edge, as
+                // they reach the top: the bars below its page take them on.
+                val page = if (rail) null else model.pages().lastOrNull() as? Page.AlbumPage
+                EdgeTheme(page?.detail?.album?.cover?.accent?.toInt()) {
+                    Column {
+                        MiniPlayer(player, coverShared = !panel, bottomInset = rail)
+                        if (!rail) Bar(model)
+                    }
+                }
             }
             // Back from another destination's top level goes to Library.
             BackHandler(model.dest != Dest.Library && model.pages().isEmpty()) { model.home() }
