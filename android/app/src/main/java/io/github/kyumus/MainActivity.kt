@@ -10,11 +10,12 @@ import io.github.kyumus.ui.KyumusTheme
 
 class MainActivity : ComponentActivity() {
     private val model: LibraryModel by viewModels()
+    private val player: PlayerModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { KyumusTheme { KyumusRoot(model) } }
+        setContent { KyumusTheme { KyumusRoot(model, player) } }
     }
 
     override fun onResume() {

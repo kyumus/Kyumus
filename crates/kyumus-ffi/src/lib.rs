@@ -12,6 +12,8 @@ uniffi::setup_scaffolding!();
 pub enum KyumusError {
     #[error("{0}")]
     Library(String),
+    #[error("{0}")]
+    Decode(String),
 }
 
 impl From<kyumus_library::Error> for KyumusError {
@@ -181,6 +183,87 @@ impl MusicLibrary {
                 })
                 .collect(),
         }))
+    }
+}
+
+/// One line of lyrics; `at_ms` is set for synced lyrics.
+#[derive(uniffi::Record)]
+pub struct LyricLine {
+    pub at_ms: Option<u64>,
+    pub text: String,
+}
+
+#[derive(uniffi::Record)]
+pub struct Lyrics {
+    pub lines: Vec<LyricLine>,
+    pub synced: bool,
+}
+
+/// The lyrics stored with a track: embedded in its tags, or in an `.lrc`
+/// (or `.txt`) file beside it. Online lookups are not made here.
+#[uniffi::export]
+pub fn local_lyrics(path: String) -> Option<Lyrics> {
+    let l = kyumus_library::lyrics::read_local(Path::new(&path))?;
+    Some(Lyrics {
+        synced: l.synced(),
+        lines: l
+            .lines
+            .into_iter()
+            .map(|x| LyricLine {
+                at_ms: x.at.map(|d| d.as_millis() as u64),
+                text: x.text,
+            })
+            .collect(),
+    })
+}
+
+/// Decodes FLAC or ALAC one packet at a time, for Android's player, which
+/// reads the file and hands over the packets.
+#[derive(uniffi::Object)]
+pub struct PacketDecoder {
+    inner: Mutex<Box<dyn symphonia::core::codecs::audio::AudioDecoder>>,
+}
+
+#[uniffi::export]
+impl PacketDecoder {
+    /// `codec` is "flac" or "alac"; `extra` is the stream header (FLAC's
+    /// 34-byte STREAMINFO, or ALAC's magic cookie).
+    #[uniffi::constructor]
+    pub fn new(codec: String, extra: Vec<u8>) -> Result<Arc<Self>> {
+        use symphonia::core::codecs::audio::well_known::{CODEC_ID_ALAC, CODEC_ID_FLAC};
+        use symphonia::core::codecs::audio::{AudioCodecParameters, AudioDecoderOptions};
+        let id = match codec.as_str() {
+            "flac" => CODEC_ID_FLAC,
+            "alac" => CODEC_ID_ALAC,
+            other => return Err(KyumusError::Decode(format!("unsupported codec {other}"))),
+        };
+        let mut p = AudioCodecParameters::new();
+        p.for_codec(id).with_extra_data(extra.into_boxed_slice());
+        let dec = symphonia::default::get_codecs()
+            .make_audio_decoder(&p, &AudioDecoderOptions::default())
+            .map_err(|e| KyumusError::Decode(e.to_string()))?;
+        Ok(Arc::new(Self {
+            inner: Mutex::new(dec),
+        }))
+    }
+
+    /// One packet in; interleaved little-endian 32-bit float samples out.
+    pub fn decode(&self, packet: Vec<u8>) -> Result<Vec<u8>> {
+        use symphonia::core::packet::Packet;
+        use symphonia::core::units::{Duration, Timestamp};
+        let mut dec = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let p = Packet::new(0, Timestamp::new(0), Duration::new(0), packet);
+        let buf = dec
+            .decode(&p)
+            .map_err(|e| KyumusError::Decode(e.to_string()))?;
+        let mut out: Vec<f32> = Vec::with_capacity(buf.frames() * 2);
+        buf.copy_to_vec_interleaved(&mut out);
+        Ok(out.iter().flat_map(|s| s.to_le_bytes()).collect())
+    }
+
+    /// Forgets decoder state, after a seek.
+    pub fn reset(&self) {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).reset();
     }
 }
 

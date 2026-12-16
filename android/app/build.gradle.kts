@@ -72,6 +72,11 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     implementation("androidx.core:core-ktx:1.20.0")
+    implementation("androidx.compose.material:material-icons-extended:1.7.8")
+    implementation("androidx.media3:media3-exoplayer:1.11.1")
+    implementation("androidx.media3:media3-session:1.11.1")
+    // Material colour schemes from a cover's accent colour.
+    implementation("com.materialkolor:material-kolor:5.0.1")
     // UniFFI's Kotlin bindings call the Rust library through JNA.
     implementation("net.java.dev.jna:jna:5.19.1@aar")
 }

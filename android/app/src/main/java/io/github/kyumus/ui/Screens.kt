@@ -48,38 +48,111 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.kyumus.LibraryModel
+import io.github.kyumus.PlayerModel
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.font.FontWeight
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import uniffi.kyumus_ffi.Album
 import uniffi.kyumus_ffi.AlbumDetail
 import uniffi.kyumus_ffi.Track
 
-/** Covers match the desktop's 8 px radius. */
-private val CoverShape = RoundedCornerShape(8.dp)
+/** Covers match the desktop's 8 px radius, at every size. */
+internal val CoverShape = RoundedCornerShape(8.dp)
 
 @Composable
-fun KyumusRoot(model: LibraryModel) {
+fun KyumusRoot(model: LibraryModel, player: PlayerModel) {
     Surface(Modifier.fillMaxSize()) {
         if (!model.hasAccess) {
             AccessScreen()
             return@Surface
         }
-        BoxWithConstraints(Modifier.safeDrawingPadding()) {
+        // Keep the position moving while something plays.
+        LaunchedEffect(player.playing) {
+            while (player.playing) {
+                player.tick()
+                delay(250)
+            }
+        }
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= 840.dp
+            // Now playing as a panel needs a tablet's height; a phone
+            // turned sideways gets the full screen.
+            val panel = wide && maxHeight >= 600.dp
             val open = model.openAlbum
-            if (wide) {
-                Row {
-                    Albums(model, Modifier.weight(1f))
-                    if (open != null) {
-                        VerticalDivider()
-                        AlbumPage(open, Modifier.width(420.dp))
+            Column(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier.weight(1f).windowInsetsPadding(
+                        // The top inset is left to each page, so album
+                        // colours can reach under the status bar.
+                        WindowInsets.safeDrawing.only(
+                            if (player.current == null) {
+                                WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
+                            } else {
+                                WindowInsetsSides.Horizontal
+                            },
+                        ),
+                    ),
+                ) {
+                    if (wide) {
+                        Row {
+                            Albums(model, Modifier.weight(1f))
+                            if (open != null) {
+                                VerticalDivider()
+                                AlbumPage(open, player, Modifier.width(420.dp))
+                            }
+                        }
+                    } else if (open != null) {
+                        BackHandler { model.close() }
+                        AlbumPage(open, player, Modifier.fillMaxSize())
+                    } else {
+                        Albums(model, Modifier.fillMaxSize())
                     }
                 }
-            } else if (open != null) {
-                BackHandler { model.close() }
-                AlbumPage(open, Modifier.fillMaxSize())
-            } else {
-                Albums(model, Modifier.fillMaxSize())
+                MiniPlayer(player)
+            }
+            BackHandler(player.expanded) { player.expanded = false }
+            // Phone: now playing fills the screen. Wide: a panel over the right.
+            AnimatedVisibility(
+                player.expanded,
+                if (panel) Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(maxOf(maxWidth / 2, 480.dp)) else Modifier.fillMaxSize(),
+                enter = if (panel) slideInHorizontally { it } + fadeIn() else slideInVertically { it } + fadeIn(),
+                exit = if (panel) slideOutHorizontally { it } + fadeOut() else slideOutVertically { it } + fadeOut(),
+            ) {
+                NowPlaying(
+                    player,
+                    if (panel) Modifier.fillMaxSize().shadow(16.dp, RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp))
+                        .clip(RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)) else Modifier.fillMaxSize(),
+                )
             }
         }
     }
@@ -113,7 +186,7 @@ private fun AccessScreen() {
 
 @Composable
 private fun Albums(model: LibraryModel, modifier: Modifier) {
-    Column(modifier) {
+    Column(modifier.statusBarsPadding()) {
         Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp)) {
             Text("Albums", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
         }
@@ -128,7 +201,7 @@ private fun Albums(model: LibraryModel, modifier: Modifier) {
         }
         LazyVerticalGrid(
             GridCells.Adaptive(152.dp),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
+            contentPadding = PaddingValues(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -140,7 +213,7 @@ private fun Albums(model: LibraryModel, modifier: Modifier) {
 @Composable
 private fun AlbumTile(a: Album, onClick: () -> Unit) {
     Column(Modifier.clip(CoverShape).clickable(onClick = onClick)) {
-        Cover(a, Modifier.fillMaxWidth())
+        CoverArt(a.cover?.path, a.cover?.accent?.toInt(), Modifier.fillMaxWidth())
         Text(
             a.title,
             Modifier.padding(top = 6.dp),
@@ -159,46 +232,84 @@ private fun AlbumTile(a: Album, onClick: () -> Unit) {
 }
 
 @Composable
-private fun AlbumPage(d: AlbumDetail, modifier: Modifier) {
+private fun AlbumPage(d: AlbumDetail, player: PlayerModel, modifier: Modifier) {
     val best = d.copies.firstOrNull()
-    LazyColumn(modifier, contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
-        item {
-            Cover(d.album, Modifier.fillMaxWidth())
-            Spacer(Modifier.height(16.dp))
-            Text(d.album.title, style = MaterialTheme.typography.headlineSmall)
-            Text(d.album.artist, style = MaterialTheme.typography.titleMedium)
-            val details = listOfNotNull(d.album.year?.toString(), best?.quality, d.genres.firstOrNull())
-            Text(
-                details.joinToString(" · "),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (d.copies.size > 1) {
-                Text(
-                    "${d.copies.size} copies; showing the best",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+    val playingId = player.current?.mediaId
+    CoverTheme(d.album.cover?.accent?.toInt()) {
+        BoxWithConstraints(modifier) {
+            // With little height, a full-width cover would push the title
+            // and Play off the screen.
+            val coverMax = if (maxHeight < 600.dp) maxHeight * 0.45f else maxWidth
+            CoverBackdrop(d.album.cover?.path)
+            val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 16.dp, bottom = 16.dp),
+            ) {
+                item {
+                    CoverArt(d.album.cover?.path, d.album.cover?.accent?.toInt(), Modifier.widthIn(max = coverMax).fillMaxWidth())
+                    Spacer(Modifier.height(16.dp))
+                    Text(d.album.title, style = MaterialTheme.typography.headlineMedium)
+                    Text(d.album.artist, style = MaterialTheme.typography.titleMedium)
+                    val details = listOfNotNull(d.album.year?.toString(), best?.quality, d.genres.firstOrNull())
+                    Text(
+                        details.joinToString(" · "),
+                        style = MaterialTheme.typography.bodyMedium.merge(Tabular),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (d.copies.size > 1) {
+                        Text(
+                            "${d.copies.size} copies; playing the best",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row(Modifier.padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Button(onClick = { player.playAlbum(d) }) {
+                            Icon(Icons.Rounded.PlayArrow, null, Modifier.size(ButtonDefaults.IconSize))
+                            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                            Text("Play")
+                        }
+                        FilledTonalButton(onClick = { player.playAlbum(d, shuffled = true) }) {
+                            Icon(Icons.Rounded.Shuffle, null, Modifier.size(ButtonDefaults.IconSize))
+                            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                            Text("Shuffle")
+                        }
+                    }
+                }
+                itemsIndexed(best?.tracks ?: emptyList(), key = { _, t -> t.id }) { i, t ->
+                    TrackRow(t, playing = t.id.toString() == playingId) { player.playAlbum(d, start = i) }
+                }
             }
-            Spacer(Modifier.height(12.dp))
         }
-        items(best?.tracks ?: emptyList(), key = { it.id }) { t -> TrackRow(t) }
     }
 }
 
 @Composable
-private fun TrackRow(t: Track) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun TrackRow(t: Track, playing: Boolean, onClick: () -> Unit) {
+    val colour = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+    Row(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClick = onClick).heightIn(min = 48.dp)
+            .padding(vertical = 10.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
             t.number?.toString() ?: "",
             Modifier.width(32.dp),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium.merge(Tabular),
+            color = if (playing) colour else MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Text(t.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            t.title,
+            Modifier.weight(1f),
+            color = colour,
+            fontWeight = if (playing) FontWeight.SemiBold else null,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         Text(
             duration(t.durationMs),
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.merge(Tabular),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -207,20 +318,4 @@ private fun TrackRow(t: Track) {
 private fun duration(ms: ULong): String {
     val s = (ms / 1000u).toLong()
     return "%d:%02d".format(s / 60, s % 60)
-}
-
-private val covers = LruCache<String, Bitmap>(64)
-
-@Composable
-private fun Cover(a: Album, modifier: Modifier) {
-    val path = a.cover?.path
-    val bitmap by produceState(covers.get(path ?: ""), path) {
-        if (path != null && value == null) {
-            value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(path) }?.also { covers.put(path, it) }
-        }
-    }
-    val placeholder = a.cover?.accent?.let { Color(0xff000000 or it.toLong()) } ?: MaterialTheme.colorScheme.surfaceVariant
-    Box(modifier.aspectRatio(1f).clip(CoverShape).background(placeholder)) {
-        bitmap?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-    }
 }
