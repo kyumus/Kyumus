@@ -2,7 +2,11 @@
 
 package io.github.kyumus.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -94,7 +98,7 @@ private val MediaItem.quality: String? get() = mediaMetadata.extras?.getString(E
 
 /** The bar above the bottom edge while something plays. Library colours. */
 @Composable
-fun MiniPlayer(player: PlayerModel, modifier: Modifier = Modifier) {
+fun MiniPlayer(player: PlayerModel, modifier: Modifier = Modifier, coverShared: Boolean = true) {
     val item = player.current ?: return
     var drag by remember { mutableFloatStateOf(0f) }
     Surface(
@@ -117,7 +121,15 @@ fun MiniPlayer(player: PlayerModel, modifier: Modifier = Modifier) {
                 gapSize = 0.dp,
             )
             Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                CoverArt(item.coverPath, item.accent, Modifier.size(48.dp))
+                // Hidden while now playing is open, so the one cover can
+                // grow out of here and return.
+                Box(Modifier.size(48.dp)) {
+                    androidx.compose.animation.AnimatedVisibility(!player.expanded || !coverShared, enter = fadeIn(), exit = fadeOut()) {
+                        CompositionLocalProvider(LocalVisibilityScope provides this) {
+                            CoverArt(item.coverPath, item.accent, Modifier.size(48.dp).sharedCover("now-playing", coverShared))
+                        }
+                    }
+                }
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(
                         item.mediaMetadata.title?.toString() ?: "",
@@ -145,7 +157,7 @@ fun MiniPlayer(player: PlayerModel, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun NowPlaying(player: PlayerModel, modifier: Modifier = Modifier) {
+fun NowPlaying(player: PlayerModel, modifier: Modifier = Modifier, coverShared: Boolean = true) {
     val item = player.current ?: return
     CoverTheme(item.accent) {
         Box(modifier) {
@@ -165,12 +177,12 @@ fun NowPlaying(player: PlayerModel, modifier: Modifier = Modifier) {
                     }
                     if (sideways) {
                         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                            CentreViews(player, item, Modifier.weight(1f).fillMaxHeight().padding(vertical = 12.dp))
+                            CentreViews(player, item, coverShared, Modifier.weight(1f).fillMaxHeight().padding(vertical = 12.dp))
                             Spacer(Modifier.width(32.dp))
                             Column(Modifier.weight(1f)) { Details(player, item) }
                         }
                     } else {
-                        CentreViews(player, item, Modifier.weight(1f).fillMaxWidth().padding(vertical = 16.dp))
+                        CentreViews(player, item, coverShared, Modifier.weight(1f).fillMaxWidth().padding(vertical = 16.dp))
                         Details(player, item)
                     }
                 }
@@ -219,7 +231,7 @@ private fun Views(player: PlayerModel) {
 }
 
 @Composable
-private fun CentreViews(player: PlayerModel, item: MediaItem, modifier: Modifier) {
+private fun CentreViews(player: PlayerModel, item: MediaItem, coverShared: Boolean, modifier: Modifier) {
     val pager = rememberPagerState(player.view.ordinal) { NowPlayingView.entries.size }
     // The segmented buttons and swiping move together.
     LaunchedEffect(player.view) { if (pager.currentPage != player.view.ordinal) pager.animateScrollToPage(player.view.ordinal) }
@@ -228,7 +240,7 @@ private fun CentreViews(player: PlayerModel, item: MediaItem, modifier: Modifier
         when (NowPlayingView.entries[page]) {
             NowPlayingView.Cover -> BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 val side = if (maxWidth < maxHeight) maxWidth else maxHeight
-                CoverArt(item.coverPath, item.accent, Modifier.size(side))
+                CoverArt(item.coverPath, item.accent, Modifier.size(side).sharedCover("now-playing", coverShared))
             }
             NowPlayingView.Lyrics -> LyricsView(item.filePath, player.position, player::seekTo)
             NowPlayingView.Spectrum -> SpectrumView(player.playing, Modifier.fillMaxSize())

@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalSharedTransitionApi::class)
+
 package io.github.kyumus.ui
 
 import android.content.Intent
@@ -80,6 +82,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.delay
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import uniffi.kyumus_ffi.Album
@@ -103,7 +118,11 @@ fun KyumusRoot(model: LibraryModel, player: PlayerModel) {
                 delay(250)
             }
         }
-        BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Where the grid was, kept while an album is open.
+        val grid = rememberLazyGridState()
+        SharedTransitionLayout {
+          CompositionLocalProvider(LocalSharedScope provides this) {
+          BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= 840.dp
             // Now playing as a panel needs a tablet's height; a phone
             // turned sideways gets the full screen.
@@ -125,34 +144,77 @@ fun KyumusRoot(model: LibraryModel, player: PlayerModel) {
                 ) {
                     if (wide) {
                         Row {
-                            Albums(model, Modifier.weight(1f))
+                            Albums(model, grid, Modifier.weight(1f))
                             if (open != null) {
                                 VerticalDivider()
                                 AlbumPage(open, player, Modifier.width(420.dp))
                             }
                         }
-                    } else if (open != null) {
-                        BackHandler { model.close() }
-                        AlbumPage(open, player, Modifier.fillMaxSize())
                     } else {
-                        Albums(model, Modifier.fillMaxSize())
+                        PhoneLibrary(model, player, grid)
                     }
                 }
-                MiniPlayer(player)
+                // The mini player's cover grows into now playing's, except
+                // beside the tablet's panel, where both stay on screen.
+                MiniPlayer(player, coverShared = !panel)
             }
             BackHandler(player.expanded) { player.expanded = false }
             // Phone: now playing fills the screen. Wide: a panel over the right.
             AnimatedVisibility(
                 player.expanded,
                 if (panel) Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(maxOf(maxWidth / 2, 480.dp)) else Modifier.fillMaxSize(),
-                enter = if (panel) slideInHorizontally { it } + fadeIn() else slideInVertically { it } + fadeIn(),
-                exit = if (panel) slideOutHorizontally { it } + fadeOut() else slideOutVertically { it } + fadeOut(),
+                enter = if (panel) slideInHorizontally { it } + fadeIn() else slideInVertically { it / 8 } + fadeIn(),
+                exit = if (panel) slideOutHorizontally { it } + fadeOut() else slideOutVertically { it / 8 } + fadeOut(),
             ) {
+              CompositionLocalProvider(LocalVisibilityScope provides this) {
                 NowPlaying(
                     player,
                     if (panel) Modifier.fillMaxSize().shadow(16.dp, RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp))
                         .clip(RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)) else Modifier.fillMaxSize(),
+                    coverShared = !panel,
                 )
+              }
+            }
+          }
+          }
+        }
+    }
+}
+
+/**
+ * The phone's library: the grid, or one album over it. Opening an album
+ * grows its cover from the grid into the page while the rest fades
+ * through; the predictive Back gesture plays it backwards under your
+ * finger, and lets go only if you do.
+ */
+@Composable
+private fun PhoneLibrary(model: LibraryModel, player: PlayerModel, grid: LazyGridState) {
+    val state = remember { SeekableTransitionState<AlbumDetail?>(null) }
+    val open = model.openAlbum
+    LaunchedEffect(open) {
+        if (state.currentState != open || state.targetState != open) state.animateTo(open)
+    }
+    PredictiveBackHandler(enabled = open != null) { progress ->
+        try {
+            progress.collect { e -> state.seekTo(e.progress, targetState = null) }
+            state.animateTo(null)
+            model.close()
+        } catch (e: CancellationException) {
+            state.animateTo(open)
+        }
+    }
+    rememberTransition(state).AnimatedContent(
+        transitionSpec = {
+            // Material's fade-through; the cover moves on its own.
+            fadeIn(tween(210, delayMillis = 90)) togetherWith fadeOut(tween(90))
+        },
+        contentKey = { it?.album?.id },
+    ) { detail ->
+        CompositionLocalProvider(LocalVisibilityScope provides this) {
+            if (detail == null) {
+                Albums(model, grid, Modifier.fillMaxSize())
+            } else {
+                AlbumPage(detail, player, Modifier.fillMaxSize())
             }
         }
     }
@@ -185,7 +247,7 @@ private fun AccessScreen() {
 }
 
 @Composable
-private fun Albums(model: LibraryModel, modifier: Modifier) {
+private fun Albums(model: LibraryModel, grid: LazyGridState, modifier: Modifier) {
     Column(modifier.statusBarsPadding()) {
         Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp)) {
             Text("Albums", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
@@ -201,6 +263,7 @@ private fun Albums(model: LibraryModel, modifier: Modifier) {
         }
         LazyVerticalGrid(
             GridCells.Adaptive(152.dp),
+            state = grid,
             contentPadding = PaddingValues(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -213,7 +276,7 @@ private fun Albums(model: LibraryModel, modifier: Modifier) {
 @Composable
 private fun AlbumTile(a: Album, onClick: () -> Unit) {
     Column(Modifier.clip(CoverShape).clickable(onClick = onClick)) {
-        CoverArt(a.cover?.path, a.cover?.accent?.toInt(), Modifier.fillMaxWidth())
+        CoverArt(a.cover?.path, a.cover?.accent?.toInt(), Modifier.fillMaxWidth().sharedCover("cover-${a.id}"))
         Text(
             a.title,
             Modifier.padding(top = 6.dp),
@@ -247,7 +310,7 @@ private fun AlbumPage(d: AlbumDetail, player: PlayerModel, modifier: Modifier) {
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 16.dp, bottom = 16.dp),
             ) {
                 item {
-                    CoverArt(d.album.cover?.path, d.album.cover?.accent?.toInt(), Modifier.widthIn(max = coverMax).fillMaxWidth())
+                    CoverArt(d.album.cover?.path, d.album.cover?.accent?.toInt(), Modifier.widthIn(max = coverMax).fillMaxWidth().sharedCover("cover-${d.album.id}"))
                     Spacer(Modifier.height(16.dp))
                     Text(d.album.title, style = MaterialTheme.typography.headlineMedium)
                     Text(d.album.artist, style = MaterialTheme.typography.titleMedium)
