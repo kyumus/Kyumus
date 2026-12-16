@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import io.github.kyumus.AlbumOrder
@@ -242,14 +243,45 @@ private fun AlbumTile(a: Album, showYear: Boolean, onClick: () -> Unit) {
         )
         // On an artist's page every album has the same artist; the year says more.
         val second = if (showYear) a.year?.toString() ?: "" else a.artist
-        Text(
-            second,
-            style = MaterialTheme.typography.bodySmall.merge(Tabular),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                second,
+                Modifier.weight(1f, fill = false),
+                style = MaterialTheme.typography.bodySmall.merge(Tabular),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            a.badge?.let { HiResBadge(it, a.quality, Modifier.padding(start = 6.dp)) }
+        }
+        if (a.copies > 1u) {
+            Text(
+                "${a.copies} copies",
+                style = MaterialTheme.typography.labelSmall.merge(Tabular),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
+}
+
+/**
+ * The desktop's quality pill, only for hi-res: "24/96". TalkBack reads
+ * the whole quality, since "24/96" alone means little to someone new to it.
+ */
+@Composable
+private fun HiResBadge(short: String, quality: String, modifier: Modifier = Modifier) {
+    Text(
+        short,
+        modifier
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
+            .padding(horizontal = 5.dp)
+            .semantics { contentDescription = "Hi-Res, $quality" },
+        style = MaterialTheme.typography.labelSmall.merge(Tabular),
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+    )
 }
 
 /** A small cover: rounded like every cover, or round for a person. */

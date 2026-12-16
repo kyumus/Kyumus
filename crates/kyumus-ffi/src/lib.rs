@@ -73,6 +73,8 @@ pub struct Album {
     /// The best quality among the copies, e.g. "FLAC 24/96".
     pub quality: String,
     pub hi_res: bool,
+    /// For a hi-res album, the badge its tile shows: "24/96", "DSD64".
+    pub badge: Option<String>,
     pub cover: Option<Cover>,
 }
 
@@ -591,6 +593,7 @@ fn album(a: kyumus_library::AlbumSummary, cache: &kyumus_library::ArtCache) -> A
         copies: a.variants,
         quality: a.best.to_string(),
         hi_res: a.best.is_hi_res(),
+        badge: a.best.is_hi_res().then(|| a.best.short()),
         cover: a.art.map(|r| cover(r, cache)),
     }
 }

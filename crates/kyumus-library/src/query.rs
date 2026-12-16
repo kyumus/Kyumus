@@ -33,6 +33,20 @@ impl Quality {
     }
 }
 
+impl Quality {
+    /// The short form for badges: `24/96`, `16/44.1`, `DSD64`, or the
+    /// codec for lossy files.
+    pub fn short(&self) -> String {
+        if let Some(n) = self.dsd_multiple() {
+            return format!("DSD{n}");
+        }
+        match (self.lossless, self.bit_depth, self.sample_rate) {
+            (true, Some(b), Some(r)) => format!("{b}/{}", khz(r)),
+            _ => self.codec.clone(),
+        }
+    }
+}
+
 impl fmt::Display for Quality {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let Some(n) = self.dsd_multiple() {

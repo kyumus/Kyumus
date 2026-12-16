@@ -79,8 +79,8 @@ The rule that keeps this coherent: **the wallpaper's colours are for the app; th
   - Both choices are remembered. A new order starts at the top of the list.
 - Below it, a single row of filter chips: **Albums · Artists · Composers · Genres · Tags · Tracks**. One is selected, and the app remembers the choice.
 - **Albums** is an adaptive grid of covers, 2 columns on the Honor, with the title and artist beneath each.
-  - Albums with several copies get a small "2 copies" label.
-  - Hi-res albums get a small quality badge in the corner of the cover, only for hi-res, as on the desktop.
+  - Hi-res albums get the desktop's quality pill after the artist's name, with the short form ("24/96", "DSD64") in bold tabular figures. Only hi-res albums get one. TalkBack reads it as "Hi-Res" and the full quality.
+  - Albums with several copies get a small "2 copies" line under the artist. It has its own line because a 152 dp tile has no room beside the name and the pill.
 - **Artists, Composers, Genres and Tags** are lists with a thumbnail made from one of their covers: round for people (artists, composers), rounded like every cover for genres and tags. Each row says how many albums.
   - Tapping one opens a page of its albums, with Back, the name and the count at the top.
   - An artist's page sorts newest first, as the desktop's does, and shows each album's year instead of the artist's name.
