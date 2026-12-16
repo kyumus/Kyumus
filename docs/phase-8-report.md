@@ -1,0 +1,72 @@
+# Phase 8 report: spikes for Kyumus 2.0 (in progress)
+
+Started 2026-12-16. Tested on the Honor Magic 8 Lite (Android 17, Snapdragon SM6650) and an Android 17 emulator. The spike code is outside the repository, in `../kyumus-spikes/`: a throwaway Rust bridge (`ffi/`) and Android app (`android/`, package `io.github.kyumus.spike`).
+
+## Toolchain
+
+The Android SDK, NDK r30 and command-line tools are in `~/Android/Sdk`. The Rust targets are `aarch64-linux-android` and `x86_64-linux-android`, built with `cargo-ndk` 4.1.
+
+The build stack: Gradle 9.9.4, the Android Gradle plugin 9.5.3 (with its built-in Kotlin), Kotlin 2.5.0, Compose BOM 2026.12.00 and Media3 1.11.1. `compileSdk` is 37.2 (Compose needs 37.1 or later), and `minSdk` is 29 for now.
+
+## 1. Shared Rust core on Android: works
+
+- `kyumus-library` and `kyumus-art` build for Android **unchanged**.
+- The test app opens a library, scans, and lists albums with covers, cover colours and quality labels, all from the desktop's own code through UniFFI 0.33.
+- A first scan of the demo library (56 files, 12 albums) took 1.1 s on the emulator. A rescan on the Honor took 68 ms.
+- **Filenames:** Android's shared storage refuses names containing `: ? * " < > | \`. The demo library's "Brecht: Seven Tides" could not be copied as it is. Sync must map these characters, for example to their full-width forms (`：`), and keep the mapping so files still match.
+- **Crossing into Rust:** UniFFI turns a list of floats into one boxed object per value. For audio, pass bytes. A 4096-sample spectrum window took 4.8 ms as a float list and 1.9 ms as bytes, out of 46 ms of audio. Later this can use direct buffers.
+
+## 2. Playback: Media3 plays, but hi-res needs care
+
+What the Honor's own decoders and Media3 do with each format:
+
+| File | Default output | Float output |
+|---|---|---|
+| FLAC 16/44.1 | 16-bit | float |
+| FLAC 24/96, 24/192, 24/384 | **cut to 16-bit by Android's FLAC decoder** | float: 24 bits kept exactly, all rates including 384 kHz |
+| WAV 24/96 | 24-bit, then cut to 16-bit for processing | float |
+| ALAC 24/96 | **no sound**: Android doesn't make the phone's Qualcomm ALAC decoders available to apps | same |
+| AIFF 24/96 | **error**: Media3 has no AIFF reader | same |
+| AAC, MP3, Opus, Vorbis | 16-bit | 16-bit |
+
+- **Gapless works.** Moving from one track to the next restarted the decoder but kept the audio output open.
+- **Media3's processor chain is skipped when output is float.** Kyumus's processing (spectrum, loudness, equaliser, analogue character) therefore can't use that chain. A wrapper around Media3's audio output sees every decoded buffer at full resolution (float for FLAC, 24-bit for WAV). It works and is the place for this processing, running in Rust.
+- **Through the speaker**, Android mixes at 48 kHz (24-bit). Every rate is resampled to that, as expected, and the signal path must say so.
+- **Rust decoding with Symphonia 0.6.1** handles every test file except Opus. On the Honor that includes ALAC and AIFF at 24-bit, at 225–3,600× real time.
+
+**Decision:**
+- Decode lossless formats (FLAC, ALAC, AIFF, WAV) in Rust with Symphonia, as a Media3 audio renderer. Output is then the same on every phone, never cut to 16-bit, and covers ALAC and AIFF.
+- Lossy formats use Android's decoders. Opus has to; AAC, MP3 and Vorbis are fine either way.
+- Kyumus's processing goes in a wrapper around Media3's output, in float.
+
+## 3. Cable sync with accessory mode: works, including from the Flatpak
+
+- The desktop test (`kyumus-spikes/aoa`, Rust with `rusb` and a bundled libusb) runs the accessory handshake (AOA version 2) on the Honor.
+  - The phone reappears as `18d1:2d01` (accessory plus USB debugging) 0.6 s later.
+  - The test app opens through its accessory filter (manufacturer "Kyumus", model "Kyumus Sync").
+- **Throughput** over the Honor's USB 2 port, sending 32 MB each way:
+
+  | Direction | From the host | From inside the Kyumus Flatpak |
+  |---|---|---|
+  | Desktop to phone | 22.0 MB/s | 20.4 MB/s |
+  | Phone to desktop | 41.3 MB/s | 39.3 MB/s |
+
+  A 1.5 GB hi-res album takes about 75 s, before the phone's storage writes.
+- **Permissions:** the desktop's udev rules give the logged-in user access to the phone in accessory mode as well as in its normal mode. The Flatpak's existing `--device=all` is enough. No new permission or udev rule is needed on this desktop. Other distributions may differ, so the real code must explain a refusal clearly.
+- **Plug and play: confirmed.** After "always" was ticked on the first prompt, replugging opened the app by itself with no tap, and it answered 2.2 s after the phone appeared.
+- **For the real app:**
+  - A screen already open receives a new connection through `onNewIntent`, not `onCreate`.
+  - Reads from the accessory need buffers of at least 16 KB.
+  - The phone receives more slowly than it sends (about 21 against 40 MB/s), so the receiving side should read in large blocks and write to storage on another thread.
+
+**Decision:** cable sync uses accessory mode. The MTP fallback isn't needed.
+
+## Still to test
+
+- **Casting to the TCL** with Google Cast: needs the TV on.
+- **Background connection on the Honor:** running overnight from 2026-12-16.
+  - The test app's foreground service (type `specialUse`) finds the desktop by mDNS (`_kyumus-spike._tcp`), keeps one connection open, sends a heartbeat every minute and answers a ping every five minutes. The desktop's `kyumus-spikes/background/listener.py` logs both.
+  - Already learned: discovery worked in 0.2–0.3 s, and reconnection after a desktop restart worked.
+  - Discovering with the screen off needs a Wi-Fi multicast lock: without one the phone stopped finding the desktop once its screen went off.
+  - Android 17 has a local-network permission (`ACCESS_LOCAL_NETWORK`), which the app needs alongside `NEARBY_WIFI_DEVICES`.
+- **Bit-perfect USB DAC:** postponed until there is a DAC.
