@@ -77,6 +77,8 @@ dependencies {
     implementation("androidx.media3:media3-session:1.11.1")
     // Material colour schemes from a cover's accent colour.
     implementation("com.materialkolor:material-kolor:5.0.1")
+    // Drag to reorder the queue.
+    implementation("sh.calvin.reorderable:reorderable:3.1.0")
     // UniFFI's Kotlin bindings call the Rust library through JNA.
     implementation("net.java.dev.jna:jna:5.19.1@aar")
 }

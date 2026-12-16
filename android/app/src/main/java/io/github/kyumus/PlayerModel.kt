@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -24,6 +25,9 @@ import java.io.File
 
 /** The views in the middle of now playing. */
 enum class NowPlayingView { Cover, Lyrics, Spectrum }
+
+/** One item in the queue. [index] is its place in the player's list. */
+data class QueueEntry(val key: String, val index: Int, val item: MediaItem)
 
 /** What the screens know about playback, kept in step with the service. */
 class PlayerModel(app: Application) : AndroidViewModel(app) {
@@ -40,6 +44,14 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
     var shuffle by mutableStateOf(false)
         private set
     var repeat by mutableIntStateOf(Player.REPEAT_MODE_OFF)
+        private set
+
+    /** The queue in the order it will play (the shuffled order when shuffling). */
+    var queue by mutableStateOf(emptyList<QueueEntry>())
+        private set
+
+    /** The playing item's place in [queue]. */
+    var queuePosition by mutableIntStateOf(-1)
         private set
 
     /** Now playing is open. */
@@ -69,6 +81,20 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         position = c.currentPosition
         shuffle = c.shuffleModeEnabled
         repeat = c.repeatMode
+        val t = c.currentTimeline
+        val order = mutableListOf<Int>()
+        if (!t.isEmpty) {
+            var i = t.getFirstWindowIndex(shuffle)
+            while (i != C.INDEX_UNSET && order.size < t.windowCount) {
+                order += i
+                i = t.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, shuffle)
+            }
+        }
+        queue = order.map { i ->
+            val item = c.getMediaItemAt(i)
+            QueueEntry(item.mediaMetadata.extras?.getString(Extra.ENTRY) ?: "$i", i, item)
+        }
+        queuePosition = order.indexOf(c.currentMediaItemIndex)
     }
 
     /** Called a few times a second while something plays and is on screen. */
@@ -83,6 +109,22 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         c.shuffleModeEnabled = shuffled
         c.prepare()
         c.play()
+    }
+
+    /** Plays the queue's item at player index [index] from the start. */
+    fun playAt(index: Int) {
+        val c = controller ?: return
+        c.seekTo(index, 0L)
+        c.play()
+    }
+
+    /** Moves the item at player index [from] to [to]. */
+    fun move(from: Int, to: Int) {
+        if (from != to) controller?.moveMediaItem(from, to)
+    }
+
+    fun remove(index: Int) {
+        controller?.removeMediaItem(index)
     }
 
     fun playPause() {
@@ -123,6 +165,9 @@ object Extra {
     const val ALBUM_ID = "album"
     const val ACCENT = "accent"
     const val COVER = "cover"
+
+    /** Tells apart two queue entries for the same track. */
+    const val ENTRY = "entry"
 }
 
 private fun Track.toItem(album: Album): MediaItem {
@@ -132,6 +177,7 @@ private fun Track.toItem(album: Album): MediaItem {
         putLong(Extra.ALBUM_ID, album.id)
         album.cover?.accent?.let { putInt(Extra.ACCENT, it.toInt()) }
         album.cover?.path?.let { putString(Extra.COVER, it) }
+        putString(Extra.ENTRY, java.util.UUID.randomUUID().toString())
     }
     val metadata = MediaMetadata.Builder()
         .setTitle(title)
@@ -140,6 +186,7 @@ private fun Track.toItem(album: Album): MediaItem {
         .setAlbumArtist(album.artist)
         .setTrackNumber(number?.toInt())
         .setDiscNumber(disc?.toInt())
+        .setDurationMs(durationMs.toLong())
         .setArtworkUri(album.cover?.path?.let { Uri.fromFile(File(it)) })
         .setIsPlayable(true)
         .setIsBrowsable(false)

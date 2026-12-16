@@ -108,8 +108,11 @@ The rule that keeps this coherent: **the wallpaper's colours are for the app; th
   - title (bold) and artist,
   - **the signal path line**,
   - the seek slider with elapsed and remaining times,
-  - the transport row: shuffle, previous, a large play/pause, next, repeat,
-  - a "Queue" button that opens the queue as a bottom sheet, reorderable by dragging.
+  - the transport row: shuffle, previous, a large play/pause, next, repeat.
+- **Queue**: a button at the right of the top bar, balancing the close button, opens the queue as a bottom sheet.
+  - It lists the tracks in the order they will play, with the playing track in the album's colour and earlier tracks dimmed, and the tracks and time left at the top.
+  - Tapping a track plays it. Dragging its handle reorders; swiping left removes. TalkBack gets "Move up", "Move down" and "Remove from queue" as actions.
+  - While shuffling the order is random, so the sheet says so and hides the drag handles.
 
 ### The signal path line
 

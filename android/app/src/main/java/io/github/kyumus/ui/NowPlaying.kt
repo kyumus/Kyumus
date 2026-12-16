@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -159,7 +160,9 @@ fun MiniPlayer(player: PlayerModel, modifier: Modifier = Modifier, coverShared: 
 @Composable
 fun NowPlaying(player: PlayerModel, modifier: Modifier = Modifier, coverShared: Boolean = true) {
     val item = player.current ?: return
+    var queueOpen by remember { mutableStateOf(false) }
     CoverTheme(item.accent) {
+        if (queueOpen) QueueSheet(player) { queueOpen = false }
         Box(modifier) {
             CoverBackdrop(item.coverPath)
             BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp)) {
@@ -170,10 +173,10 @@ fun NowPlaying(player: PlayerModel, modifier: Modifier = Modifier, coverShared: 
                         IconButton(onClick = { player.expanded = false }) {
                             Icon(Icons.Rounded.KeyboardArrowDown, "Close now playing")
                         }
-                        Spacer(Modifier.weight(1f))
-                        Views(player)
-                        Spacer(Modifier.weight(1f))
-                        Spacer(Modifier.width(48.dp))
+                        Views(player, Modifier.weight(1f).padding(horizontal = 4.dp))
+                        IconButton(onClick = { queueOpen = true }) {
+                            Icon(Icons.AutoMirrored.Rounded.QueueMusic, "Queue")
+                        }
                     }
                     if (sideways) {
                         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -217,15 +220,15 @@ private fun Details(player: PlayerModel, item: MediaItem) {
 }
 
 @Composable
-private fun Views(player: PlayerModel) {
-    SingleChoiceSegmentedButtonRow {
+private fun Views(player: PlayerModel, modifier: Modifier = Modifier) {
+    SingleChoiceSegmentedButtonRow(modifier) {
         NowPlayingView.entries.forEachIndexed { i, v ->
             SegmentedButton(
                 selected = player.view == v,
                 onClick = { player.view = v },
                 shape = SegmentedButtonDefaults.itemShape(i, NowPlayingView.entries.size),
                 icon = {},
-            ) { Text(v.name) }
+            ) { Text(v.name, maxLines = 1) }
         }
     }
 }
