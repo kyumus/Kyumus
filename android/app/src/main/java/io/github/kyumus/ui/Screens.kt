@@ -82,6 +82,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.delay
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -296,9 +304,15 @@ private fun AlbumTile(a: Album, onClick: () -> Unit) {
 
 @Composable
 private fun AlbumPage(d: AlbumDetail, player: PlayerModel, modifier: Modifier) {
-    val best = d.copies.firstOrNull()
     val playingId = player.current?.mediaId
+    // The copy shown: the one playing, if it is this album; else the best.
+    var shown by remember(d.album.id) {
+        mutableIntStateOf(d.copies.indexOfFirst { c -> c.tracks.any { it.id.toString() == playingId } }.coerceAtLeast(0))
+    }
+    var choosing by remember { mutableStateOf(false) }
+    val copy = d.copies.getOrNull(shown)
     CoverTheme(d.album.cover?.accent?.toInt()) {
+        if (choosing) CopiesSheet(d.copies, shown, onChoose = { shown = it; choosing = false }) { choosing = false }
         BoxWithConstraints(modifier) {
             // With little height, a full-width cover would push the title
             // and Play off the screen.
@@ -314,34 +328,40 @@ private fun AlbumPage(d: AlbumDetail, player: PlayerModel, modifier: Modifier) {
                     Spacer(Modifier.height(16.dp))
                     Text(d.album.title, style = MaterialTheme.typography.headlineMedium)
                     Text(d.album.artist, style = MaterialTheme.typography.titleMedium)
-                    val details = listOfNotNull(d.album.year?.toString(), best?.quality, d.genres.firstOrNull())
+                    // With several copies, the quality is on the copies chip.
+                    val details = listOfNotNull(
+                        d.album.year?.toString(),
+                        copy?.quality?.takeIf { d.copies.size == 1 },
+                        d.genres.firstOrNull(),
+                    )
                     Text(
                         details.joinToString(" · "),
                         style = MaterialTheme.typography.bodyMedium.merge(Tabular),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (d.copies.size > 1) {
-                        Text(
-                            "${d.copies.size} copies; playing the best",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    if (d.copies.size > 1 && copy != null) {
+                        AssistChip(
+                            onClick = { choosing = true },
+                            label = { Text("${copy.quality} · ${d.copies.size} copies", style = MaterialTheme.typography.labelLarge.merge(Tabular)) },
+                            trailingIcon = { Icon(Icons.Rounded.ArrowDropDown, null, Modifier.size(AssistChipDefaults.IconSize)) },
+                            modifier = Modifier.padding(top = 8.dp).semantics { contentDescription = "Copy: ${copy.quality}, ${d.copies.size} copies. Choose a copy" },
                         )
                     }
                     Row(Modifier.padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Button(onClick = { player.playAlbum(d) }) {
+                        Button(onClick = { player.playAlbum(d, copy = shown) }) {
                             Icon(Icons.Rounded.PlayArrow, null, Modifier.size(ButtonDefaults.IconSize))
                             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                             Text("Play")
                         }
-                        FilledTonalButton(onClick = { player.playAlbum(d, shuffled = true) }) {
+                        FilledTonalButton(onClick = { player.playAlbum(d, copy = shown, shuffled = true) }) {
                             Icon(Icons.Rounded.Shuffle, null, Modifier.size(ButtonDefaults.IconSize))
                             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                             Text("Shuffle")
                         }
                     }
                 }
-                itemsIndexed(best?.tracks ?: emptyList(), key = { _, t -> t.id }) { i, t ->
-                    TrackRow(t, playing = t.id.toString() == playingId) { player.playAlbum(d, start = i) }
+                itemsIndexed(copy?.tracks ?: emptyList(), key = { _, t -> t.id }) { i, t ->
+                    TrackRow(t, playing = t.id.toString() == playingId) { player.playAlbum(d, copy = shown, start = i) }
                 }
             }
         }

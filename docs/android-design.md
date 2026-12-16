@@ -78,7 +78,11 @@ The rule that keeps this coherent: **the wallpaper's colours are for the app; th
 **Album page** (it opens over Library, and predictive Back returns to the grid):
 1. The cover, full width with 16 dp margins, square.
 2. Title, artist (tappable), and the line *year · format · genre*.
-3. A **Play** button (filled) and a **Shuffle** button (tonal) side by side. When several copies exist, a chip reads "Playing: FLAC 24/96 · 2 copies"; tapping it opens a bottom sheet to choose a copy.
+3. A **Play** button (filled) and a **Shuffle** button (tonal) side by side.
+   - When several copies exist, a chip above them names the copy shown, e.g. "FLAC 24/96 · 2 copies", and the quality leaves the metadata line.
+   - Tapping it opens a "Copies" sheet in the album's colours, best first, marked "Best". Each copy shows its tracks, length and folder.
+   - Choosing a copy shows its tracks. Play, Shuffle and the track rows then play that copy.
+   - The page opens on the copy that is playing if it's this album, otherwise on the best, as the desktop's "Copies" switch does.
 4. The track list:
    - Each row shows the number, title, then the duration aligned right.
    - Multi-disc albums get "Disc 1" headers.

@@ -102,10 +102,11 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         position = controller?.currentPosition ?: 0L
     }
 
-    fun playAlbum(d: AlbumDetail, start: Int = 0, shuffled: Boolean = false) {
+    /** Plays copy [copy] of the album (0, the best, by default) from track [start]. */
+    fun playAlbum(d: AlbumDetail, copy: Int = 0, start: Int = 0, shuffled: Boolean = false) {
         val c = controller ?: return
-        val copy = d.copies.firstOrNull() ?: return
-        c.setMediaItems(copy.tracks.map { it.toItem(d.album) }, if (shuffled) 0 else start, 0L)
+        val chosen = d.copies.getOrNull(copy) ?: return
+        c.setMediaItems(chosen.tracks.map { it.toItem(d.album) }, if (shuffled) 0 else start, 0L)
         c.shuffleModeEnabled = shuffled
         c.prepare()
         c.play()
