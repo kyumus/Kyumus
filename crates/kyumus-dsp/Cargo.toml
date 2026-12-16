@@ -1,0 +1,13 @@
+[package]
+name = "kyumus-dsp"
+description = "Sound analysis and processing shared by the Kyumus desktop and Android apps"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]

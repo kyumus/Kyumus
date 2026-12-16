@@ -217,6 +217,33 @@ pub fn local_lyrics(path: String) -> Option<Lyrics> {
     })
 }
 
+/// The FFT length the spectrum uses at `rate`: about 90 ms of audio.
+#[uniffi::export]
+pub fn spectrum_fft_len(rate: u32) -> u32 {
+    kyumus_dsp::spectrum::fft_len(rate) as u32
+}
+
+/// One moment of the spectrum, as the desktop draws it: `pcm` is mono,
+/// little-endian 32-bit float, [`spectrum_fft_len`] samples long. Returns
+/// the level in dBFS of each of `count` columns spaced evenly on a log
+/// scale from 20 Hz to `f_max`. (Bytes rather than a float list: UniFFI
+/// copies them in one go, more than twice as fast on the phone.)
+#[uniffi::export]
+pub fn spectrum_columns(pcm: Vec<u8>, rate: u32, count: u32, f_max: f32) -> Vec<f32> {
+    let samples: Vec<f32> = pcm
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| f32::from_le_bytes(*b))
+        .collect();
+    let n = samples.len();
+    if n < 2 || !n.is_power_of_two() || rate == 0 {
+        return vec![f32::MIN; count as usize];
+    }
+    let db = kyumus_dsp::spectrum::spectrum(&samples);
+    kyumus_dsp::spectrum::columns(&db, rate, n, count as usize, 20.0, f_max)
+}
+
 /// Decodes FLAC or ALAC one packet at a time, for Android's player, which
 /// reads the file and hands over the packets.
 #[derive(uniffi::Object)]
@@ -312,6 +339,25 @@ fn track(t: kyumus_library::TrackRow) -> Track {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tone_reaches_its_column() {
+        let rate = 48_000;
+        let n = spectrum_fft_len(rate) as usize;
+        let pcm: Vec<u8> = (0..n)
+            .map(|i| (std::f32::consts::TAU * 1000.0 * i as f32 / rate as f32).sin() * 0.5)
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        let cols = spectrum_columns(pcm, rate, 100, 20_000.0);
+        let loudest = cols
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .unwrap();
+        // 1 kHz on a 20 Hz to 20 kHz log axis of 100 columns: column 56.
+        assert!(loudest.0.abs_diff(56) <= 1, "column {}", loudest.0);
+        assert!(*loudest.1 > -10.0);
+    }
 
     #[test]
     fn an_empty_library_opens_and_scans() {

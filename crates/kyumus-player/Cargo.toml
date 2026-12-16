@@ -10,6 +10,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+kyumus-dsp = { path = "../kyumus-dsp", version = "1.3.2" }
 ebur128 = "0.1.11"
 gstreamer = "0.25.4"
 gstreamer-app = "0.25"

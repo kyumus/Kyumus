@@ -196,9 +196,7 @@ fn step(
         return;
     };
     // About 90 ms of audio: enough for the bass at any rate.
-    let n = (rate as usize * 9 / 100)
-        .next_power_of_two()
-        .clamp(1024, 32_768);
+    let n = kyumus_dsp::spectrum::fft_len(rate);
     st.n = n;
     if samples.len() != n {
         return;
@@ -214,29 +212,7 @@ fn step(
 
 /// The level for each column: frequencies spaced evenly on a log scale.
 fn columns(db: &[f32], rate: u32, n: usize, f_max: f32) -> Vec<f32> {
-    let bin = |f: f32| f * n as f32 / rate as f32;
-    let at = |c: f32| F_MIN * (f_max / F_MIN).powf(c / COLS as f32);
-    (0..COLS)
-        .map(|c| {
-            let (lo, hi) = (bin(at(c as f32)), bin(at(c as f32 + 1.0)));
-            let last = db.len() - 1;
-            if hi - lo < 1.0 {
-                // Narrower than a bin (the bass): interpolate.
-                let x = (lo + hi) / 2.0;
-                let i = (x.floor() as usize).min(last);
-                let j = (i + 1).min(last);
-                let t = x - x.floor();
-                db[i] * (1.0 - t) + db[j] * t
-            } else {
-                // Wider (the treble): the loudest bin in it.
-                let (i, j) = (
-                    (lo.ceil() as usize).min(last),
-                    (hi.floor() as usize).min(last),
-                );
-                db[i..=j.max(i)].iter().copied().fold(f32::MIN, f32::max)
-            }
-        })
-        .collect()
+    kyumus_dsp::spectrum::columns(db, rate, n, COLS, F_MIN, f_max)
 }
 
 /// Move the picture down by `count` rows and fill the top with `row`.
@@ -414,24 +390,5 @@ mod tests {
         assert_eq!(alpha(-120.0), 0);
         assert_eq!(alpha(0.0), 255);
         assert!(alpha(-70.0) > 0 && alpha(-70.0) < 255);
-    }
-
-    #[test]
-    fn a_tone_lands_in_its_column() {
-        let (n, rate) = (4096usize, 48_000u32);
-        let mut db = vec![-120.0f32; n / 2 + 1];
-        // 1 kHz is bin 85.33; put the tone in the bins around it.
-        db[85] = -6.0;
-        db[86] = -6.0;
-        let cols = columns(&db, rate, n, F_MAX);
-        let loudest = cols
-            .iter()
-            .enumerate()
-            .max_by(|a, b| a.1.total_cmp(b.1))
-            .unwrap()
-            .0;
-        // 1 kHz on a 20 Hz to 20 kHz log axis: log(50)/log(1000) of the way.
-        let expect = (COLS as f32 * 50f32.ln() / 1000f32.ln()) as usize;
-        assert!(loudest.abs_diff(expect) <= 2, "{loudest} vs {expect}");
     }
 }

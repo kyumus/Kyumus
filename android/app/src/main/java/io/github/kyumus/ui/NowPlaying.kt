@@ -231,6 +231,7 @@ private fun CentreViews(player: PlayerModel, item: MediaItem, modifier: Modifier
                 CoverArt(item.coverPath, item.accent, Modifier.size(side))
             }
             NowPlayingView.Lyrics -> LyricsView(item.filePath, player.position, player::seekTo)
+            NowPlayingView.Spectrum -> SpectrumView(player.playing, Modifier.fillMaxSize())
         }
     }
 }

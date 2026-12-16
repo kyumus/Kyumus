@@ -33,6 +33,7 @@ Version 1.3.2 ([release notes](https://github.com/kyumus/Kyumus/releases)). Vers
 | `kyumus-import` | Import from zips and folders, CD rips (verification, tags, log, cue), naming templates, tag and cover editing, journaled changes with undo |
 | `kyumus-gtk` | The app (`kyumus` binary): browsing, search, playback, queue, MPRIS, import and editing |
 | `kyumus-cli` | Command-line tools: `library …`, `import`, `cd …`, `tags`, `cover`, `replaygain`, `devices`, `play`, `gen-tones` |
+| `kyumus-dsp` | Sound analysis shared by the desktop and Android apps: the spectrum's FFT and frequency columns |
 | `kyumus-ffi` | The library crates exposed to the Android app (UniFFI); the Android app itself is in `android/`, in progress for 2.0 |
 
 ## Building

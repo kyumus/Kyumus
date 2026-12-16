@@ -23,7 +23,7 @@ import uniffi.kyumus_ffi.Track
 import java.io.File
 
 /** The views in the middle of now playing. */
-enum class NowPlayingView { Cover, Lyrics }
+enum class NowPlayingView { Cover, Lyrics, Spectrum }
 
 /** What the screens know about playback, kept in step with the service. */
 class PlayerModel(app: Application) : AndroidViewModel(app) {

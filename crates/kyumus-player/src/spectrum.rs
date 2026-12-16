@@ -198,88 +198,11 @@ impl Sample {
     }
 }
 
-/// Magnitudes in dBFS of a Hann-windowed FFT of `samples` (length a power of
-/// two), from 0 Hz up to the Nyquist frequency: `samples.len() / 2 + 1` bins.
-/// A full-scale sine reads about 0 dB.
-pub fn spectrum(samples: &[f32]) -> Vec<f32> {
-    let n = samples.len();
-    assert!(
-        n.is_power_of_two() && n >= 2,
-        "FFT length must be a power of two"
-    );
-    let hann = |i: usize| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / n as f32).cos();
-    let mut re: Vec<f32> = samples
-        .iter()
-        .enumerate()
-        .map(|(i, s)| s * hann(i))
-        .collect();
-    let mut im = vec![0.0f32; n];
-    fft(&mut re, &mut im);
-    // The Hann window's gain is 1/2; one-sided spectrum doubles.
-    let norm = 4.0 / n as f32;
-    (0..=n / 2)
-        .map(|k| {
-            let m = (re[k] * re[k] + im[k] * im[k]).sqrt() * norm;
-            20.0 * m.max(1e-10).log10()
-        })
-        .collect()
-}
-
-/// In-place iterative radix-2 FFT.
-fn fft(re: &mut [f32], im: &mut [f32]) {
-    let n = re.len();
-    let bits = n.trailing_zeros();
-    for i in 0..n {
-        let j = i.reverse_bits() >> (usize::BITS - bits);
-        if j > i {
-            re.swap(i, j);
-            im.swap(i, j);
-        }
-    }
-    let mut len = 2;
-    while len <= n {
-        let step = -std::f64::consts::TAU / len as f64;
-        for k in 0..len / 2 {
-            let (s, c) = (step * k as f64).sin_cos();
-            let (wr, wi) = (c as f32, s as f32);
-            for start in (0..n).step_by(len) {
-                let (a, b) = (start + k, start + k + len / 2);
-                let tr = re[b] * wr - im[b] * wi;
-                let ti = re[b] * wi + im[b] * wr;
-                re[b] = re[a] - tr;
-                im[b] = im[a] - ti;
-                re[a] += tr;
-                im[a] += ti;
-            }
-        }
-        len *= 2;
-    }
-}
+pub use kyumus_dsp::spectrum::spectrum;
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_sine_peaks_in_its_bin_at_full_scale() {
-        let (n, rate) = (4096, 48_000.0);
-        // Exactly on bin 256: 256 * 48000 / 4096 = 3000 Hz.
-        let f = 3000.0;
-        let s: Vec<f32> = (0..n)
-            .map(|i| (std::f32::consts::TAU * f * i as f32 / rate).sin())
-            .collect();
-        let db = spectrum(&s);
-        assert_eq!(db.len(), n / 2 + 1);
-        let peak = db
-            .iter()
-            .enumerate()
-            .max_by(|a, b| a.1.total_cmp(b.1))
-            .unwrap();
-        assert_eq!(peak.0, 256);
-        assert!(peak.1.abs() < 0.5, "peak {} dB", peak.1);
-        // Far from the tone the Hann window keeps leakage very low.
-        assert!(db[1000] < -90.0);
-    }
 
     #[test]
     fn the_window_follows_stream_time() {

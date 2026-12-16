@@ -145,7 +145,7 @@ private fun buildPlayer(context: Context): ExoPlayer {
             context: Context,
             enableFloatOutput: Boolean,
             enableAudioTrackPlaybackParams: Boolean,
-        ): AudioSink = DefaultAudioSink.Builder(context).setEnableFloatOutput(true).build()
+        ): AudioSink = TapSink(DefaultAudioSink.Builder(context).setEnableFloatOutput(true).build())
 
         override fun buildAudioRenderers(
             context: Context,
