@@ -144,6 +144,8 @@ pub struct ListTrack {
     pub artist: String,
     pub album_id: i64,
     pub album: String,
+    /// The album's year.
+    pub year: Option<i32>,
     pub duration_ms: u64,
     pub quality: String,
 }
@@ -322,6 +324,7 @@ impl MusicLibrary {
                 artist: t.artist,
                 album_id: t.album_id,
                 album: t.album,
+                year: t.year,
                 duration_ms: t.duration_ms,
                 quality: t.quality.to_string(),
             })

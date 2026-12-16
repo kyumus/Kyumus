@@ -27,6 +27,12 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import io.github.kyumus.AlbumOrder
+import io.github.kyumus.TrackOrder
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.DropdownMenu
@@ -106,8 +112,26 @@ internal fun PageBar(title: String, detail: String?, onBack: () -> Unit) {
 internal fun LibraryHome(model: LibraryModel, player: PlayerModel, modifier: Modifier) {
     LaunchedEffect(Unit) { model.ensureShelf() }
     val scrolls = LocalScrolls.current
+    val scope = rememberCoroutineScope()
     Column(modifier.statusBarsPadding()) {
         TopTitle("Library") {
+            when (model.shelf) {
+                Shelf.Albums -> SortMenu("Sort albums", AlbumOrder.entries, model.albumOrder, { it.label }) { o ->
+                    // A new order starts at the top. Requested rather than
+                    // scrolled, so the grid doesn't follow the old first
+                    // album to its new place when the order arrives.
+                    scope.launch {
+                        model.sortAlbums(o).join()
+                        scrolls.grid("albums").requestScrollToItem(0)
+                    }
+                }
+                Shelf.Tracks -> SortMenu("Sort tracks", TrackOrder.entries, model.trackOrder, { it.label }) { o ->
+                    model.sortTracks(o)
+                    scrolls.list("tracks").requestScrollToItem(0)
+                }
+                // Artists, composers, genres and tags are always A–Z.
+                else -> {}
+            }
             var menu by remember { mutableStateOf(false) }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
@@ -139,6 +163,39 @@ internal fun LibraryHome(model: LibraryModel, player: PlayerModel, modifier: Mod
             }
             Shelf.Tracks -> TrackList(model, player)
             else -> CategoryList(s, model.categories[s], scrolls.list(s.name)) { model.openCategory(s, it) }
+        }
+    }
+}
+
+/** The sort button, and its menu with the current order ticked. */
+@Composable
+private fun <T> SortMenu(label: String, orders: List<T>, current: T, name: (T) -> String, onSort: (T) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, label) }
+        DropdownMenu(open, onDismissRequest = { open = false }) {
+            Text(
+                label,
+                Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            orders.forEach { o ->
+                val selected = o == current
+                DropdownMenuItem(
+                    text = { Text(name(o)) },
+                    onClick = {
+                        open = false
+                        if (!selected) onSort(o)
+                    },
+                    trailingIcon = if (selected) {
+                        { Icon(Icons.Rounded.Check, null) }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier.semantics { this.selected = selected },
+                )
+            }
         }
     }
 }

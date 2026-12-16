@@ -3,6 +3,7 @@ package io.github.kyumus
 import android.app.Application
 import android.content.Context
 import android.os.Environment
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +34,17 @@ enum class Dest(val label: String) { Library("Library"), Playlists("Playlists"),
 enum class Shelf(val label: String) {
     Albums("Albums"), Artists("Artists"), Composers("Composers"), Genres("Genres"), Tags("Tags"), Tracks("Tracks"),
 }
+
+/** How Library's album grid is ordered, as on the desktop. */
+enum class AlbumOrder(val label: String, val sort: AlbumSort) {
+    Artist("Artist", AlbumSort.ARTIST),
+    Title("Title", AlbumSort.TITLE),
+    Year("Year", AlbumSort.YEAR),
+    Added("Recently added", AlbumSort.RECENTLY_ADDED),
+}
+
+/** How the Tracks list is ordered. Artist is the library's own order. */
+enum class TrackOrder(val label: String) { Artist("Artist"), Title("Title"), Album("Album"), Year("Year") }
 
 /** A page opened over a destination's top level; Back closes it. */
 sealed interface Page {
@@ -72,6 +84,14 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     )
         private set
 
+    var albumOrder by mutableStateOf(pref("albumOrder", AlbumOrder.Artist))
+        private set
+    var trackOrder by mutableStateOf(pref("trackOrder", TrackOrder.Artist))
+        private set
+
+    private inline fun <reified E : Enum<E>> pref(key: String, default: E): E =
+        prefs.getString(key, null)?.let { s -> enumValues<E>().find { it.name == s } } ?: default
+
     /** Pages open over each destination, the top one last. */
     private val stacks = mutableStateMapOf<Dest, List<Page>>()
     fun pages(d: Dest = dest): List<Page> = stacks[d].orEmpty()
@@ -81,8 +101,11 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
 
     /** Artists, composers, genres and tags, loaded when first shown. */
     val categories = mutableStateMapOf<Shelf, List<Category>>()
-    var tracks by mutableStateOf<List<ListTrack>?>(null)
-        private set
+    /** Every track, in the library's order. */
+    private var allTracks by mutableStateOf<List<ListTrack>?>(null)
+
+    /** The Tracks list as shown, in [trackOrder]. */
+    val tracks: List<ListTrack>? by derivedStateOf { allTracks?.let { ordered(it, trackOrder) } }
     var playlists by mutableStateOf<List<Playlist>?>(null)
         private set
 
@@ -118,9 +141,9 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
 
     /** Reloads what has been shown, after a scan. */
     private suspend fun reload() {
-        albums = io { library.albums(AlbumSort.ARTIST, 100_000u, 0u) }
+        loadAlbums()
         categories.keys.toList().forEach { loadShelf(it) }
-        if (tracks != null) tracks = io { library.tracks() }
+        if (allTracks != null) allTracks = io { library.tracks() }
         if (playlists != null) playlists = io { library.playlists() }
         if (query.isNotBlank()) search(query)
     }
@@ -152,6 +175,22 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         if (d == Dest.Playlists && playlists == null) viewModelScope.launch { playlists = io { library.playlists() } }
     }
 
+    private suspend fun loadAlbums() {
+        albums = io { library.albums(albumOrder.sort, 100_000u, 0u) }
+    }
+
+    /** Re-sorts the grid; the returned job ends once it shows the new order. */
+    fun sortAlbums(o: AlbumOrder): Job {
+        albumOrder = o
+        prefs.edit().putString("albumOrder", o.name).apply()
+        return viewModelScope.launch { loadAlbums() }
+    }
+
+    fun sortTracks(o: TrackOrder) {
+        trackOrder = o
+        prefs.edit().putString("trackOrder", o.name).apply()
+    }
+
     fun choose(s: Shelf) {
         shelf = s
         prefs.edit().putString("shelf", s.name).apply()
@@ -165,13 +204,13 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
             Shelf.Composers -> categories[s] = io { library.artists(true) }
             Shelf.Genres -> categories[s] = io { library.genres() }
             Shelf.Tags -> categories[s] = io { library.tags() }
-            Shelf.Tracks -> tracks = io { library.tracks() }
+            Shelf.Tracks -> allTracks = io { library.tracks() }
         }
     }
 
     /** Loads what the remembered chip shows. */
     fun ensureShelf() {
-        if (shelf != Shelf.Albums && categories[shelf] == null && !(shelf == Shelf.Tracks && tracks != null)) {
+        if (shelf != Shelf.Albums && categories[shelf] == null && !(shelf == Shelf.Tracks && allTracks != null)) {
             viewModelScope.launch { loadShelf(shelf) }
         }
     }
@@ -246,4 +285,18 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun <T> io(f: () -> T): T = withContext(Dispatchers.IO) { f() }
+}
+
+private val collator = java.text.Collator.getInstance().apply { strength = java.text.Collator.PRIMARY }
+
+/**
+ * Sorts the library's track order by [o]. The sort is stable, so tracks
+ * of one album stay in album order within each group.
+ */
+private fun ordered(tracks: List<ListTrack>, o: TrackOrder): List<ListTrack> = when (o) {
+    TrackOrder.Artist -> tracks
+    TrackOrder.Title -> tracks.sortedWith(compareBy(collator) { it.title })
+    TrackOrder.Album -> tracks.sortedWith(compareBy(collator) { it.album })
+    // Newest first, as the album grid's Year does; undated last.
+    TrackOrder.Year -> tracks.sortedWith(compareBy<ListTrack> { it.year == null }.thenByDescending { it.year })
 }

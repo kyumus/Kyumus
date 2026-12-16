@@ -73,6 +73,10 @@ The rule that keeps this coherent: **the wallpaper's colours are for the app; th
 
 **Library**
 - A top app bar titled "Library". On the right: sort, then the overflow menu (Settings, Rescan).
+  - Sort appears for Albums and Tracks; artists, composers, genres and tags are always A–Z. It opens a menu headed "Sort albums" or "Sort tracks", with the current order ticked.
+  - Albums sort as on the desktop: **Artist, Title, Year** (newest first) and **Recently added**.
+  - Tracks sort by **Artist** (the library's own order: artist, then year, album and track), **Title**, **Album** or **Year** (newest first). Within each group, an album's tracks stay in order.
+  - Both choices are remembered. A new order starts at the top of the list.
 - Below it, a single row of filter chips: **Albums · Artists · Composers · Genres · Tags · Tracks**. One is selected, and the app remembers the choice.
 - **Albums** is an adaptive grid of covers, 2 columns on the Honor, with the title and artist beneath each.
   - Albums with several copies get a small "2 copies" label.
@@ -82,7 +86,7 @@ The rule that keeps this coherent: **the wallpaper's colours are for the app; th
   - An artist's page sorts newest first, as the desktop's does, and shows each album's year instead of the artist's name.
   - Composers group by work, as the desktop does.
   - With none, the list says where they come from: the Composer or Genre tags, or for personal tags, the desktop once sync arrives.
-- **Tracks** is a long list, sortable: title, then *artist · album*, and the length. Tapping a track plays on through the list from it, up to 200 tracks.
+- **Tracks** is a long list: title, then *artist · album*, and the length. Tapping a track plays on through the list from it, in the order shown, up to 200 tracks.
 - **Scanning** shows a linear progress indicator under the app bar with "Scanning, 1,240 files". Scanning never blocks browsing.
 
 **Playlists**
