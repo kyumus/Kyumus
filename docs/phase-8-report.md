@@ -34,10 +34,33 @@ What the Honor's own decoders and Media3 do with each format:
 - **Through the speaker**, Android mixes at 48 kHz (24-bit). Every rate is resampled to that, as expected, and the signal path must say so.
 - **Rust decoding with Symphonia 0.6.1** handles every test file except Opus. On the Honor that includes ALAC and AIFF at 24-bit, at 225–3,600× real time.
 
-**Decision:**
-- Decode lossless formats (FLAC, ALAC, AIFF, WAV) in Rust with Symphonia, as a Media3 audio renderer. Output is then the same on every phone, never cut to 16-bit, and covers ALAC and AIFF.
+**Decision** (proven below):
+- Decode FLAC and ALAC in Rust with Symphonia, as a Media3 audio renderer. Read AIFF with Kyumus's own reader, and WAV with Media3's. Output is then the same on every phone, never cut to 16-bit, and covers ALAC and AIFF.
 - Lossy formats use Android's decoders. Opus has to; AAC, MP3 and Vorbis are fine either way.
 - Kyumus's processing goes in a wrapper around Media3's output, in float.
+
+### Symphonia inside Media3: proven
+
+The test app adds three pieces to Media3:
+- **A decoder and audio renderer** (`SymphoniaDecoder`, `SymphoniaAudioRenderer`) that take the FLAC and ALAC packets Media3's own file readers produce and decode them with Symphonia, through a small Rust `PacketDecoder`. The decoder outputs float.
+- **An AIFF file reader** (`AiffExtractor`, about 100 lines). It hands out little-endian PCM, and Media3 does the rest.
+- **The output wrapper**, now also computing a CRC32 of 131,072 samples from the first sound, as 24-bit integers.
+
+The test files are a 440 Hz tone and pink noise, made at 384 kHz (the demo library turned out to be silent placeholders). The same checksum computed from an FFmpeg decode on the desktop:
+
+| File | Decoder on the phone | Checksum |
+|---|---|---|
+| FLAC 16/44.1, 24/96, 24/192 | Symphonia | identical to the desktop |
+| ALAC 24/96 | Symphonia | identical |
+| AIFF 24/96 | Kyumus's reader (PCM) | identical |
+| WAV 24/96 | Media3's reader (PCM) | identical |
+| AAC, MP3, Opus, Vorbis | Android | (lossy: no reference) |
+
+- So every lossless format reaches Android's audio output sample-for-sample as the desktop decodes it, at full resolution.
+- **Seeking** works in every lossless format.
+- **Gapless playback** is kept: at a track change the audio output stays open.
+- Media3 offers the same buffer to the output until it is consumed, and may reuse the same object for the next data. Code that watches the output must go by "the previous call consumed it" (and reset on flush), not by object identity.
+- FLAC 24/384 fails on the emulator's audio output, but played on the Honor with Android's decoder. It is to be rechecked on the Honor with Symphonia.
 
 ## 3. Cable sync with accessory mode: works, including from the Flatpak
 

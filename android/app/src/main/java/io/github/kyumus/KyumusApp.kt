@@ -1,0 +1,14 @@
+package io.github.kyumus
+
+import android.app.Application
+import uniffi.kyumus_ffi.MusicLibrary
+import java.io.File
+
+class KyumusApp : Application() {
+    /** The shared Rust library: the same index and grouping as the desktop. */
+    val library: MusicLibrary by lazy {
+        // Covers live with the data, not in the cache folder: Android may
+        // clear that, and covers are only made during a scan.
+        MusicLibrary.open(File(filesDir, "library").path, File(noBackupFilesDir, "covers").path)
+    }
+}
