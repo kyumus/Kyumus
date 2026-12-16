@@ -1,0 +1,193 @@
+# Kyumus for Android: design brief
+
+Status: draft for review. This sets the look, layout and behaviour of the Android app before its screens are built. Product facts live in `PRODUCT.md`; the plan and phases are in `docs/v2-plan.md`.
+
+## 1. Who and when
+
+The listener is one person who owns their music. They use the phone in two situations:
+
+- **At home, sitting down, often with a DAC.** They browse the collection, read lyrics and watch the spectrum. Unhurried, two hands, good light or a dim room. This is the scene the app is designed for.
+- **In the car.** They pick music before setting off, then use Android Auto. The phone screen is barely seen while driving; Auto's own templates take over.
+
+Library screens are for getting things done: finding an album quickly and recognising it by its cover. Now playing is for being inside the music: the cover, lyrics or spectrum fill the screen and the controls recede.
+
+## 2. What it must achieve
+
+- From opening the app to music playing takes **two taps**: an album in the grid, then Play.
+- **It is recognisably Kyumus.** The cover leads, its colour carries the album and now-playing screens, art is rounded at 8 dp, and lyrics and the spectrum are full views, not extras.
+- **It is honest about the sound.** Now playing states what happens between file and output, including when Android changes it.
+- **It is native Material 3.** A fluent Android user should find nothing off-spec: navigation, Back, sheets, chips and sliders all behave as Android does. It is not a port of the GNOME app.
+
+## 3. Direction
+
+**One Kyumus, speaking Material.** The library chrome is plain Material You: wallpaper colours, Roboto and standard components, so it sits naturally on the phone. Opening an album or now playing switches into **the album's world**: a Material colour scheme generated from that cover's accent, a soft cover-tinted backdrop, and large rounded art. The moment of entering an album is the signature. The cover grows from its grid tile into the page while the colours change around it.
+
+The rule that keeps this coherent: **the wallpaper's colours are for the app; the cover's colours are for the music.**
+
+### Colour
+
+- **Library screens**: the grid, lists, search, playlists, settings and the mini player.
+  - On Android 12 and later, use dynamic colour from the wallpaper.
+  - Otherwise, fall back to a static scheme seeded from the Kyumus icon's colour.
+- **Album pages and now playing**:
+  - The accent comes from the cover's palette, computed by kyumus-art exactly as on the desktop.
+  - Material's content-based scheme generator turns it into a full scheme: primary, containers and surfaces, in both light and dark. Using Material's generator rather than raw cover colours guarantees readable contrast, which the desktop's `accent.rs` has to adjust by hand.
+- **Backdrop** behind album pages and now playing:
+  - The cover is heavily blurred and laid over the surface colour at low strength, echoing the desktop. Blur needs Android 12 or later.
+  - Android 11 gets a gradient made from the cover's palette instead.
+- **Changing colour**: when the scheme changes (a track from another album starts, or another album opens), colours cross-fade over about 400 ms. With animations turned off, they switch instantly.
+- **Light and dark** follow the system. Dark is designed in its own right, not inverted: the dim room at home is a main scene.
+- **Signal path status never uses red or the error colour**: resampling is a fact, not a fault.
+
+### Type
+
+- Roboto, the system face, on the Material type scale, in sp so it follows the system font size.
+- **Album title**:
+  - On the album page: Headline Medium.
+  - In now playing: Headline Small, bold, as heavy as the desktop.
+  - Artist: Title Medium.
+  - The metadata line: Body Medium in the on-surface-variant colour.
+- **Durations, track numbers, the format line and the signal path** use tabular figures, as on the desktop.
+- **Lyrics**:
+  - The current line is Headline Small, bold.
+  - The other lines are the same size, faded.
+  - Lines are left-aligned with generous spacing, and the view scrolls smoothly to keep the current line in the upper third.
+
+### Shape and art
+
+- Covers are rounded at **8 dp** at every size, from list thumbnails to the full now-playing cover. This is the Kyumus mark, so it overrides Material's default shape scale for art only.
+- Buttons, chips, cards and sheets keep Material 3's own shapes.
+- **No cover** shows the album's accent colour with a centred music icon, the same placeholder as the grid has today.
+
+## 4. Structure
+
+### Phone (compact width)
+
+**Navigation**: a Material navigation bar with three destinations: **Library, Playlists, Search**. The app opens to Library on Albums.
+
+**Library**
+- A top app bar titled "Library". On the right: sort, then the overflow menu (Settings, Rescan).
+- Below it, a single row of filter chips: **Albums · Artists · Composers · Genres · Tags · Tracks**. One is selected, and the app remembers the choice.
+- **Albums** is an adaptive grid of covers, 2 columns on the Honor, with the title and artist beneath each.
+  - Albums with several copies get a small "2 copies" label.
+  - Hi-res albums get a small quality badge in the corner of the cover, only for hi-res, as on the desktop.
+- **Artists, Composers, Genres and Tags** are lists with a round thumbnail made from one of their covers. Tapping one opens a page of its albums. Composers group by work, as the desktop does.
+- **Tracks** is a long list, sortable.
+- **Scanning** shows a linear progress indicator under the app bar with "Scanning, 1,240 files". Scanning never blocks browsing.
+
+**Album page** (it opens over Library, and predictive Back returns to the grid):
+1. The cover, full width with 16 dp margins, square.
+2. Title, artist (tappable), and the line *year · format · genre*.
+3. A **Play** button (filled) and a **Shuffle** button (tonal) side by side. When several copies exist, a chip reads "Playing: FLAC 24/96 · 2 copies"; tapping it opens a bottom sheet to choose a copy.
+4. The track list:
+   - Each row shows the number, title, then the duration aligned right.
+   - Multi-disc albums get "Disc 1" headers.
+   - On classical albums, works group their movements under the work name.
+   - A track's overflow menu offers: Play next, Add to queue, Add to playlist, Favourite.
+5. Lyrics and spectrum do not appear here: they belong to now playing.
+
+**Mini player**:
+- A bar above the navigation bar while something plays: a small cover, title, artist, a play/pause button, and a thin progress line along its top edge.
+- It uses the library's (wallpaper) colours.
+- Tapping it, or swiping it up, opens now playing.
+
+**Now playing** is full screen and opens by growing from the mini player.
+- The top bar holds:
+  - collapse (a down chevron, plus Back),
+  - the cast button,
+  - the overflow menu (Sleep timer, Go to album, Go to artist, Equaliser and sound).
+- The centre holds three views, switched by swiping or by a small three-segment control under the top bar: **Cover · Lyrics · Spectrum**.
+  - Cover is the default. The app remembers the last choice per session.
+  - **Cover**: as large as fits, with 8 dp corners.
+  - **Lyrics**: synced lines over the cover backdrop. Tapping a line seeks to it.
+    - With no lyrics, it says "No lyrics for this track". When online lookups are on, a tonal "Search LRCLIB" button follows.
+  - **Spectrum**: the desktop's sideways spectrum, 20 Hz to 20 kHz, frequency rising up the screen and scrolling in from the right, in the cover's colours.
+    - Tapping switches it to the falling waterfall, as on the desktop.
+    - It draws only while visible.
+- Below the views:
+  - title (bold) and artist,
+  - **the signal path line**,
+  - the seek slider with elapsed and remaining times,
+  - the transport row: shuffle, previous, a large play/pause, next, repeat,
+  - a "Queue" button that opens the queue as a bottom sheet, reorderable by dragging.
+
+### The signal path line
+
+One line in Body Small with tabular figures. Examples:
+
+- `FLAC 24/96 · Android mixer 48 kHz · Speaker`
+- `FLAC 16/44.1 · Bluetooth LDAC 96 kHz` (Android reports the codec)
+- `FLAC 24/96 · Cast to Smart TV Pro`
+- (later, with a DAC) `FLAC 24/96 · USB 24/96 · Untouched`
+
+When nothing changes the sound, the line shows a small check icon and uses the primary colour. Otherwise it uses the on-surface-variant colour. Tapping the line opens a bottom sheet with the full path, one step per row, worded like the desktop's readout. Processing (equaliser, analogue character, loudness levelling) appears there as its own steps when switched on.
+
+### Tablet, and a phone turned sideways (expanded width)
+
+- A **navigation rail** on the left with the same three destinations. The library chips stay at the top of the content.
+- **Two panes**: the album grid on the left, and the open album on the right at about 420 dp. This already exists in the skeleton. Nothing open shows the grid only, full width.
+- **Now playing** opens as a large panel over the right side, taking at least half the screen and the full height. The library stays visible and usable beside it. The panel has the same three views. On a wide tablet, the controls sit below the view.
+- Medium width (600–840 dp, a tablet in portrait or split-screen) uses the rail with one pane; albums open over the grid as on the phone.
+- A phone in landscape has little height, so now playing becomes the cover or view on the left with the controls on the right.
+
+The layout follows window size classes, never device models, so split-screen on the Tab S9 works automatically.
+
+### Android Auto
+
+Auto draws its own screens; Kyumus provides the browse tree and art:
+
+- **Top level**: Recently played · Albums · Playlists · Favourites.
+- Albums are listed A–Z with covers. Playlists come with their tracks.
+- Voice search ("play Saffron Hours on Kyumus") uses the same search as the app.
+
+None of this needs design beyond names and order.
+
+## 5. States and ranges
+
+| State | Behaviour |
+|---|---|
+| First run | The access screen (exists), then the first scan with progress. |
+| Empty library | "No music in your Music folder yet". Then one sentence on sending music from Kyumus on the desktop (once sync exists) or copying files into Music. No illustrations. |
+| Scanning | Linear progress plus a count; the grid fills in as albums are found. |
+| No cover | Accent-colour placeholder with a music icon. |
+| Long titles | Grid: two lines, then ellipsis. Album page and now playing: wrap in full. |
+| Large libraries | Plan for 5,000 albums and 60,000 tracks: lazy grids and lists, covers loaded at 512 px from the cache. |
+| Albums | 1 to 100+ tracks; disc headers; box sets. |
+| Classical | Composer and work grouping as on the desktop; the performer shows under the title. |
+| No lyrics | As above. |
+| Output busy or lost | A snackbar says what happened ("Bluetooth disconnected, paused"). |
+| Track missing on disk | The row is dimmed; tapping it explains, in a snackbar, that the file has moved. |
+
+## 6. Motion
+
+- **Grid → album**: a container transform from the cover tile into the album page's cover. The colour scheme cross-fades at the same time. This is the signature moment.
+- **Mini player → now playing**: a container transform. Collapsing with predictive Back previews the return.
+- **Library chips**: fade-through between sections.
+- **Lyrics**: smooth scrolling to the current line.
+- With the system's "Remove animations" setting, all of these become instant cuts or cross-fades.
+
+## 7. Accessibility
+
+- Touch targets at least 48 dp.
+- Checked at font scale 1.3 and 2.0, and in TalkBack:
+  - covers are labelled "Album title, by Artist";
+  - the signal path line is read in full.
+- Cover-derived schemes are generated with Material's tone contrast, so text always meets the minimum contrast. Covers that are mostly grey or white fall back to a neutral scheme.
+- Lyrics stay readable without colour: the current line is bold, the others faded.
+
+## 8. Not doing
+
+- No "For you" shelves or anything resembling a streaming service's home page. The collection is the home.
+- No glass panels, neon glows or gradient decoration. The only gradient is the Android 11 backdrop fallback.
+- No iOS idioms such as back chevrons that ignore the Back gesture, or Cupertino switches.
+- The GNOME layout is not copied: same character, Android's grammar.
+- No red or warning styling for resampled audio.
+- The library chrome is not coloured from the cover. That was decided: the wallpaper owns it.
+
+## 9. Open decisions
+
+- **Material 3 Expressive.** Its newer components (button groups, wavy progress, the larger play button) fit now playing. Use them if the Compose version in use ships them as stable; otherwise use standard Material 3. Decide at the start of the now-playing work.
+- **Scheme generator.** Use Google's material-color-utilities, or the MaterialKolor port, to make the cover scheme. Both are open source; pick whichever is smaller once the dependency is checked for F-Droid.
+- **Brand face.** Roboto throughout for now. The desktop uses the system face too (Adwaita Sans), so there is nothing to carry over.
+- **Equaliser and sound settings.** Their screen design waits for the shared sound-processing crate (Phase 11).
+- **"Send to phone" items on the phone.** How synced albums are marked, if at all, waits for the sync design (Phase 13).
