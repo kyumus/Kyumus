@@ -104,6 +104,101 @@ pub struct AlbumDetail {
     pub copies: Vec<Copy>,
 }
 
+/// An artist, composer, genre or personal tag, with the albums it has.
+#[derive(uniffi::Record)]
+pub struct Category {
+    pub id: i64,
+    pub name: String,
+    pub albums: u32,
+    /// A cover to show for it: the newest album's with art.
+    pub cover: Option<Cover>,
+}
+
+/// Which albums to list.
+#[derive(uniffi::Enum)]
+pub enum AlbumScope {
+    All,
+    Artist { id: i64 },
+    Composer { id: i64 },
+    Genre { id: i64 },
+    Tag { id: i64 },
+}
+
+impl From<AlbumScope> for kyumus_library::AlbumScope {
+    fn from(s: AlbumScope) -> Self {
+        match s {
+            AlbumScope::All => Self::All,
+            AlbumScope::Artist { id } => Self::Artist(id),
+            AlbumScope::Composer { id } => Self::Composer(id),
+            AlbumScope::Genre { id } => Self::Genre(id),
+            AlbumScope::Tag { id } => Self::UserTag(id),
+        }
+    }
+}
+
+/// A row of the Tracks list.
+#[derive(uniffi::Record)]
+pub struct ListTrack {
+    pub id: i64,
+    pub title: String,
+    pub artist: String,
+    pub album_id: i64,
+    pub album: String,
+    pub duration_ms: u64,
+    pub quality: String,
+}
+
+/// Everything needed to play a track from any list (playlists, search,
+/// the Tracks list), with its album's name and cover.
+#[derive(uniffi::Record)]
+pub struct PlayableTrack {
+    pub track: Track,
+    pub album_id: i64,
+    pub album: String,
+    pub album_artist: String,
+    pub cover: Option<Cover>,
+}
+
+#[derive(uniffi::Record)]
+pub struct Playlist {
+    pub id: i64,
+    pub name: String,
+    pub smart: bool,
+    /// Entries; for a smart playlist, the tracks matching its rule.
+    pub count: u32,
+}
+
+#[derive(uniffi::Record)]
+pub struct PlaylistDetail {
+    pub id: i64,
+    pub name: String,
+    pub smart: bool,
+    /// The entries that can be played, in order.
+    pub tracks: Vec<PlayableTrack>,
+    /// Entries whose file isn't in the library.
+    pub missing: u32,
+}
+
+#[derive(uniffi::Enum)]
+pub enum SearchKind {
+    Artist,
+    Album,
+    Track,
+}
+
+#[derive(uniffi::Record)]
+pub struct SearchHit {
+    pub kind: SearchKind,
+    pub id: i64,
+    pub label: String,
+    pub detail: String,
+    /// The album to open: the album itself, or a track's album.
+    pub album_id: Option<i64>,
+    pub cover: Option<Cover>,
+    pub duration_ms: Option<u64>,
+    pub quality: Option<String>,
+}
+
 /// The music library: one SQLite index and a cover cache. (Not called
 /// `Library`: that would clash with JNA's `Library` in the bindings.)
 #[derive(uniffi::Object)]
@@ -162,6 +257,142 @@ impl MusicLibrary {
             .albums(sort.into(), limit, offset)?
             .into_iter()
             .map(|a| album(a, cache))
+            .collect())
+    }
+
+    /// Album artists (`composers` false) or composers.
+    pub fn artists(&self, composers: bool) -> Result<Vec<Category>> {
+        use kyumus_library::ArtistRole;
+        let lib = self.lock();
+        let role = if composers {
+            ArtistRole::Composer
+        } else {
+            ArtistRole::AlbumArtist
+        };
+        Ok(lib
+            .artists(role)?
+            .into_iter()
+            .map(|a| category(a.id, a.name, a.albums, a.art, lib.art_cache()))
+            .collect())
+    }
+
+    pub fn genres(&self) -> Result<Vec<Category>> {
+        let lib = self.lock();
+        Ok(lib
+            .genres()?
+            .into_iter()
+            .map(|g| category(g.id, g.name, g.albums, g.art, lib.art_cache()))
+            .collect())
+    }
+
+    /// Personal tags.
+    pub fn tags(&self) -> Result<Vec<Category>> {
+        let lib = self.lock();
+        Ok(lib
+            .user_tags()?
+            .into_iter()
+            .map(|t| category(t.id, t.name, t.albums, t.art, lib.art_cache()))
+            .collect())
+    }
+
+    /// The albums of an artist, composer, genre or tag.
+    pub fn albums_in(&self, scope: AlbumScope, sort: AlbumSort) -> Result<Vec<Album>> {
+        let lib = self.lock();
+        let q = kyumus_library::AlbumQuery {
+            sort: sort.into(),
+            scope: scope.into(),
+            ..Default::default()
+        };
+        Ok(lib
+            .album_list(&q)?
+            .into_iter()
+            .map(|a| album(a, lib.art_cache()))
+            .collect())
+    }
+
+    /// Every track, by artist, album and track number.
+    pub fn tracks(&self) -> Result<Vec<ListTrack>> {
+        Ok(self
+            .lock()
+            .track_list(0, None)?
+            .into_iter()
+            .map(|t| ListTrack {
+                id: t.id,
+                title: t.title,
+                artist: t.artist,
+                album_id: t.album_id,
+                album: t.album,
+                duration_ms: t.duration_ms,
+                quality: t.quality.to_string(),
+            })
+            .collect())
+    }
+
+    /// The tracks with these IDs, in the same order, ready to play.
+    pub fn playable(&self, ids: Vec<i64>) -> Result<Vec<PlayableTrack>> {
+        let lib = self.lock();
+        Ok(lib
+            .queue_tracks(&ids)?
+            .into_iter()
+            .map(|t| playable(t, lib.art_cache()))
+            .collect())
+    }
+
+    pub fn playlists(&self) -> Result<Vec<Playlist>> {
+        Ok(self
+            .lock()
+            .playlists()?
+            .into_iter()
+            .map(|p| Playlist {
+                id: p.id,
+                name: p.name,
+                smart: p.smart,
+                count: p.count,
+            })
+            .collect())
+    }
+
+    pub fn playlist(&self, id: i64) -> Result<Option<PlaylistDetail>> {
+        let lib = self.lock();
+        let Some(p) = lib.playlist(id)? else {
+            return Ok(None);
+        };
+        let missing = p.items.iter().filter(|i| i.track.is_none()).count() as u32;
+        Ok(Some(PlaylistDetail {
+            id: p.id,
+            name: p.name,
+            smart: p.rule.is_some(),
+            tracks: p
+                .items
+                .into_iter()
+                .filter_map(|i| i.track)
+                .map(|t| playable(t, lib.art_cache()))
+                .collect(),
+            missing,
+        }))
+    }
+
+    /// Artists, albums and tracks matching every word of `query` (as
+    /// prefixes), up to `limit` of each.
+    pub fn search(&self, query: String, limit: u32) -> Result<Vec<SearchHit>> {
+        let lib = self.lock();
+        Ok(lib
+            .search(&query, limit)?
+            .into_iter()
+            .map(|h| SearchHit {
+                kind: match h.kind {
+                    kyumus_library::SearchKind::Artist => SearchKind::Artist,
+                    kyumus_library::SearchKind::Album => SearchKind::Album,
+                    kyumus_library::SearchKind::Track => SearchKind::Track,
+                },
+                id: h.id,
+                label: h.label,
+                detail: h.detail,
+                album_id: h.album_id,
+                cover: h.art.map(|r| cover(r, lib.art_cache())),
+                duration_ms: h.duration_ms,
+                quality: h.quality.map(|q| q.to_string()),
+            })
             .collect())
     }
 
@@ -304,6 +535,49 @@ fn rgb([r, g, b]: [u8; 3]) -> u32 {
     u32::from_be_bytes([0, r, g, b])
 }
 
+fn cover(r: kyumus_library::ArtRef, cache: &kyumus_library::ArtCache) -> Cover {
+    Cover {
+        path: cache.path(&r.hash, 512).display().to_string(),
+        palette: r.palette.colors.iter().copied().map(rgb).collect(),
+        accent: r.palette.accent().map(rgb),
+    }
+}
+
+fn category(
+    id: i64,
+    name: String,
+    albums: u32,
+    art: Option<kyumus_library::ArtRef>,
+    cache: &kyumus_library::ArtCache,
+) -> Category {
+    Category {
+        id,
+        name,
+        albums,
+        cover: art.map(|r| cover(r, cache)),
+    }
+}
+
+fn playable(t: kyumus_library::QueueTrack, cache: &kyumus_library::ArtCache) -> PlayableTrack {
+    PlayableTrack {
+        track: Track {
+            id: t.id,
+            path: t.path.display().to_string(),
+            disc: t.disc,
+            number: t.track,
+            title: t.title,
+            artist: t.artist,
+            composer: t.composer,
+            duration_ms: t.duration_ms,
+            quality: t.quality.to_string(),
+        },
+        album_id: t.album_id,
+        album: t.album,
+        album_artist: t.album_artist,
+        cover: t.art.map(|r| cover(r, cache)),
+    }
+}
+
 fn album(a: kyumus_library::AlbumSummary, cache: &kyumus_library::ArtCache) -> Album {
     Album {
         id: a.id,
@@ -314,11 +588,7 @@ fn album(a: kyumus_library::AlbumSummary, cache: &kyumus_library::ArtCache) -> A
         copies: a.variants,
         quality: a.best.to_string(),
         hi_res: a.best.is_hi_res(),
-        cover: a.art.map(|r| Cover {
-            path: cache.path(&r.hash, 512).display().to_string(),
-            palette: r.palette.colors.iter().copied().map(rgb).collect(),
-            accent: r.palette.accent().map(rgb),
-        }),
+        cover: a.art.map(|r| cover(r, cache)),
     }
 }
 
@@ -374,6 +644,18 @@ mod tests {
         assert_eq!(lib.scan().unwrap().files, 0);
         assert_eq!(lib.album_count().unwrap(), 0);
         assert!(lib.albums(AlbumSort::Artist, 10, 0).unwrap().is_empty());
+        assert!(lib.artists(false).unwrap().is_empty());
+        assert!(lib.artists(true).unwrap().is_empty());
+        assert!(lib.genres().unwrap().is_empty());
+        assert!(lib.tags().unwrap().is_empty());
+        assert!(lib.tracks().unwrap().is_empty());
+        assert!(lib.playlists().unwrap().is_empty());
+        assert!(lib.search("anything".into(), 5).unwrap().is_empty());
+        assert!(
+            lib.albums_in(AlbumScope::Genre { id: 1 }, AlbumSort::Title)
+                .unwrap()
+                .is_empty()
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

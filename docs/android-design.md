@@ -64,6 +64,11 @@ The rule that keeps this coherent: **the wallpaper's colours are for the app; th
 ### Phone (compact width)
 
 **Navigation**: a Material navigation bar with three destinations: **Library, Playlists, Search**. The app opens to Library on Albums.
+- Icons are filled when selected and outlined otherwise. Switching destinations fades through.
+- Each destination keeps its own pages: an album opened from Search is still there after a visit to Library.
+- Choosing the destination already shown closes its pages and returns to its top level.
+- Back closes the top page. At the top level of Playlists or Search, Back goes to Library; at Library's, it leaves the app.
+- The mini player sits directly above the bar.
 
 **Library**
 - A top app bar titled "Library". On the right: sort, then the overflow menu (Settings, Rescan).
@@ -71,9 +76,26 @@ The rule that keeps this coherent: **the wallpaper's colours are for the app; th
 - **Albums** is an adaptive grid of covers, 2 columns on the Honor, with the title and artist beneath each.
   - Albums with several copies get a small "2 copies" label.
   - Hi-res albums get a small quality badge in the corner of the cover, only for hi-res, as on the desktop.
-- **Artists, Composers, Genres and Tags** are lists with a round thumbnail made from one of their covers. Tapping one opens a page of its albums. Composers group by work, as the desktop does.
-- **Tracks** is a long list, sortable.
+- **Artists, Composers, Genres and Tags** are lists with a thumbnail made from one of their covers: round for people (artists, composers), rounded like every cover for genres and tags. Each row says how many albums.
+  - Tapping one opens a page of its albums, with Back, the name and the count at the top.
+  - An artist's page sorts newest first, as the desktop's does, and shows each album's year instead of the artist's name.
+  - Composers group by work, as the desktop does.
+  - With none, the list says where they come from: the Composer or Genre tags, or for personal tags, the desktop once sync arrives.
+- **Tracks** is a long list, sortable: title, then *artist · album*, and the length. Tapping a track plays on through the list from it, up to 200 tracks.
 - **Scanning** shows a linear progress indicator under the app bar with "Scanning, 1,240 files". Scanning never blocks browsing.
+
+**Playlists**
+- The playlists, each with a queue icon (a sparkle for smart playlists) and its track count.
+- A playlist page has Back, the name and *tracks · length*, plus "N missing" when entries point at files not in the library.
+- Then Play and Shuffle, and the tracks with their own covers and *artist · album*. Tapping one plays the playlist from it.
+- With none, it says playlists made on the desktop will come over with sync.
+
+**Search**
+- A rounded search field at the top, focused when you arrive with nothing typed, so the keyboard is ready.
+- Results update as you type, in three groups: **Artists**, **Albums** and **Tracks**, each matching every word as a prefix, as the desktop's search does.
+- An artist opens their albums; an album opens its page; a track plays within its album, so the album carries on after it.
+- Results scroll clear of the keyboard. Back from a result returns to them with the query kept.
+- No match says "Nothing matches "…"".
 
 **Album page** (it opens over Library, and predictive Back returns to the grid):
 1. The cover, full width with 16 dp margins, square.
@@ -131,8 +153,8 @@ When nothing changes the sound, the line shows a small check icon and uses the p
 
 ### Tablet, and a phone turned sideways (expanded width)
 
-- A **navigation rail** on the left with the same three destinations. The library chips stay at the top of the content.
-- **Two panes**: the album grid on the left, and the open album on the right at about 420 dp. This already exists in the skeleton. Nothing open shows the grid only, full width.
+- A **navigation rail** on the left with the same three destinations, from 600 dp wide. The library chips stay at the top of the content.
+- **Two panes** from 840 dp: lists and pages (an artist's albums, a playlist, search results) on the left, and the open album on the right at about 420 dp. Nothing open shows the left pane only, full width.
 - **Now playing** opens as a large panel over the right side, taking at least half the screen and the full height. The library stays visible and usable beside it. The panel has the same three views. On a wide tablet, the controls sit below the view.
 - Medium width (600–840 dp, a tablet in portrait or split-screen) uses the rail with one pane; albums open over the grid as on the phone.
 - A phone in landscape has little height, so now playing becomes the cover or view on the left with the controls on the right.

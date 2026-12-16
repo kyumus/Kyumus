@@ -99,7 +99,13 @@ private val MediaItem.quality: String? get() = mediaMetadata.extras?.getString(E
 
 /** The bar above the bottom edge while something plays. Library colours. */
 @Composable
-fun MiniPlayer(player: PlayerModel, modifier: Modifier = Modifier, coverShared: Boolean = true) {
+fun MiniPlayer(
+    player: PlayerModel,
+    modifier: Modifier = Modifier,
+    coverShared: Boolean = true,
+    // False when the navigation bar sits below and takes the inset itself.
+    bottomInset: Boolean = true,
+) {
     val item = player.current ?: return
     var drag by remember { mutableFloatStateOf(0f) }
     Surface(
@@ -114,7 +120,7 @@ fun MiniPlayer(player: PlayerModel, modifier: Modifier = Modifier, coverShared: 
             },
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Column(Modifier.navigationBarsPadding()) {
+        Column(if (bottomInset) Modifier.navigationBarsPadding() else Modifier) {
             LinearProgressIndicator(
                 progress = { if (player.duration > 0) player.position.toFloat() / player.duration else 0f },
                 Modifier.fillMaxWidth().height(2.dp),

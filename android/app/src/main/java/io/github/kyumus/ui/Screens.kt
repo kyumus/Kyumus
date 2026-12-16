@@ -82,6 +82,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.delay
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.ui.graphics.vector.ImageVector
+import io.github.kyumus.Dest
+import io.github.kyumus.Page
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -126,46 +138,48 @@ fun KyumusRoot(model: LibraryModel, player: PlayerModel) {
                 delay(250)
             }
         }
-        // Where the grid was, kept while an album is open.
-        val grid = rememberLazyGridState()
         SharedTransitionLayout {
-          CompositionLocalProvider(LocalSharedScope provides this) {
+          CompositionLocalProvider(LocalSharedScope provides this, LocalScrolls provides remember { Scrolls() }) {
           BoxWithConstraints(Modifier.fillMaxSize()) {
+            // Window size classes: a bar below 600 dp, a rail above it, and
+            // from 840 dp an album opens in a pane beside the list.
+            val rail = maxWidth >= 600.dp
             val wide = maxWidth >= 840.dp
             // Now playing as a panel needs a tablet's height; a phone
             // turned sideways gets the full screen.
             val panel = wide && maxHeight >= 600.dp
-            val open = model.openAlbum
             Column(Modifier.fillMaxSize()) {
-                Box(
-                    Modifier.weight(1f).windowInsetsPadding(
-                        // The top inset is left to each page, so album
-                        // colours can reach under the status bar.
-                        WindowInsets.safeDrawing.only(
-                            if (player.current == null) {
-                                WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
-                            } else {
-                                WindowInsetsSides.Horizontal
-                            },
+                Row(Modifier.weight(1f)) {
+                    if (rail) Rail(model)
+                    Box(
+                        Modifier.weight(1f).windowInsetsPadding(
+                            // The top inset is left to each page, so album
+                            // colours can reach under the status bar.
+                            WindowInsets.safeDrawing.only(
+                                when {
+                                    !rail -> WindowInsetsSides.Horizontal
+                                    player.current == null -> WindowInsetsSides.End + WindowInsetsSides.Bottom
+                                    else -> WindowInsetsSides.End
+                                },
+                            ),
                         ),
-                    ),
-                ) {
-                    if (wide) {
-                        Row {
-                            Albums(model, grid, Modifier.weight(1f))
-                            if (open != null) {
-                                VerticalDivider()
-                                AlbumPage(open, player, Modifier.width(420.dp))
-                            }
+                    ) {
+                        // Switching destinations fades through, as Material's bar does.
+                        AnimatedContent(
+                            model.dest,
+                            transitionSpec = { fadeIn(tween(210, delayMillis = 90)) togetherWith fadeOut(tween(90)) },
+                        ) { d ->
+                            if (wide) Panes(d, model, player) else Stack(d, model, player)
                         }
-                    } else {
-                        PhoneLibrary(model, player, grid)
                     }
                 }
                 // The mini player's cover grows into now playing's, except
                 // beside the tablet's panel, where both stay on screen.
-                MiniPlayer(player, coverShared = !panel)
+                MiniPlayer(player, coverShared = !panel, bottomInset = rail)
+                if (!rail) Bar(model)
             }
+            // Back from another destination's top level goes to Library.
+            BackHandler(model.dest != Dest.Library && model.pages().isEmpty()) { model.home() }
             BackHandler(player.expanded) { player.expanded = false }
             // Phone: now playing fills the screen. Wide: a panel over the right.
             AnimatedVisibility(
@@ -189,26 +203,73 @@ fun KyumusRoot(model: LibraryModel, player: PlayerModel) {
     }
 }
 
+private fun Dest.icon(selected: Boolean): ImageVector = when (this) {
+    Dest.Library -> if (selected) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic
+    Dest.Playlists -> if (selected) Icons.AutoMirrored.Rounded.QueueMusic else Icons.AutoMirrored.Outlined.QueueMusic
+    Dest.Search -> Icons.Rounded.Search
+}
+
+@Composable
+private fun Bar(model: LibraryModel) {
+    NavigationBar {
+        Dest.entries.forEach { d ->
+            val selected = model.dest == d
+            NavigationBarItem(selected, onClick = { model.go(d) }, icon = { Icon(d.icon(selected), null) }, label = { Text(d.label) })
+        }
+    }
+}
+
+@Composable
+private fun Rail(model: LibraryModel) {
+    NavigationRail(Modifier.fillMaxHeight()) {
+        Spacer(Modifier.height(12.dp))
+        Dest.entries.forEach { d ->
+            val selected = model.dest == d
+            NavigationRailItem(selected, onClick = { model.go(d) }, icon = { Icon(d.icon(selected), null) }, label = { Text(d.label) })
+        }
+    }
+}
+
+/** A destination's top level: Library, Playlists or Search. */
+@Composable
+private fun Home(d: Dest, model: LibraryModel, player: PlayerModel, modifier: Modifier) {
+    when (d) {
+        Dest.Library -> LibraryHome(model, player, modifier)
+        Dest.Playlists -> PlaylistsHome(model, modifier)
+        Dest.Search -> SearchHome(model, player, modifier)
+    }
+}
+
+@Composable
+private fun PageView(p: Page, model: LibraryModel, player: PlayerModel, modifier: Modifier) {
+    when (p) {
+        is Page.AlbumPage -> AlbumPage(p.detail, player, modifier)
+        is Page.Albums -> AlbumsPage(p, model, modifier)
+        is Page.PlaylistPage -> PlaylistPage(p.detail, model, player, modifier)
+    }
+}
+
 /**
- * The phone's library: the grid, or one album over it. Opening an album
- * grows its cover from the grid into the page while the rest fades
- * through; the predictive Back gesture plays it backwards under your
- * finger, and lets go only if you do.
+ * A destination on a phone or a narrow tablet: its top level, or the page
+ * opened over it. Opening an album grows its cover from the grid into the
+ * page while the rest fades through; the predictive Back gesture plays it
+ * backwards under your finger, and lets go only if you do.
  */
 @Composable
-private fun PhoneLibrary(model: LibraryModel, player: PlayerModel, grid: LazyGridState) {
-    val state = remember { SeekableTransitionState<AlbumDetail?>(null) }
-    val open = model.openAlbum
-    LaunchedEffect(open) {
-        if (state.currentState != open || state.targetState != open) state.animateTo(open)
+private fun Stack(d: Dest, model: LibraryModel, player: PlayerModel) {
+    val top = model.pages(d).lastOrNull()
+    val state = remember { SeekableTransitionState(top) }
+    LaunchedEffect(top) {
+        if (state.currentState != top || state.targetState != top) state.animateTo(top)
     }
-    PredictiveBackHandler(enabled = open != null) { progress ->
+    PredictiveBackHandler(enabled = top != null && model.dest == d) { progress ->
+        val below = model.pages(d).dropLast(1).lastOrNull()
         try {
-            progress.collect { e -> state.seekTo(e.progress, targetState = null) }
-            state.animateTo(null)
-            model.close()
+            progress.collect { e -> state.seekTo(e.progress, targetState = below) }
+            state.animateTo(below)
+            model.back()
         } catch (e: CancellationException) {
-            state.animateTo(open)
+            state.animateTo(top)
         }
     }
     rememberTransition(state).AnimatedContent(
@@ -216,14 +277,36 @@ private fun PhoneLibrary(model: LibraryModel, player: PlayerModel, grid: LazyGri
             // Material's fade-through; the cover moves on its own.
             fadeIn(tween(210, delayMillis = 90)) togetherWith fadeOut(tween(90))
         },
-        contentKey = { it?.album?.id },
-    ) { detail ->
+        contentKey = { it?.key ?: "home" },
+    ) { page ->
         CompositionLocalProvider(LocalVisibilityScope provides this) {
-            if (detail == null) {
-                Albums(model, grid, Modifier.fillMaxSize())
-            } else {
-                AlbumPage(detail, player, Modifier.fillMaxSize())
-            }
+            if (page == null) Home(d, model, player, Modifier.fillMaxSize()) else PageView(page, model, player, Modifier.fillMaxSize())
+        }
+    }
+}
+
+/**
+ * A destination on a wide screen: lists and pages on the left, and an
+ * album beside them on the right.
+ */
+@Composable
+private fun Panes(d: Dest, model: LibraryModel, player: PlayerModel) {
+    val pages = model.pages(d)
+    val album = pages.lastOrNull() as? Page.AlbumPage
+    val left = pages.lastOrNull { it !is Page.AlbumPage }
+    BackHandler(pages.isNotEmpty() && model.dest == d) { model.back() }
+    Row {
+        AnimatedContent(
+            left,
+            Modifier.weight(1f),
+            transitionSpec = { fadeIn(tween(210, delayMillis = 90)) togetherWith fadeOut(tween(90)) },
+            contentKey = { it?.key ?: "home" },
+        ) { page ->
+            if (page == null) Home(d, model, player, Modifier.fillMaxSize()) else PageView(page, model, player, Modifier.fillMaxSize())
+        }
+        if (album != null) {
+            VerticalDivider()
+            AlbumPage(album.detail, player, Modifier.width(420.dp))
         }
     }
 }
@@ -251,54 +334,6 @@ private fun AccessScreen() {
                 ),
             )
         }) { Text("Allow access") }
-    }
-}
-
-@Composable
-private fun Albums(model: LibraryModel, grid: LazyGridState, modifier: Modifier) {
-    Column(modifier.statusBarsPadding()) {
-        Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp)) {
-            Text("Albums", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
-        }
-        if (model.scanning) LinearProgressIndicator(Modifier.fillMaxWidth())
-        model.error?.let { Text("Scan failed: $it", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
-        if (model.albums.isEmpty() && !model.scanning) {
-            Text(
-                "No albums yet. Copy some music into the Music folder.",
-                Modifier.padding(16.dp),
-                style = MaterialTheme.typography.bodyLarge,
-            )
-        }
-        LazyVerticalGrid(
-            GridCells.Adaptive(152.dp),
-            state = grid,
-            contentPadding = PaddingValues(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            items(model.albums, key = { it.id }) { a -> AlbumTile(a) { model.open(a.id) } }
-        }
-    }
-}
-
-@Composable
-private fun AlbumTile(a: Album, onClick: () -> Unit) {
-    Column(Modifier.clip(CoverShape).clickable(onClick = onClick)) {
-        CoverArt(a.cover?.path, a.cover?.accent?.toInt(), Modifier.fillMaxWidth().sharedCover("cover-${a.id}"))
-        Text(
-            a.title,
-            Modifier.padding(top = 6.dp),
-            style = MaterialTheme.typography.titleSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            a.artist,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
@@ -391,14 +426,14 @@ private fun TrackRow(t: Track, playing: Boolean, onClick: () -> Unit) {
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            duration(t.durationMs),
+            formatDuration(t.durationMs),
             style = MaterialTheme.typography.bodyMedium.merge(Tabular),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
 
-private fun duration(ms: ULong): String {
+internal fun formatDuration(ms: ULong): String {
     val s = (ms / 1000u).toLong()
     return "%d:%02d".format(s / 60, s % 60)
 }

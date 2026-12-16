@@ -20,6 +20,8 @@ import androidx.media3.session.SessionToken
 import io.github.kyumus.playback.PlaybackService
 import uniffi.kyumus_ffi.Album
 import uniffi.kyumus_ffi.AlbumDetail
+import uniffi.kyumus_ffi.Cover
+import uniffi.kyumus_ffi.PlayableTrack
 import uniffi.kyumus_ffi.Track
 import java.io.File
 
@@ -112,6 +114,23 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         c.play()
     }
 
+    /**
+     * Plays [tracks] (a playlist, the Tracks list, search results) from
+     * [start], each with its own album's name and cover.
+     */
+    fun playTracks(tracks: List<PlayableTrack>, start: Int = 0, shuffled: Boolean = false) {
+        val c = controller ?: return
+        if (tracks.isEmpty()) return
+        c.setMediaItems(
+            tracks.map { it.track.toItem(it.albumId, it.album, it.albumArtist, it.cover) },
+            if (shuffled) 0 else start,
+            0L,
+        )
+        c.shuffleModeEnabled = shuffled
+        c.prepare()
+        c.play()
+    }
+
     /** Plays the queue's item at player index [index] from the start. */
     fun playAt(index: Int) {
         val c = controller ?: return
@@ -171,24 +190,26 @@ object Extra {
     const val ENTRY = "entry"
 }
 
-private fun Track.toItem(album: Album): MediaItem {
+private fun Track.toItem(album: Album): MediaItem = toItem(album.id, album.title, album.artist, album.cover)
+
+private fun Track.toItem(albumId: Long, albumTitle: String, albumArtist: String, cover: Cover?): MediaItem {
     val extras = Bundle().apply {
         putString(Extra.PATH, path)
         putString(Extra.QUALITY, quality)
-        putLong(Extra.ALBUM_ID, album.id)
-        album.cover?.accent?.let { putInt(Extra.ACCENT, it.toInt()) }
-        album.cover?.path?.let { putString(Extra.COVER, it) }
+        putLong(Extra.ALBUM_ID, albumId)
+        cover?.accent?.let { putInt(Extra.ACCENT, it.toInt()) }
+        cover?.path?.let { putString(Extra.COVER, it) }
         putString(Extra.ENTRY, java.util.UUID.randomUUID().toString())
     }
     val metadata = MediaMetadata.Builder()
         .setTitle(title)
         .setArtist(artist)
-        .setAlbumTitle(album.title)
-        .setAlbumArtist(album.artist)
+        .setAlbumTitle(albumTitle)
+        .setAlbumArtist(albumArtist)
         .setTrackNumber(number?.toInt())
         .setDiscNumber(disc?.toInt())
         .setDurationMs(durationMs.toLong())
-        .setArtworkUri(album.cover?.path?.let { Uri.fromFile(File(it)) })
+        .setArtworkUri(cover?.path?.let { Uri.fromFile(File(it)) })
         .setIsPlayable(true)
         .setIsBrowsable(false)
         .setExtras(extras)
