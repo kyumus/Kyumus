@@ -3,6 +3,7 @@
 ## Before a release
 
 1. Bump `version` in the workspace `Cargo.toml` (and the `kyumus-*` dependency versions in each crate), and add a `<release>` entry at the top of `data/io.github.kyumus.Kyumus.metainfo.xml`, and change the tag in its screenshot URLs. About → What's New shows that entry; a unit test checks the two versions match.
+   Update the version in the README's Status section, and its one-line summary when a minor or major version adds something notable.
 2. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets`, `cargo test --workspace`.
 3. If `Cargo.lock` changed, regenerate the Flatpak's crate list:
 
