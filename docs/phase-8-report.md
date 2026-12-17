@@ -60,7 +60,9 @@ The test files are a 440 Hz tone and pink noise, made at 384 kHz (the demo libra
 - **Seeking** works in every lossless format.
 - **Gapless playback** is kept: at a track change the audio output stays open.
 - Media3 offers the same buffer to the output until it is consumed, and may reuse the same object for the next data. Code that watches the output must go by "the previous call consumed it" (and reset on flush), not by object identity.
-- FLAC 24/384 fails on the emulator's audio output, but played on the Honor with Android's decoder. It is to be rechecked on the Honor with Symphonia.
+- FLAC 24/384 fails on the emulator's audio output, but plays on the Honor.
+  - With Android's decoder (first test): played, cut to 16-bit.
+  - With Symphonia in the Kyumus app (2026-12-17, a 15-second 24/384 tone): played to the end without error. The signal path read "Decoder: Kyumus (Symphonia), exact · To Android: 384 kHz, 32-bit float, unchanged · Android mixer: resampled to 48 kHz". The 24 bits reach Android intact; the mixer then resamples for the speaker, as for every rate.
 
 ## 3. Cable sync with accessory mode: works, including from the Flatpak
 
