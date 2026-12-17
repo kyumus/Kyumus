@@ -1,0 +1,406 @@
+//! One connection, from each end.
+//!
+//! The desktop [`serve`]s: a connection either pairs a new phone (with the
+//! code on show) or syncs a paired one. The phone [`pair`]s once, then
+//! [`sync`]s:
+//!
+//! 1. Phone: `Hello`. Desktop: `Welcome` (or `Refused`).
+//! 2. Phone: `Report`: its synced files, part-received files, plays and
+//!    favourites not yet acknowledged, and playlists.
+//! 3. Desktop: keeps the events, merges the playlists, plans the files
+//!    ([`crate::manifest`]), and sends the `Plan`.
+//! 4. Phone: deletes, moves, forgets the acknowledged events.
+//! 5. Desktop: each file, `FileStart`, its data, `FileEnd`; the phone puts
+//!    it in place once its hash checks out and answers `FileDone`.
+//! 6. Desktop: `Finished`. Phone: takes the playlists.
+//!
+//! Interrupted anywhere, the next sync carries on: events stay until
+//! acknowledged, files resume, and the plan is made afresh.
+//!
+//! Each end's own storage is behind a trait ([`Desktop`], [`PhoneLibrary`])
+//! or is the [`Folder`]; the conversation itself is all here.
+
+use std::collections::HashSet;
+use std::io::{Read, Seek, SeekFrom, Write};
+
+use crate::folder::Folder;
+use crate::manifest;
+use crate::merge::{self, Merged};
+use crate::pairing::{PairingCode, PairingOffer};
+use crate::wire::{
+    self, CHUNK, Frame, Message, PROTOCOL, PhoneEvent, Plan, Playlist, Report, SendFile,
+};
+use crate::{DeviceId, Error, Result};
+
+/// How far a sync has got.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Progress {
+    pub files_done: usize,
+    pub files_total: usize,
+    pub bytes_done: u64,
+    pub bytes_total: u64,
+    /// The file on its way (its path on the phone).
+    pub current: Option<String>,
+}
+
+pub trait ReadSeek: Read + Seek {}
+impl<T: Read + Seek> ReadSeek for T {}
+
+/// The desktop's library, as sync sees it.
+pub trait Desktop {
+    fn name(&self) -> String;
+
+    fn is_paired(&self, phone: &DeviceId) -> bool;
+
+    /// The files this phone should have (its sync entries' files).
+    fn wanted(&mut self, phone: &DeviceId) -> Result<Vec<SendFile>>;
+
+    /// A wanted file's contents.
+    fn open(&mut self, phone: &DeviceId, sync_id: &str) -> Result<Box<dyn ReadSeek>>;
+
+    /// Keeps the phone's plays and favourites. The same event may come
+    /// again (if a connection broke before it was acknowledged): keep it
+    /// once (see [`PhoneEvent::seq`]).
+    fn record_events(&mut self, phone: &DeviceId, events: &[PhoneEvent]) -> Result<()>;
+
+    /// The playlists as last agreed with this phone (the base), and the
+    /// desktop's playlists it should have now.
+    fn playlists(&mut self, phone: &DeviceId) -> Result<(Vec<Playlist>, Vec<Playlist>)>;
+
+    /// Takes the merge: changes `to_desktop` (creating playlists made on
+    /// the phone), stops sending `unsync`, and keeps `to_phone` as the new
+    /// base.
+    fn store_playlists(&mut self, phone: &DeviceId, merged: &Merged) -> Result<()>;
+
+    fn progress(&mut self, _phone: &DeviceId, _p: &Progress) {}
+}
+
+/// The phone's library, as sync sees it. Its files are the [`Folder`].
+pub trait PhoneLibrary {
+    /// Plays and favourites on synced tracks not yet acknowledged, oldest
+    /// first.
+    fn events(&mut self) -> Result<Vec<PhoneEvent>>;
+
+    /// The desktop has kept events up to and including `seq`.
+    fn events_acked(&mut self, seq: u64) -> Result<()>;
+
+    /// Playlists holding synced tracks: those from the desktop, and the
+    /// phone's own, as sync IDs (the phone's own tracks left out).
+    fn playlists(&mut self) -> Result<Vec<Playlist>>;
+
+    /// The synced playlists as they now are. Any other the desktop sent
+    /// before goes; the phone's own playlists of its own music stay.
+    fn set_playlists(&mut self, playlists: &[Playlist]) -> Result<()>;
+
+    fn progress(&mut self, _p: &Progress) {}
+}
+
+/// What a connection to the desktop came to.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Served {
+    /// A new phone, now paired: keep its ID and name.
+    Paired {
+        phone: DeviceId,
+        name: String,
+    },
+    Synced(DesktopSummary),
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct DesktopSummary {
+    pub sent: usize,
+    pub bytes: u64,
+    /// Sync IDs that didn't arrive whole (sent again next time).
+    pub failed: Vec<String>,
+    pub deleted: usize,
+    pub moved: usize,
+    pub events: usize,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct PhoneSummary {
+    /// Paths (in the sync folder) that arrived, moved there, or went: for
+    /// the phone's library to scan.
+    pub added: Vec<String>,
+    pub removed: Vec<String>,
+    pub failed: Vec<String>,
+}
+
+/// The desktop's side of a connection from `phone` (its ID from the TLS
+/// handshake). `offer` is the pairing code on show, if any.
+pub fn serve<S: Read + Write>(
+    stream: &mut S,
+    phone: &DeviceId,
+    desktop: &mut impl Desktop,
+    offer: Option<&mut PairingOffer>,
+    now: i64,
+) -> Result<Served> {
+    match wire::receive(stream)? {
+        Message::Pair { name, proof } => {
+            let ok = offer.is_some_and(|o| o.accept(phone, &proof, now));
+            if !ok {
+                return Err(wire::refuse(
+                    stream,
+                    "the pairing code is wrong or out of date",
+                ));
+            }
+            wire::send(
+                stream,
+                &Message::Paired {
+                    name: desktop.name(),
+                },
+            )?;
+            Ok(Served::Paired {
+                phone: phone.clone(),
+                name,
+            })
+        }
+        Message::Hello { protocol, .. } => {
+            if protocol != PROTOCOL {
+                return Err(wire::refuse(
+                    stream,
+                    "Kyumus on the phone and computer need updating to the same version",
+                ));
+            }
+            if !desktop.is_paired(phone) {
+                return Err(wire::refuse(stream, "this phone isn't paired"));
+            }
+            wire::send(
+                stream,
+                &Message::Welcome {
+                    protocol: PROTOCOL,
+                    name: desktop.name(),
+                },
+            )?;
+            sync_desktop(stream, phone, desktop).map(Served::Synced)
+        }
+        other => Err(wire::refuse(stream, &format!("unexpected {other:?}"))),
+    }
+}
+
+fn sync_desktop<S: Read + Write>(
+    stream: &mut S,
+    phone: &DeviceId,
+    desktop: &mut impl Desktop,
+) -> Result<DesktopSummary> {
+    let Message::Report(report) = wire::receive(stream)? else {
+        return Err(wire::refuse(stream, "expected a report"));
+    };
+    let mut summary = DesktopSummary {
+        events: report.events.len(),
+        ..Default::default()
+    };
+    desktop.record_events(phone, &report.events)?;
+    let events_ack = report.events.iter().map(|e| e.seq).max();
+
+    let wanted = desktop.wanted(phone)?;
+    let files = match manifest::plan(&wanted, &report.files, &report.partial) {
+        Ok(f) => f,
+        Err(e) => return Err(wire::refuse(stream, &e.to_string())),
+    };
+    let ids: HashSet<&str> = wanted.iter().map(|w| w.sync_id.as_str()).collect();
+    let (base, now) = desktop.playlists(phone)?;
+    let mut merged = merge::playlists(&base, &now, &report.playlists);
+    // Only tracks the phone will have.
+    for p in merged
+        .to_phone
+        .iter_mut()
+        .chain(merged.to_desktop.iter_mut())
+    {
+        p.entries.retain(|e| ids.contains(e.as_str()));
+    }
+    desktop.store_playlists(phone, &merged)?;
+
+    summary.deleted = files.delete.len();
+    summary.moved = files.moves.len();
+    wire::send(
+        stream,
+        &Message::Plan(Plan {
+            delete: files.delete.clone(),
+            moves: files.moves.clone(),
+            send: files.send.iter().map(|(f, _)| f.clone()).collect(),
+            playlists: merged.to_phone.clone(),
+            events_ack,
+        }),
+    )?;
+
+    let mut progress = Progress {
+        files_total: files.send.len(),
+        bytes_total: files.bytes(),
+        ..Default::default()
+    };
+    let mut buf = vec![0u8; CHUNK];
+    for (file, offset) in &files.send {
+        let Ok(mut src) = desktop.open(phone, &file.sync_id) else {
+            // Gone since it was listed; it's dropped from the next plan.
+            summary.failed.push(file.sync_id.clone());
+            continue;
+        };
+        progress.current = Some(file.path.clone());
+        desktop.progress(phone, &progress);
+        src.seek(SeekFrom::Start(*offset))?;
+        wire::send(
+            stream,
+            &Message::FileStart {
+                file: file.clone(),
+                offset: *offset,
+            },
+        )?;
+        let mut left = file.size - offset;
+        while left > 0 {
+            let n = src.read(&mut buf[..left.min(CHUNK as u64) as usize])?;
+            if n == 0 {
+                break; // Shorter than listed: the phone's check fails.
+            }
+            wire::send_data(stream, &buf[..n])?;
+            left -= n as u64;
+            progress.bytes_done += n as u64;
+            summary.bytes += n as u64;
+            desktop.progress(phone, &progress);
+        }
+        wire::send(stream, &Message::FileEnd)?;
+        match wire::receive(stream)? {
+            Message::FileDone { sync_id, ok } if sync_id == file.sync_id => {
+                if ok {
+                    summary.sent += 1;
+                } else {
+                    summary.failed.push(sync_id);
+                }
+            }
+            other => {
+                return Err(Error::Protocol(format!(
+                    "expected file-done, got {other:?}"
+                )));
+            }
+        }
+        progress.files_done += 1;
+        progress.current = None;
+        desktop.progress(phone, &progress);
+    }
+    wire::send(stream, &Message::Finished)?;
+    Ok(summary)
+}
+
+/// The phone's side of pairing, over a connection made with the code's
+/// desktop ID pinned ([`crate::tls::connect`]). Returns the desktop's name.
+pub fn pair<S: Read + Write>(
+    stream: &mut S,
+    code: &PairingCode,
+    me: &DeviceId,
+    name: &str,
+) -> Result<String> {
+    wire::send(
+        stream,
+        &Message::Pair {
+            name: name.to_owned(),
+            proof: code.proof(me),
+        },
+    )?;
+    match wire::receive(stream)? {
+        Message::Paired { name } => Ok(name),
+        other => Err(Error::Protocol(format!("expected paired, got {other:?}"))),
+    }
+}
+
+/// The phone's side of a sync.
+pub fn sync<S: Read + Write>(
+    stream: &mut S,
+    name: &str,
+    folder: &mut Folder,
+    library: &mut impl PhoneLibrary,
+    free_bytes: Option<u64>,
+) -> Result<PhoneSummary> {
+    wire::send(
+        stream,
+        &Message::Hello {
+            protocol: PROTOCOL,
+            name: name.to_owned(),
+        },
+    )?;
+    match wire::receive(stream)? {
+        Message::Welcome { protocol, .. } if protocol == PROTOCOL => {}
+        other => return Err(Error::Protocol(format!("expected welcome, got {other:?}"))),
+    }
+    wire::send(
+        stream,
+        &Message::Report(Report {
+            files: folder.files().to_vec(),
+            partial: folder.partial(),
+            events: library.events()?,
+            playlists: library.playlists()?,
+            free_bytes,
+        }),
+    )?;
+    let Message::Plan(plan) = wire::receive(stream)? else {
+        return Err(Error::Protocol("expected a plan".into()));
+    };
+    let mut summary = PhoneSummary::default();
+    for path in &plan.delete {
+        if folder.delete(path)? {
+            summary.removed.push(path.clone());
+        }
+    }
+    folder.apply_moves(&plan.moves)?;
+    for m in &plan.moves {
+        summary.removed.push(m.from.clone());
+        summary.added.push(m.to.clone());
+    }
+    if let Some(seq) = plan.events_ack {
+        library.events_acked(seq)?;
+    }
+    folder.clean_partials(&plan.send);
+
+    let mut progress = Progress {
+        files_total: plan.send.len(),
+        bytes_total: plan.send.iter().map(|f| f.size).sum(),
+        ..Default::default()
+    };
+    loop {
+        match wire::receive(stream)? {
+            Message::FileStart { file, offset } => {
+                if !plan.send.contains(&file) {
+                    return Err(Error::Protocol(format!(
+                        "{} wasn't in the plan",
+                        file.sync_id
+                    )));
+                }
+                progress.current = Some(file.path.clone());
+                progress.bytes_done += offset;
+                let mut incoming = folder.receive(&file, offset)?;
+                loop {
+                    match wire::read(stream)? {
+                        Frame::Data(d) => {
+                            incoming.write(&d)?;
+                            progress.bytes_done += d.len() as u64;
+                            library.progress(&progress);
+                        }
+                        Frame::Message(Message::FileEnd) => break,
+                        Frame::Message(m) => {
+                            return Err(Error::Protocol(format!("expected file data, got {m:?}")));
+                        }
+                    }
+                }
+                let ok = folder.finish(incoming)?;
+                if ok {
+                    summary.added.push(file.path.clone());
+                } else {
+                    summary.failed.push(file.sync_id.clone());
+                }
+                wire::send(
+                    stream,
+                    &Message::FileDone {
+                        sync_id: file.sync_id,
+                        ok,
+                    },
+                )?;
+                progress.files_done += 1;
+                progress.current = None;
+                library.progress(&progress);
+            }
+            Message::Finished => break,
+            other => return Err(Error::Protocol(format!("unexpected {other:?}"))),
+        }
+    }
+    library.set_playlists(&plan.playlists)?;
+    Ok(summary)
+}

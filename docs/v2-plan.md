@@ -161,6 +161,8 @@ As Phase 0 did for the desktop, the risky parts go first, each answered with a s
 
 **Exit:** the phone has the equaliser and analogue character. The desktop has counts and favourites. The sync protocol passes its tests.
 
+**Progress (2026-12-17):** all four parts are built. `kyumus-dsp` holds the processing, matching the old output (the equaliser sample for sample against GStreamer's). The phone has the equaliser and analogue character. The desktop has counts, favourites and a Favourites list. `kyumus-sync` passes its tests, including whole syncs over TLS with pairing; its protocol is written up in [sync-protocol.md](sync-protocol.md).
+
 ### Phase 12: Wi-Fi sync *(4 weeks)*
 
 - Pairing by QR code. Discovery on the home network.
