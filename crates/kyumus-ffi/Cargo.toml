@@ -33,6 +33,7 @@ kyumus-dsp = { path = "../kyumus-dsp", version = "1.3.2" }
 kyumus-library = { path = "../kyumus-library", version = "1.3.2", features = ["online"] }
 # Decodes FLAC and ALAC for the Android player, whose own decoders cut
 # 24-bit audio to 16 (FLAC) or are missing (ALAC).
+serde_json = "1.0.154"
 symphonia = { version = "0.6", default-features = false, features = ["flac", "alac"] }
 thiserror = "2"
 uniffi = "0.33"

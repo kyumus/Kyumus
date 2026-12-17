@@ -85,6 +85,8 @@ struct Inner {
     replaygain: Cell<ReplayGain>,
     deemphasis: Arc<Deemphasis>,
     equalizer: RefCell<Option<Equalizer>>,
+    /// The bands the equalizer stage filters with, read by its probe.
+    eq_stage: Arc<crate::equalizer::Shared>,
     analog: Arc<analog::Shared>,
     spectrum: Arc<crate::spectrum::Tap>,
     pipeline: RefCell<Option<Pipeline>>,
@@ -130,6 +132,7 @@ impl Engine {
             replaygain: Cell::new(replaygain),
             deemphasis: Arc::default(),
             equalizer: RefCell::new(None),
+            eq_stage: Arc::default(),
             analog: Arc::default(),
             spectrum: Arc::default(),
             pipeline: RefCell::new(None),
@@ -166,6 +169,7 @@ impl Engine {
             self.0.replaygain.get(),
             &self.0.deemphasis,
             equalizer.as_ref(),
+            &self.0.eq_stage,
             &self.0.analog,
             &self.0.spectrum,
         )?;
@@ -656,14 +660,9 @@ impl Engine {
         if available && was_enabled != will_be_enabled {
             self.rebuild_in_place()?;
         } else if available && will_be_enabled {
-            // Equalizer stays enabled but bands changed: update live
-            if let Some(pipeline) = self.0.pipeline.borrow().as_ref() {
-                // Find the equalizer element in the sink bin
-                if let Some(eq_elem) = pipeline.sink_bin.by_name(crate::equalizer::ELEMENT_NAME)
-                    && let Some(ref eq) = *self.0.equalizer.borrow()
-                {
-                    eq.configure_element(&eq_elem)?;
-                }
+            // Equalizer stays enabled but bands changed: update live.
+            if let Some(ref eq) = *self.0.equalizer.borrow() {
+                self.0.eq_stage.set(&eq.bands);
             }
             self.resample_signal_path();
         }
@@ -684,11 +683,7 @@ impl Engine {
             let mut guard = self.0.equalizer.borrow_mut();
             let eq = guard.get_or_insert_with(Equalizer::new);
             eq.set_band_gain(index, gain);
-            if let Some(pipeline) = self.0.pipeline.borrow().as_ref()
-                && let Some(eq_elem) = pipeline.sink_bin.by_name(crate::equalizer::ELEMENT_NAME)
-            {
-                eq.update_band_gain(&eq_elem, index, gain);
-            }
+            self.0.eq_stage.set(&eq.bands);
         }
         // The preset may have become Custom.
         self.resample_signal_path();
@@ -700,11 +695,7 @@ impl Engine {
             let mut guard = self.0.equalizer.borrow_mut();
             let eq = guard.get_or_insert_with(Equalizer::new);
             eq.set_band_frequency(index, frequency);
-            if let Some(pipeline) = self.0.pipeline.borrow().as_ref()
-                && let Some(eq_elem) = pipeline.sink_bin.by_name(crate::equalizer::ELEMENT_NAME)
-            {
-                eq.update_band_frequency(&eq_elem, index);
-            }
+            self.0.eq_stage.set(&eq.bands);
         }
         self.resample_signal_path();
     }

@@ -3,6 +3,9 @@
 //! UniFFI turns the types and methods marked here into Kotlin. Everything
 //! is plain data (records) or a shared object; paths cross as strings.
 
+mod effects;
+pub use effects::*;
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 

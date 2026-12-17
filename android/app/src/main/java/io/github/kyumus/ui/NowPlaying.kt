@@ -457,8 +457,8 @@ private fun pathSteps(quality: String?, o: OutputInfo): List<Pair<String, String
     val handed = if (o.sampleRate > 0) {
         "${khz(o.sampleRate)}, " + when {
             !o.float -> "16-bit"
-            // Levelling scales the samples, so they are no longer the file's.
-            o.levelledDb != null -> "32-bit float"
+            // Levelling and the effects change the samples: no longer the file's.
+            o.levelledDb != null || o.effects.isNotEmpty() -> "32-bit float"
             else -> "32-bit float, unchanged"
         }
     } else {
@@ -476,6 +476,7 @@ private fun pathSteps(quality: String?, o: OutputInfo): List<Pair<String, String
         "File" to (quality ?: "Unknown"),
         "Decoder" to decoder,
         *listOfNotNull(o.levelling?.let { "Levelling" to it }).toTypedArray(),
+        *o.effects.toTypedArray(),
         "To Android" to handed,
         "Android mixer" to mixer,
         "Output" to (o.device ?: "Android output"),

@@ -12,6 +12,12 @@ import androidx.media3.extractor.metadata.id3.InternalFrame
 import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import androidx.media3.extractor.metadata.vorbis.VorbisComment
 import kotlinx.coroutines.flow.MutableStateFlow
+import uniffi.kyumus_ffi.AnalogSettings
+import uniffi.kyumus_ffi.EqSettings
+import uniffi.kyumus_ffi.analogFromJson
+import uniffi.kyumus_ffi.analogToJson
+import uniffi.kyumus_ffi.eqFromJson
+import uniffi.kyumus_ffi.eqToJson
 import kotlinx.coroutines.flow.StateFlow
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -26,25 +32,51 @@ enum class Levelling(val label: String, val detail: String) {
     Album("By album", "Each album at the same loudness, keeping its quiet and loud tracks as they are"),
 }
 
-/** Playback settings, shared by the screens and the service (one process). */
+/**
+ * Playback settings, shared by the screens and the service (one process).
+ * The equalizer and analog character are kept in the desktop's own JSON.
+ */
 object PlaybackSettings {
     private const val PREFS = "playback"
     private const val LEVELLING = "levelling"
+    private const val EQUALIZER = "equalizer"
+    private const val ANALOG = "analog"
 
     private val levellingState = MutableStateFlow(Levelling.Off)
     val levelling: StateFlow<Levelling> = levellingState
 
+    private val equalizerState = MutableStateFlow(eqFromJson(""))
+    val equalizer: StateFlow<EqSettings> = equalizerState
+
+    private val analogState = MutableStateFlow(analogFromJson(""))
+    val analog: StateFlow<AnalogSettings> = analogState
+
     private var context: Context? = null
+
+    private fun prefs() = context?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun load(context: Context) {
         this.context = context.applicationContext
-        val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(LEVELLING, null)
+        val p = prefs() ?: return
+        val saved = p.getString(LEVELLING, null)
         levellingState.value = Levelling.entries.firstOrNull { it.name == saved } ?: Levelling.Off
+        equalizerState.value = eqFromJson(p.getString(EQUALIZER, null).orEmpty())
+        analogState.value = analogFromJson(p.getString(ANALOG, null).orEmpty())
     }
 
     fun setLevelling(l: Levelling) {
         levellingState.value = l
-        context?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()?.putString(LEVELLING, l.name)?.apply()
+        prefs()?.edit()?.putString(LEVELLING, l.name)?.apply()
+    }
+
+    fun setEqualizer(s: EqSettings) {
+        equalizerState.value = s
+        prefs()?.edit()?.putString(EQUALIZER, eqToJson(s))?.apply()
+    }
+
+    fun setAnalog(s: AnalogSettings) {
+        analogState.value = s
+        prefs()?.edit()?.putString(ANALOG, analogToJson(s))?.apply()
     }
 }
 

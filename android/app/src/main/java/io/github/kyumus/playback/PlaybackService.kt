@@ -48,6 +48,8 @@ data class OutputInfo(
     val levelling: String? = null,
     /** The gain levelling applies, in dB; null when it changes nothing. */
     val levelledDb: Double? = null,
+    /** Analog character and the equalizer, as signal path steps, when on. */
+    val effects: List<Pair<String, String>> = emptyList(),
     /** Where Android sends it: "Speaker", "Bluetooth: WH-1000XM5" … */
     val device: String? = null,
 )
@@ -214,7 +216,7 @@ private fun buildPlayer(context: Context, beforeConfigure: (Int) -> Unit): ExoPl
             context: Context,
             enableFloatOutput: Boolean,
             enableAudioTrackPlaybackParams: Boolean,
-        ): AudioSink = LevelSink(TapSink(DefaultAudioSink.Builder(context).setEnableFloatOutput(true).build(), beforeConfigure))
+        ): AudioSink = LevelSink(EffectsSink(TapSink(DefaultAudioSink.Builder(context).setEnableFloatOutput(true).build(), beforeConfigure)))
 
         override fun buildAudioRenderers(
             context: Context,

@@ -77,6 +77,7 @@ pub(crate) fn build(
     replaygain: ReplayGain,
     deemphasis: &Arc<Deemphasis>,
     equalizer: Option<&Equalizer>,
+    eq_stage: &Arc<crate::equalizer::Shared>,
     analog: &Arc<analog::Shared>,
     tap: &Arc<Tap>,
 ) -> Result<SinkBin> {
@@ -136,11 +137,11 @@ pub(crate) fn build(
     // Add equalizer in standard mode when enabled (not in bit-perfect modes).
     let equalizer_elem = if output.allows_equalizer() {
         if let Some(eq) = equalizer.filter(|e| e.enabled) {
-            let eq_elem = gst::ElementFactory::make("equalizer-nbands")
+            eq_stage.set(&eq.bands);
+            let eq_elem = gst::ElementFactory::make("capsfilter")
                 .name(crate::equalizer::ELEMENT_NAME)
-                .property("num-bands", crate::equalizer::NUM_BANDS as u32)
+                .property("caps", crate::equalizer::caps())
                 .build()?;
-            eq.configure_element(&eq_elem)?;
             Some(eq_elem)
         } else {
             None
@@ -185,6 +186,9 @@ pub(crate) fn build(
         Some(pad) => analog.attach(&pad),
         None => analog.detach(),
     }
+    if let Some(pad) = equalizer_elem.as_ref().and_then(|e| e.static_pad("src")) {
+        eq_stage.attach(&pad);
+    }
     // Last, so the spectrum shows what is heard. It only reads.
     if let Some(sink_pad) = sink.static_pad("sink") {
         tap.attach(&sink_pad);
@@ -205,23 +209,24 @@ mod tests {
     fn sink_bins_build_for_every_mode() {
         crate::init().unwrap();
         let d = Arc::default();
+        let e = Arc::default();
         let a = Arc::<analog::Shared>::default();
         let t = Arc::<Tap>::default();
         for rg in [ReplayGain::Off, ReplayGain::Track, ReplayGain::Album] {
-            build(&Output::System, rg, &d, None, &a, &t).unwrap();
+            build(&Output::System, rg, &d, None, &e, &a, &t).unwrap();
         }
         // With the analog character on, and its float conversion in place.
         a.set(analog::Analog {
             enabled: true,
             ..Default::default()
         });
-        let bin = build(&Output::System, ReplayGain::Track, &d, None, &a, &t).unwrap();
+        let bin = build(&Output::System, ReplayGain::Track, &d, None, &e, &a, &t).unwrap();
         assert!(bin.bin.by_name(analog::ELEMENT_NAME).is_some());
         // Never in the bit-perfect modes.
-        let pw = build(&Output::Null, ReplayGain::Off, &d, None, &a, &t).unwrap();
+        let pw = build(&Output::Null, ReplayGain::Off, &d, None, &e, &a, &t).unwrap();
         assert!(pw.bin.by_name(analog::ELEMENT_NAME).is_none());
         // ReplayGain is ignored outside standard mode.
-        let null = build(&Output::Null, ReplayGain::Album, &d, None, &a, &t).unwrap();
+        let null = build(&Output::Null, ReplayGain::Album, &d, None, &e, &a, &t).unwrap();
         assert!(null.bin.by_name("rgvolume0").is_none());
         assert_eq!(
             Output::from_id(
@@ -246,6 +251,7 @@ mod tests {
             ReplayGain::Off,
             &Arc::default(),
             None,
+            &Arc::default(),
             &Arc::default(),
             &Arc::default(),
         )
@@ -288,5 +294,103 @@ mod tests {
         assert_eq!(s.get::<&str>("layout").unwrap(), "interleaved");
         assert_eq!(s.get::<i32>("rate").unwrap(), 44_100);
         assert_eq!(s.get::<i32>("channels").unwrap(), 2);
+    }
+
+    /// With the equaliser on, the stage keeps the format (16-bit stays
+    /// 16-bit, as with GStreamer's equalizer) and filters the samples as
+    /// the shared filter does.
+    #[test]
+    fn equalizer_stage_filters_in_the_pipeline() {
+        use std::sync::Mutex;
+        crate::init().unwrap();
+        let mut eq = Equalizer::new();
+        eq.enabled = true;
+        eq.apply_preset(crate::Preset::Rock);
+        // The equaliser is for the standard output only; its sink, the
+        // sound card, is swapped for a silent one before anything plays.
+        let out = build(
+            &Output::System,
+            ReplayGain::Off,
+            &Arc::default(),
+            Some(&eq),
+            &Arc::default(),
+            &Arc::default(),
+            &Arc::default(),
+        )
+        .unwrap();
+        let into_sink = out.sink.static_pad("sink").unwrap().peer().unwrap();
+        into_sink
+            .unlink(&out.sink.static_pad("sink").unwrap())
+            .unwrap();
+        out.bin.remove(&out.sink).unwrap();
+        let fake = gst::ElementFactory::make("fakesink")
+            .property("sync", false)
+            .build()
+            .unwrap();
+        out.bin.add(&fake).unwrap();
+        into_sink.link(&fake.static_pad("sink").unwrap()).unwrap();
+        let stage = out
+            .bin
+            .by_name(crate::equalizer::ELEMENT_NAME)
+            .expect("stage");
+        let seen: Arc<Mutex<[Vec<u8>; 2]>> = Arc::default();
+        for (i, name) in ["sink", "src"].into_iter().enumerate() {
+            let seen = seen.clone();
+            // On the source pad this runs after the stage's own probe.
+            stage
+                .static_pad(name)
+                .unwrap()
+                .add_probe(gst::PadProbeType::BUFFER, move |_, info| {
+                    if let Some(gst::PadProbeData::Buffer(b)) = &info.data {
+                        seen.lock().unwrap()[i].extend_from_slice(&b.map_readable().unwrap());
+                    }
+                    gst::PadProbeReturn::Ok
+                });
+        }
+        let pipeline = gst::Pipeline::new();
+        let src = gst::ElementFactory::make("audiotestsrc")
+            .property_from_str("wave", "pink-noise")
+            .property("num-buffers", 8)
+            .build()
+            .unwrap();
+        let caps = gst::ElementFactory::make("capsfilter")
+            .property(
+                "caps",
+                gst::Caps::builder("audio/x-raw")
+                    .field("format", "S16LE")
+                    .field("rate", 44_100)
+                    .field("channels", 2)
+                    .build(),
+            )
+            .build()
+            .unwrap();
+        pipeline
+            .add_many([&src, &caps, out.bin.upcast_ref()])
+            .unwrap();
+        gst::Element::link_many([&src, &caps, out.bin.upcast_ref()]).unwrap();
+        pipeline.set_state(gst::State::Playing).unwrap();
+        let msg = pipeline
+            .bus()
+            .unwrap()
+            .timed_pop_filtered(
+                gst::ClockTime::from_seconds(10),
+                &[gst::MessageType::Eos, gst::MessageType::Error],
+            )
+            .expect("finishes");
+        assert!(matches!(msg.view(), gst::MessageView::Eos(_)), "{msg:?}");
+        let got = stage.static_pad("src").unwrap().current_caps().unwrap();
+        pipeline.set_state(gst::State::Null).unwrap();
+        assert_eq!(
+            got.structure(0).unwrap().get::<&str>("format").unwrap(),
+            "S16LE"
+        );
+
+        let [mut input, output] = std::mem::take(&mut *seen.lock().unwrap());
+        assert!(!input.is_empty());
+        assert_ne!(input, output);
+        kyumus_dsp::equalizer::Filter::new(kyumus_dsp::sample::Sample::S16, 2, 44_100, &eq.bands)
+            .unwrap()
+            .process(&mut input);
+        assert_eq!(input, output);
     }
 }

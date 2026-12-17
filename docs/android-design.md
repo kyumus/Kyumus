@@ -188,7 +188,12 @@ Opened from the Library's overflow menu, as a page with a back arrow, like an ar
   - A file without tags plays unchanged.
   - The gain is held back where the tags' peak says it would clip. The desktop uses a soft limiter instead; Android has no stage for one.
   - When it changes the sound, the signal path line adds "Levelled −6.5 dB". The sheet adds a Levelling step with the gain, and whether it was held back.
-- The equaliser and analogue character join this page in Phase 11.
+- **Equaliser:** a switch, the desktop's presets as chips (a Custom chip appears once a band is moved by hand), and ten band sliders from −24 to +12 dB in half-decibel steps, labelled with the frequency and the gain.
+  - The tracks are one neutral colour, with no fill from the left: −24 dB isn't a baseline, and a fill would make 0 dB look like a boost.
+  - Bands change live, without a gap.
+- **Analogue character:** a switch, Tape, Vinyl or Tube as a segmented button with the character's description beneath, and a drive slider in 5% steps.
+- Both are the desktop's own processing (`kyumus-dsp`), in its order: levelling, analogue character, then the equaliser. Off, the audio isn't touched. Their settings are kept in the desktop's format, ready for sync. When on, they are steps in the signal path sheet ("Analogue character: Tube, drive 85%", "Equaliser: Rock"); the line keeps to the format and the device.
+- A boost can take a track already levelled to full scale over the top, where Android's output limits it. The desktop's equaliser clips in the same way.
 
 ### Carrying on where you left off
 
@@ -261,5 +266,4 @@ None of this needs design beyond names and order.
 - **Material 3 Expressive.** Its newer components (button groups, wavy progress, the larger play button) fit now playing. Use them if the Compose version in use ships them as stable; otherwise use standard Material 3. Decide at the start of the now-playing work.
 - **Scheme generator.** Use Google's material-color-utilities, or the MaterialKolor port, to make the cover scheme. Both are open source; pick whichever is smaller once the dependency is checked for F-Droid.
 - **Brand face.** Roboto throughout for now. The desktop uses the system face too (Adwaita Sans), so there is nothing to carry over.
-- **Equaliser and analogue character.** Their controls on the Settings page wait for the shared sound-processing crate (Phase 11).
 - **"Send to phone" items on the phone.** How synced albums are marked, if at all, waits for the sync design (Phase 13).
