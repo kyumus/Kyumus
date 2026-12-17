@@ -130,7 +130,7 @@ fn library_to_library() {
             .into_iter()
             .map(|t| t.path)
             .collect();
-        assert_eq!(fav, [two]);
+        assert_eq!(fav, std::slice::from_ref(&two));
         let id_one = d
             .queue_tracks(&d.most_played_track_ids(5).unwrap())
             .unwrap();
@@ -146,6 +146,13 @@ fn library_to_library() {
         desk.lock().unwrap().most_played_track_ids(5).unwrap().len(),
         1
     );
+
+    // A file changed since the last scan goes as it is now.
+    let mut longer = fs::read(&two).unwrap();
+    longer.extend_from_slice(&[0u8; 4096]);
+    fs::write(&two, &longer).unwrap();
+    sync(&desk, &mut phone, &folder, &phone_music);
+    assert_eq!(fs::read(&p_two).unwrap(), longer);
 
     // The album is no longer sent; track two stays, through the playlist.
     desk.lock()

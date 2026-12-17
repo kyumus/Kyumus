@@ -21,7 +21,8 @@ From then on, the phone pins the desktop's ID and the desktop accepts only paire
 
 - The desktop listens on TCP port 47823, or any free port if that one is taken. It listens only while a phone is paired or a pairing code is on show.
 - It announces `_kyumus._tcp` over mDNS, with its ID in the TXT record (`id=…`).
-- The pairing code carries the desktop's addresses. The phone tries those first, then looks for the ID over mDNS.
+- The pairing code carries the desktop's addresses. The phone tries the addresses that last worked first, then looks for the ID over mDNS: its own lookup in Rust, then Android's (NsdManager). Some phones (the Honor tested) don't pass an app's own multicast replies along, but Android's service always sees them. An address found is tried first from then on.
+- On Android 17 and later, reaching the home network needs the "nearby devices" permission (`ACCESS_LOCAL_NETWORK`). Kyumus asks for it when pairing, and Settings → Computer offers it again if it was refused.
 - A firewall on the computer must let TCP 47823 and mDNS (UDP 5353) in from the home network.
 
 ## The connection
@@ -81,7 +82,7 @@ If the connection breaks anywhere, the next sync carries on:
 - *CD quality*: hi-res lossless files go as 16-bit FLAC (dithered), at 44.1 kHz for rates of that family and 48 kHz otherwise. CD-quality and lossy files go as they are.
 - *Smaller*: lossless files go as Opus at 160 kbit/s. Lossy files go as they are.
 
-The desktop makes the copies with GStreamer, one at a time in the background. Each copy carries the original's tags and pictures. Copies are cached in Kyumus's cache folder, by the original's size and time, and the cache keeps only copies some phone still needs. A copy has the same sync ID as its original, but a different hash and file extension, so a changed setting replaces the file on the phone. While a copy is being made, the phone keeps whatever it already has of that file. Once the queue is done (or every minute on a long one), waiting phones are told to sync again. A file that can't be converted is sent as it is.
+The desktop makes the copies with GStreamer in the background, up to four at once. Each copy carries the original's tags and pictures. Copies are cached in Kyumus's cache folder, by the original's size and time, and the cache keeps only copies some phone still needs. A copy has the same sync ID as its original, but a different hash and file extension, so a changed setting replaces the file on the phone. While a copy is being made, the phone keeps whatever it already has of that file. Once the queue is done (or every minute on a long one), waiting phones are told to sync again. A file that can't be converted is sent as it is.
 
 **The phone's folder** is `Music/Kyumus`.
 - Files arrive in `.kyumus-partial/`, with a `.nomedia` so Android's media scanner skips it, and are moved into place once their hash checks out.

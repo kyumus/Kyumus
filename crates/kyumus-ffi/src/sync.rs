@@ -154,6 +154,17 @@ impl PhoneSync {
         serde_json::from_slice(&data).ok()
     }
 
+    /// Addresses where the computer was found by the app's own discovery
+    /// (Android's NsdManager): tried first from now on.
+    pub fn found(&self, addrs: Vec<String>) {
+        let Some(mut c) = self.computer() else { return };
+        c.addrs.retain(|a| !addrs.contains(a));
+        let mut all = addrs;
+        all.append(&mut c.addrs);
+        c.addrs = all;
+        let _ = self.save(&c);
+    }
+
     /// Whether `text` (a scanned QR code) is a Kyumus pairing code.
     pub fn is_pairing_code(&self, text: String) -> bool {
         PairingCode::parse(&text).is_ok()

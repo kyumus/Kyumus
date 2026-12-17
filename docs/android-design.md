@@ -188,6 +188,7 @@ Opened from the Library's overflow menu, as a page with a back arrow, like an ar
   - Not paired: a line on what syncing does, and Pair with a Computer, which opens the QR scanner. The desktop's code can also be scanned with the camera app: the `kyumus://pair` link opens Kyumus, which asks "Pair with <computer>?" first.
   - Paired: the computer's name with its status ("Connecting…", "Syncing · 3 of 12 · 40 MB of 210 MB" with a progress bar, "Connected · up to date", "Waiting for Wi-Fi", "Not connected · last synced 5 minutes ago", or what went wrong), Sync Now and Forget (confirmed), and where the music goes (Music/Kyumus).
   - It syncs while Kyumus is open on Wi-Fi, then stays connected so what the desktop sends arrives at once. Arrivals are scanned into the library.
+  - On Android 17 and later, pairing first asks for the "nearby devices" permission, which reaching the home network needs. Without it the status reads "Not allowed onto the local network", with an Allow Local Network Access button (which opens the app's settings once the question was refused).
   - Sync in the background (on by default): the same while music plays, and otherwise a sync every 15 minutes or so on Wi-Fi, when Android allows. What arrives meanwhile is scanned when Kyumus next opens.
 
 - **Loudness levelling:** Off (the default), By track, or By album, as radio rows with a line explaining each.

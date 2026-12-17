@@ -2,7 +2,11 @@ package io.github.kyumus.ui
 
 import android.text.format.DateUtils
 import android.text.format.Formatter
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -49,10 +53,42 @@ internal fun ComputerSection(model: io.github.kyumus.LibraryModel) {
     val background by syncer.background.collectAsState()
     var notACode by remember { mutableStateOf(false) }
     var forgetting by remember { mutableStateOf(false) }
+    // Android 17 on: the local network needs permission. A code waits for
+    // it; once refused, asking again goes to the app's settings.
+    var waitingCode by remember { mutableStateOf<String?>(null) }
+    var refused by remember { mutableStateOf(false) }
+    val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val code = waitingCode
+        waitingCode = null
+        if (!granted) {
+            refused = true
+        } else if (code != null) {
+            syncer.pair(code)
+        } else {
+            syncer.syncNow()
+        }
+    }
+    val askForNetwork = {
+        if (refused) {
+            context.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")),
+            )
+        } else {
+            allow.launch(io.github.kyumus.sync.Syncer.LOCAL_NETWORK)
+        }
+    }
+    val pairWith = { code: String ->
+        if (syncer.hasLocalNetwork()) {
+            syncer.pair(code)
+        } else {
+            waitingCode = code
+            askForNetwork()
+        }
+    }
 
     val scan = rememberLauncherForActivityResult(ScanContract()) { result ->
         val text = result.contents ?: return@rememberLauncherForActivityResult
-        if (syncer.isPairingCode(text)) syncer.pair(text) else notACode = true
+        if (syncer.isPairingCode(text)) pairWith(text) else notACode = true
     }
     val startScan = {
         scan.launch(
@@ -80,6 +116,9 @@ internal fun ComputerSection(model: io.github.kyumus.LibraryModel) {
         } else {
             (status as? SyncStatus.Failed)?.let {
                 Explanation("Pairing didn't work: ${it.message}")
+            }
+            if (status == SyncStatus.NeedsPermission) {
+                Explanation("Kyumus needs permission to reach your computer on the local network.")
             }
             Button(
                 onClick = startScan,
@@ -114,6 +153,12 @@ internal fun ComputerSection(model: io.github.kyumus.LibraryModel) {
             },
             colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
         )
+        if (s == SyncStatus.NeedsPermission) {
+            Button(
+                onClick = askForNetwork,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            ) { Text("Allow Local Network Access") }
+        }
         Row(
             Modifier.padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -154,7 +199,7 @@ internal fun ComputerSection(model: io.github.kyumus.LibraryModel) {
             },
             confirmButton = {
                 if (ok) {
-                    TextButton(onClick = { model.pairingOffer = null; syncer.pair(uri) }) { Text("Pair") }
+                    TextButton(onClick = { model.pairingOffer = null; pairWith(uri) }) { Text("Pair") }
                 }
             },
             dismissButton = { TextButton(onClick = { model.pairingOffer = null }) { Text("Cancel") } },
@@ -206,6 +251,7 @@ private fun statusText(context: android.content.Context, s: SyncStatus, lastSync
         } ?: "Syncing…"
         SyncStatus.UpToDate -> "Connected · up to date"
         SyncStatus.NotOnWifi -> "Waiting for Wi-Fi" + (last?.let { " · $it" } ?: "")
+        SyncStatus.NeedsPermission -> "Not allowed onto the local network"
         is SyncStatus.Failed -> s.message
         else -> last?.let { "Not connected · $it" } ?: "Not connected"
     }

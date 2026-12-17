@@ -5,7 +5,7 @@
 //!   48 kHz, for rates of that family).
 //! - "Smaller" makes lossless files Opus; lossy ones go as they are.
 //!
-//! Copies are made in the background, one at a time, by a [`Converter`]
+//! Copies are made in the background, a few at a time, by a [`Converter`]
 //! the app gives (the desktop's is GStreamer), into a cache folder; the
 //! library remembers each one by the source's size and time, so nothing is
 //! made twice. While a copy is being made the phone keeps what it has of
@@ -109,7 +109,10 @@ struct Queue {
     queued: HashSet<(String, String)>,
     /// (sync ID, kind, source size, source time) that failed.
     failed: HashSet<(String, String, u64, i64)>,
-    working: bool,
+    /// Threads making copies now.
+    workers: usize,
+    /// When phones were last told to sync, during this run of the queue.
+    told: Option<Instant>,
 }
 
 /// Told how many copies are left to make, after each; `true` when phones
@@ -118,6 +121,14 @@ pub type OnMade = Box<dyn Fn(usize, bool) + Send + Sync>;
 
 /// How often a long queue lets phones sync what is made so far.
 const SYNC_EVERY: Duration = Duration::from_secs(60);
+
+/// Copies made at once: half the processors, up to four, so the desktop
+/// stays responsive.
+fn max_workers() -> usize {
+    std::thread::available_parallelism()
+        .map_or(1, |n| n.get() / 2)
+        .clamp(1, 4)
+}
 
 pub struct CopyMaker {
     dir: PathBuf,
@@ -201,36 +212,41 @@ impl CopyMaker {
                 target,
             });
         }
-        if !q.working {
-            q.working = true;
+        while q.workers < max_workers() && q.workers < q.jobs.len() {
             let this = self.clone();
             let started = std::thread::Builder::new()
                 .name("kyumus-copies".into())
                 .spawn(move || this.work());
             if started.is_err() {
-                q.working = false;
+                break;
             }
+            if q.workers == 0 {
+                q.told = Some(Instant::now());
+            }
+            q.workers += 1;
         }
         Copy::Making
     }
 
     fn work(&self) {
-        let mut last_sync = Instant::now();
         loop {
             let job = {
                 let mut q = self.queue();
                 match q.jobs.pop_front() {
                     Some(j) => j,
                     None => {
-                        q.working = false;
+                        q.workers -= 1;
+                        let last = q.workers == 0;
                         drop(q);
-                        self.prune();
+                        if last {
+                            self.prune();
+                        }
                         return;
                     }
                 }
             };
             let made = self.make(&job);
-            let left = {
+            let (left, sync) = {
                 let mut q = self.queue();
                 q.queued.remove(&(job.sync_id.clone(), job.kind.clone()));
                 if let Err(e) = &made {
@@ -238,12 +254,14 @@ impl CopyMaker {
                     q.failed
                         .insert((job.sync_id, job.kind, job.size, job.mtime));
                 }
-                q.queued.len()
+                let left = q.queued.len();
+                let due = q.told.is_none_or(|t| t.elapsed() >= SYNC_EVERY);
+                let sync = left == 0 || due;
+                if sync {
+                    q.told = Some(Instant::now());
+                }
+                (left, sync)
             };
-            let sync = left == 0 || last_sync.elapsed() >= SYNC_EVERY;
-            if sync {
-                last_sync = Instant::now();
-            }
             let f = self
                 .on_made
                 .lock()
@@ -260,8 +278,9 @@ impl CopyMaker {
         let dst = self.path(&job.sync_id, job.target);
         // Made beside it, then put in place: a half-made copy never counts.
         let tmp = self.dir.join(format!(
-            ".making-{}.{}",
+            ".making-{}.{}.{}",
             job.sync_id,
+            job.kind,
             job.target.extension()
         ));
         let r = self

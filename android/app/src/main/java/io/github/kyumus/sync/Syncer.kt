@@ -1,6 +1,7 @@
 package io.github.kyumus.sync
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
@@ -40,6 +41,8 @@ sealed interface SyncStatus {
     data object Pairing : SyncStatus
     data object Idle : SyncStatus
     data object NotOnWifi : SyncStatus
+    /** Android 17 on: not allowed onto the local network yet. */
+    data object NeedsPermission : SyncStatus
     data object Connecting : SyncStatus
     data class Syncing(val progress: SyncProgress?) : SyncStatus
     /** Connected and up to date, waiting for the computer to send more. */
@@ -110,9 +113,18 @@ class Syncer(private val context: Context, private val library: () -> MusicLibra
 
     fun isPairingCode(text: String) = sync.isPairingCode(text)
 
+    /** Whether Kyumus may reach the computer on the home network. */
+    fun hasLocalNetwork(): Boolean =
+        Build.VERSION.SDK_INT < 37 ||
+            context.checkSelfPermission(LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
+
     /** Pairs with the computer whose code was scanned, then syncs. */
     fun pair(code: String) {
         stop()
+        if (!hasLocalNetwork()) {
+            _status.value = SyncStatus.NeedsPermission
+            return
+        }
         _status.value = SyncStatus.Pairing
         scope.launch {
             try {
@@ -164,14 +176,14 @@ class Syncer(private val context: Context, private val library: () -> MusicLibra
     suspend fun syncOnce() {
         if (_computer.value == null) _computer.value = sync.computer()
         if (loop?.isActive == true || _computer.value == null ||
-            !Environment.isExternalStorageManager() || !onLocalNetwork()
+            !Environment.isExternalStorageManager() || !hasLocalNetwork() || !onLocalNetwork()
         ) {
             return
         }
         syncing.withLock {
             try {
                 coroutineScope {
-                    val job = async(Dispatchers.IO) { withMulticast { syncBlocking() } }
+                    val job = async(Dispatchers.IO) { syncFinding() }
                     try {
                         job.await()
                     } catch (e: CancellationException) {
@@ -189,6 +201,23 @@ class Syncer(private val context: Context, private val library: () -> MusicLibra
         }
     }
 
+    /**
+     * A sync. If the computer isn't where it was, Android's own discovery
+     * looks for it, and with a new address it is tried once more.
+     */
+    private suspend fun syncFinding() {
+        try {
+            withMulticast { syncBlocking() }
+        } catch (e: KyumusException) {
+            val c = _computer.value ?: throw e
+            val addrs = Discovery.find(context, c.id)
+            if (addrs.isEmpty() || addrs.first() == c.addrs.firstOrNull()) throw e
+            sync.found(addrs)
+            _computer.value = sync.computer()
+            withMulticast { syncBlocking() }
+        }
+    }
+
     /** A sync, noting when it ended and whether music came or went. */
     private fun syncBlocking() {
         val result = sync.sync(library(), StatFs(folder.parentFile!!.path).availableBytes.toULong(), Listener())
@@ -202,6 +231,10 @@ class Syncer(private val context: Context, private val library: () -> MusicLibra
     fun start() {
         // Without "All files access" nothing can be written to Music.
         if (loop?.isActive == true || _computer.value == null || !Environment.isExternalStorageManager()) return
+        if (!hasLocalNetwork()) {
+            _status.value = SyncStatus.NeedsPermission
+            return
+        }
         loop = scope.launch { run() }
     }
 
@@ -209,7 +242,11 @@ class Syncer(private val context: Context, private val library: () -> MusicLibra
         loop?.cancel()
         loop = null
         sync.cancel()
-        if (_computer.value != null && _status.value !is SyncStatus.Failed) _status.value = SyncStatus.Idle
+        if (_computer.value != null && _status.value !is SyncStatus.Failed &&
+            _status.value != SyncStatus.NeedsPermission
+        ) {
+            _status.value = SyncStatus.Idle
+        }
     }
 
     private var soonJob: Job? = null
@@ -243,7 +280,7 @@ class Syncer(private val context: Context, private val library: () -> MusicLibra
             }
             _status.value = SyncStatus.Connecting
             try {
-                syncing.withLock { withMulticast { syncBlocking() } }
+                syncing.withLock { syncFinding() }
                 pause = 15_000L
                 _status.value = SyncStatus.UpToDate
                 // Until the computer has more (true), or the connection ends.
@@ -262,9 +299,11 @@ class Syncer(private val context: Context, private val library: () -> MusicLibra
         }
     }
 
-    private companion object {
-        const val SCREEN = "screen"
-        const val PLAYING = "playing"
+    companion object {
+        /** Android 17's permission for the local network. */
+        const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+        private const val SCREEN = "screen"
+        private const val PLAYING = "playing"
     }
 
     private inner class Listener : SyncListener {

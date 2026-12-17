@@ -150,6 +150,17 @@ pub struct OutboxEvent {
     pub kind: String,
 }
 
+/// A file's size and modification time (seconds), if it can be read.
+fn file_stamp(path: &Path) -> Option<(u64, i64)> {
+    let meta = std::fs::metadata(path).ok()?;
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs() as i64);
+    Some((meta.len(), mtime))
+}
+
 fn text(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
@@ -437,9 +448,14 @@ impl Library {
                     r.get::<_, Option<u32>>(8)?,
                 ))
             })?;
-            let (path, size, mtime, album_artist, album, codec, lossless, sample_rate, bit_depth) =
-                row;
+            let (path, _, _, album_artist, album, codec, lossless, sample_rate, bit_depth) = row;
             let source = PathBuf::from(&path);
+            // As the file is now, not as last scanned: what is sent must
+            // be what is listed. One that can't be read is left out.
+            let Some((size, mtime)) = file_stamp(&source) else {
+                continue;
+            };
+            let size = size as i64;
             let sync_id = self.sync_id_for(&source)?;
             let hash: Option<String> = self
                 .conn
@@ -549,15 +565,9 @@ impl Library {
     }
 
     fn sync_extra(&self, path: PathBuf) -> Result<Option<SyncExtra>> {
-        let Ok(meta) = std::fs::metadata(&path) else {
+        let Some((size, mtime)) = file_stamp(&path) else {
             return Ok(None);
         };
-        let mtime = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(0, |d| d.as_secs() as i64);
-        let size = meta.len();
         let sync_id = self.sync_id_for(&path)?;
         let hash: Option<String> = self
             .conn

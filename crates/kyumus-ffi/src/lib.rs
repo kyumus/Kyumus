@@ -13,7 +13,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 uniffi::setup_scaffolding!();
 
+/// Errors reach Kotlin as their message alone (`flat_error`), so
+/// `e.message` reads as written here.
 #[derive(Debug, thiserror::Error, uniffi::Error)]
+#[uniffi(flat_error)]
 pub enum KyumusError {
     #[error("{0}")]
     Library(String),
