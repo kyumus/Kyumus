@@ -460,6 +460,9 @@ private fun pathSteps(quality: String?, o: OutputInfo): List<Pair<String, String
     val mixer = when {
         o.mixerRate <= 0 -> "Unknown rate"
         o.sampleRate > 0 && o.sampleRate != o.mixerRate -> "Resampled to ${khz(o.mixerRate)}, mixed with other sounds"
+        // The DAC runs at the track's rate, but Android still mixes, so
+        // the bits are not guaranteed to reach it unchanged.
+        o.nativeRate -> "${khz(o.mixerRate)}, the track's own rate; mixed, so not bit-perfect"
         else -> "${khz(o.mixerRate)}, mixed with other sounds"
     }
     return listOf(

@@ -93,7 +93,11 @@ object SpectrumTap {
  * audio-processor chain in float output, so this is where Kyumus can see
  * the samples. It never changes them.
  */
-class TapSink(private val sink: AudioSink) : AudioSink by sink {
+class TapSink(
+    private val sink: AudioSink,
+    /** Called with each new format's rate before the output is set up. */
+    private val beforeConfigure: (sampleRate: Int) -> Unit = {},
+) : AudioSink by sink {
     private var encoding = C.ENCODING_INVALID
     private var channels = 0
     private var playing = false
@@ -106,6 +110,7 @@ class TapSink(private val sink: AudioSink) : AudioSink by sink {
     private var fresh = true
 
     override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
+        beforeConfigure(inputFormat.sampleRate)
         sink.configure(inputFormat, specifiedBufferSize, outputChannels)
         encoding = inputFormat.pcmEncoding
         channels = inputFormat.channelCount

@@ -170,7 +170,12 @@ One line in Body Small with tabular figures. Examples:
 - `FLAC 24/96 · Android mixer 48 kHz · Speaker`
 - `FLAC 16/44.1 · Bluetooth LDAC 96 kHz` (Android reports the codec)
 - `FLAC 24/96 · Cast to Smart TV Pro`
-- (later, with a DAC) `FLAC 24/96 · USB 24/96 · Untouched`
+- `FLAC 24/96 · Android mixer 96 kHz · USB: SMSL USB AUDIO` (a USB DAC at the track's own rate)
+
+**USB DACs: native rate, not bit-perfect.** On Android 14 and later, with a USB DAC attached, Kyumus asks Android to run the DAC's output at each track's own rate, 32-bit (preferred mixer attributes, which need the ordinary `MODIFY_AUDIO_SETTINGS` permission).
+- If the DAC's exact rate isn't offered, Kyumus picks the lowest whole multiple. On the Honor, Android doesn't offer 44.1 kHz, so CD-rate files play at 88.2 kHz.
+- Android still mixes, and the Phase 8 DAC test showed the bits don't reach the DAC unchanged. So the sheet's mixer step says "96 kHz, the track's own rate; mixed, so not bit-perfect", or "Resampled to 88.2 kHz" when the rate differs. The line never says "bit-perfect" or "untouched".
+- Bit-perfect output would need Kyumus to drive the DAC itself over USB, a large project not planned.
 
 When nothing changes the sound, the line shows a small check icon and uses the primary colour. Otherwise it uses the on-surface-variant colour. Tapping the line opens a bottom sheet with the full path, one step per row, worded like the desktop's readout. Processing (equaliser, analogue character, loudness levelling) appears there as its own steps when switched on.
 

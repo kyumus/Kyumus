@@ -41,6 +41,8 @@ data class OutputInfo(
     val float: Boolean = false,
     /** The rate Android's mixer runs at for this output. */
     val mixerRate: Int = 0,
+    /** Whether a USB DAC's mixer follows the track's rate (Android 14+). */
+    val nativeRate: Boolean = false,
     /** Where Android sends it: "Speaker", "Bluetooth: WH-1000XM5" … */
     val device: String? = null,
 )
@@ -59,16 +61,18 @@ object Output {
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private lateinit var audio: AudioManager
+    private lateinit var native: NativeRate
 
     private val devices = object : AudioDeviceCallback() {
-        override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = refreshDevice()
-        override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = refreshDevice()
+        override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = followDac()
+        override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = followDac()
     }
 
     override fun onCreate() {
         super.onCreate()
         audio = getSystemService(AudioManager::class.java)
-        val player = buildPlayer(this)
+        native = NativeRate(this)
+        val player = buildPlayer(this) { rate -> Output.update { it.copy(nativeRate = native.prepare(rate) > 0) } }
         player.addAnalyticsListener(object : AnalyticsListener {
             override fun onAudioDecoderInitialized(t: AnalyticsListener.EventTime, name: String, a: Long, b: Long) =
                 Output.update { it.copy(decoder = name) }
@@ -97,8 +101,15 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controller: MediaSession.ControllerInfo) = session
 
+    /** A DAC came or went: ask again for the playing track's rate. */
+    private fun followDac() {
+        Output.update { it.copy(nativeRate = native.refresh() > 0) }
+        refreshDevice()
+    }
+
     override fun onDestroy() {
         audio.unregisterAudioDeviceCallback(devices)
+        native.clear()
         session?.run {
             player.release()
             release()
@@ -108,7 +119,10 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun refreshDevice() {
-        val mixer = audio.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: 0
+        // With a DAC following the track, the mixer runs at the rate asked
+        // for; otherwise at the primary output's.
+        val mixer = native.refresh().takeIf { it > 0 }
+            ?: audio.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: 0
         val device = if (Build.VERSION.SDK_INT >= 33) {
             val attrs = android.media.AudioAttributes.Builder()
                 .setUsage(android.media.AudioAttributes.USAGE_MEDIA).build()
@@ -121,7 +135,9 @@ class PlaybackService : MediaSessionService() {
 }
 
 private fun deviceName(d: AudioDeviceInfo): String {
-    val product = d.productName?.toString()?.takeIf { it.isNotBlank() && it != Build.MODEL }
+    // USB DACs arrive as "USB-Audio - SMSL USB AUDIO": the ALSA prefix says
+    // nothing the "USB:" before it doesn't.
+    val product = d.productName?.toString()?.removePrefix("USB-Audio - ")?.takeIf { it.isNotBlank() && it != Build.MODEL }
     return when (d.type) {
         AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER_SAFE -> "Speaker"
         AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "Earpiece"
@@ -139,13 +155,13 @@ private fun deviceName(d: AudioDeviceInfo): String {
  * the AIFF reader Media3 lacks, and 32-bit float output so nothing is cut
  * to 16 bits on the way to Android's mixer.
  */
-private fun buildPlayer(context: Context): ExoPlayer {
+private fun buildPlayer(context: Context, beforeConfigure: (Int) -> Unit): ExoPlayer {
     val renderers = object : DefaultRenderersFactory(context) {
         override fun buildAudioSink(
             context: Context,
             enableFloatOutput: Boolean,
             enableAudioTrackPlaybackParams: Boolean,
-        ): AudioSink = TapSink(DefaultAudioSink.Builder(context).setEnableFloatOutput(true).build())
+        ): AudioSink = TapSink(DefaultAudioSink.Builder(context).setEnableFloatOutput(true).build(), beforeConfigure)
 
         override fun buildAudioRenderers(
             context: Context,
