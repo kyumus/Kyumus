@@ -28,6 +28,8 @@ jobs:
 
   android:
     runs-on: ubuntu-latest
+    env:
+      HAS_SIGNING_KEY: ${{ secrets.KYUMUS_KEYSTORE_BASE64 != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -52,3 +54,23 @@ jobs:
         with:
           name: kyumus-android-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
+      # A signed release APK, once the signing key is stored as repository
+      # secrets (KYUMUS_KEYSTORE_BASE64 and the three below); skipped until then.
+      - name: Build the signed release APK
+        if: env.HAS_SIGNING_KEY == 'true'
+        working-directory: android
+        env:
+          KYUMUS_KEYSTORE_BASE64: ${{ secrets.KYUMUS_KEYSTORE_BASE64 }}
+          KYUMUS_KEYSTORE_PASSWORD: ${{ secrets.KYUMUS_KEYSTORE_PASSWORD }}
+          KYUMUS_KEY_ALIAS: ${{ secrets.KYUMUS_KEY_ALIAS }}
+          KYUMUS_KEY_PASSWORD: ${{ secrets.KYUMUS_KEY_PASSWORD }}
+        run: |
+          export KYUMUS_KEYSTORE="$RUNNER_TEMP/kyumus.jks"
+          echo "$KYUMUS_KEYSTORE_BASE64" | base64 -d > "$KYUMUS_KEYSTORE"
+          ./gradlew assembleRelease
+          rm "$KYUMUS_KEYSTORE"
+      - uses: actions/upload-artifact@v4
+        if: env.HAS_SIGNING_KEY == 'true'
+        with:
+          name: kyumus-android-release
+          path: android/app/build/outputs/apk/release/app-release.apk

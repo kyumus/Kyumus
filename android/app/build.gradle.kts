@@ -27,6 +27,27 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
+    // Release signing comes from the environment, so the key never enters
+    // the repository: CI fills these from secrets, and a local release build
+    // can set them by hand. Without them the release APK is left unsigned.
+    val keystore = System.getenv("KYUMUS_KEYSTORE")?.let(::file)?.takeIf { it.exists() }
+    signingConfigs {
+        if (keystore != null) {
+            create("release") {
+                storeFile = keystore
+                storePassword = System.getenv("KYUMUS_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KYUMUS_KEY_ALIAS")
+                keyPassword = System.getenv("KYUMUS_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.findByName("release")
+        }
+    }
+
     buildFeatures { compose = true }
 
     sourceSets {
