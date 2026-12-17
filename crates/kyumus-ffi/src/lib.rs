@@ -122,9 +122,18 @@ pub struct Copy {
 #[derive(uniffi::Record)]
 pub struct AlbumDetail {
     pub album: Album,
+    /// The credited album artists, in credit order, as links to their
+    /// pages. Empty for compilations.
+    pub artists: Vec<Credit>,
     pub genres: Vec<String>,
     /// Best first.
     pub copies: Vec<Copy>,
+}
+
+#[derive(uniffi::Record)]
+pub struct Credit {
+    pub id: i64,
+    pub name: String,
 }
 
 /// An artist, composer, genre or personal tag, with the albums it has.
@@ -542,6 +551,11 @@ impl MusicLibrary {
         };
         Ok(Some(AlbumDetail {
             album: album(d.summary, lib.art_cache()),
+            artists: d
+                .artists
+                .into_iter()
+                .map(|(id, name)| Credit { id, name })
+                .collect(),
             genres: d.genres,
             copies: d
                 .variants

@@ -131,6 +131,26 @@ class PlayerModel(app: Application) : AndroidViewModel(app) {
         c.play()
     }
 
+    /** Puts [t] straight after the playing track; with nothing playing, plays it. */
+    fun playNext(t: Track, album: Album) = insert(t, album, next = true)
+
+    /** Puts [t] at the end of the queue; with nothing playing, plays it. */
+    fun addToQueue(t: Track, album: Album) = insert(t, album, next = false)
+
+    private fun insert(t: Track, album: Album, next: Boolean) {
+        val c = controller ?: return
+        val item = t.toItem(album)
+        if (c.mediaItemCount == 0) {
+            c.setMediaItem(item)
+            c.prepare()
+            c.play()
+            return
+        }
+        // Next in list order; while shuffling, Media3 places it at random,
+        // as the queue sheet says.
+        c.addMediaItem(if (next) c.currentMediaItemIndex + 1 else c.mediaItemCount, item)
+    }
+
     /** Plays the queue's item at player index [index] from the start. */
     fun playAt(index: Int) {
         val c = controller ?: return

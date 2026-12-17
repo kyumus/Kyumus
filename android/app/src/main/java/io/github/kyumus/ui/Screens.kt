@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalSharedTransitionApi::class)
+@file:OptIn(ExperimentalSharedTransitionApi::class, ExperimentalLayoutApi::class)
 
 package io.github.kyumus.ui
 
@@ -82,6 +82,22 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.outlined.LibraryMusic
@@ -121,6 +137,9 @@ import uniffi.kyumus_ffi.Album
 import uniffi.kyumus_ffi.AlbumDetail
 import uniffi.kyumus_ffi.Track
 
+/** Brief messages at the bottom of the screen ("Playing next: …"). */
+val LocalSnackbar = staticCompositionLocalOf<SnackbarHostState?> { null }
+
 /** Covers match the desktop's 8 px radius, at every size. */
 internal val CoverShape = RoundedCornerShape(8.dp)
 
@@ -138,8 +157,13 @@ fun KyumusRoot(model: LibraryModel, player: PlayerModel) {
                 delay(250)
             }
         }
+        val snackbar = remember { SnackbarHostState() }
         SharedTransitionLayout {
-          CompositionLocalProvider(LocalSharedScope provides this, LocalScrolls provides remember { Scrolls() }) {
+          CompositionLocalProvider(
+              LocalSharedScope provides this,
+              LocalScrolls provides remember { Scrolls() },
+              LocalSnackbar provides snackbar,
+          ) {
           BoxWithConstraints(Modifier.fillMaxSize()) {
             // Window size classes: a bar below 600 dp, a rail above it, and
             // from 840 dp an album opens in a pane beside the list.
@@ -171,6 +195,7 @@ fun KyumusRoot(model: LibraryModel, player: PlayerModel) {
                         ) { d ->
                             if (wide) Panes(d, model, player) else Stack(d, model, player)
                         }
+                        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
                     }
                 }
                 // The mini player's cover grows into now playing's, except
@@ -250,7 +275,7 @@ private fun Home(d: Dest, model: LibraryModel, player: PlayerModel, modifier: Mo
 @Composable
 private fun PageView(p: Page, model: LibraryModel, player: PlayerModel, modifier: Modifier) {
     when (p) {
-        is Page.AlbumPage -> AlbumPage(p.detail, player, modifier)
+        is Page.AlbumPage -> AlbumPage(p.detail, player, modifier, model::openPerson)
         is Page.Albums -> AlbumsPage(p, model, modifier)
         is Page.Person -> PersonPage(p, model, modifier)
         is Page.PlaylistPage -> PlaylistPage(p.detail, model, player, modifier)
@@ -314,7 +339,7 @@ private fun Panes(d: Dest, model: LibraryModel, player: PlayerModel) {
         }
         if (album != null) {
             VerticalDivider()
-            AlbumPage(album.detail, player, Modifier.width(420.dp))
+            AlbumPage(album.detail, player, Modifier.width(420.dp), model::openPerson)
         }
     }
 }
@@ -346,8 +371,10 @@ private fun AccessScreen() {
 }
 
 @Composable
-private fun AlbumPage(d: AlbumDetail, player: PlayerModel, modifier: Modifier) {
+private fun AlbumPage(d: AlbumDetail, player: PlayerModel, modifier: Modifier, onArtist: (Long) -> Unit) {
     val playingId = player.current?.mediaId
+    val snackbar = LocalSnackbar.current
+    val scope = rememberCoroutineScope()
     // The copy shown: the one playing, if it is this album; else the best.
     var shown by remember(d.album.id) {
         mutableIntStateOf(d.copies.indexOfFirst { c -> c.tracks.any { it.id.toString() == playingId } }.coerceAtLeast(0))
@@ -364,13 +391,15 @@ private fun AlbumPage(d: AlbumDetail, player: PlayerModel, modifier: Modifier) {
             val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
             LazyColumn(
                 Modifier.fillMaxSize(),
+                // Kept while another destination is shown.
+                state = LocalScrolls.current.list("album-${d.album.id}"),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 16.dp, bottom = 16.dp),
             ) {
                 item {
                     CoverArt(d.album.cover?.path, d.album.cover?.accent?.toInt(), Modifier.widthIn(max = coverMax).fillMaxWidth().sharedCover("cover-${d.album.id}"))
                     Spacer(Modifier.height(16.dp))
                     Text(d.album.title, style = MaterialTheme.typography.headlineMedium)
-                    Text(d.album.artist, style = MaterialTheme.typography.titleMedium)
+                    ArtistLinks(d, onArtist)
                     // With several copies, the quality is on the copies chip.
                     val details = listOfNotNull(
                         d.album.year?.toString(),
@@ -403,20 +432,88 @@ private fun AlbumPage(d: AlbumDetail, player: PlayerModel, modifier: Modifier) {
                         }
                     }
                 }
-                itemsIndexed(copy?.tracks ?: emptyList(), key = { _, t -> t.id }) { i, t ->
-                    TrackRow(t, playing = t.id.toString() == playingId) { player.playAlbum(d, copy = shown, start = i) }
+                val tracks = copy?.tracks ?: emptyList()
+                // A track with no disc number goes with disc 1, as tags often
+                // leave it out there; headers only when there are discs.
+                val multiDisc = tracks.map { it.disc ?: 1u }.distinct().size > 1
+                val classical = d.genres.any { g -> g.lowercase().let { "classical" in it || "classique" in it } }
+                tracks.forEachIndexed { i, t ->
+                    val disc = t.disc ?: 1u
+                    if (multiDisc && (i == 0 || (tracks[i - 1].disc ?: 1u) != disc)) {
+                        item(key = "disc-$disc") {
+                            Text(
+                                "Disc $disc",
+                                Modifier.padding(start = 4.dp, top = if (i == 0) 0.dp else 16.dp, bottom = 4.dp).semantics { heading() },
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                    item(key = t.id) {
+                        // As on the desktop: a guest artist, and on classical
+                        // albums the composer, under the title.
+                        val credit = listOfNotNull(
+                            t.artist.takeIf { it.isNotBlank() && it != d.album.artist },
+                            t.composer?.takeIf { classical },
+                        ).joinToString(" · ")
+                        TrackRow(
+                            t,
+                            credit,
+                            playing = t.id.toString() == playingId,
+                            onPlayNext = {
+                                player.playNext(t, d.album)
+                                scope.launch { snackbar?.showSnackbar("Playing next: ${t.title}") }
+                            },
+                            onAddToQueue = {
+                                player.addToQueue(t, d.album)
+                                scope.launch { snackbar?.showSnackbar("Added to queue: ${t.title}") }
+                            },
+                        ) { player.playAlbum(d, copy = shown, start = i) }
+                    }
                 }
             }
         }
     }
 }
 
+/** The album artists, each opening their page, as the desktop's links do. */
 @Composable
-private fun TrackRow(t: Track, playing: Boolean, onClick: () -> Unit) {
+private fun ArtistLinks(d: AlbumDetail, onArtist: (Long) -> Unit) {
+    val style = MaterialTheme.typography.titleMedium
+    if (d.artists.isEmpty()) {
+        // A compilation: "Various Artists" leads nowhere.
+        Text(d.album.artist, style = style)
+        return
+    }
+    FlowRow(verticalArrangement = Arrangement.Center) {
+        d.artists.forEachIndexed { i, a ->
+            if (i > 0) Text(" · ", style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                a.name,
+                Modifier
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable(onClickLabel = "Go to ${a.name}", role = Role.Button) { onArtist(a.id) }
+                    .heightIn(min = 32.dp)
+                    .wrapContentHeight(Alignment.CenterVertically),
+                style = style,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrackRow(
+    t: Track,
+    credit: String,
+    playing: Boolean,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onClick: () -> Unit,
+) {
     val colour = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     Row(
         Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClick = onClick).heightIn(min = 48.dp)
-            .padding(vertical = 10.dp, horizontal = 4.dp),
+            .padding(start = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -425,19 +522,48 @@ private fun TrackRow(t: Track, playing: Boolean, onClick: () -> Unit) {
             style = MaterialTheme.typography.bodyMedium.merge(Tabular),
             color = if (playing) colour else MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Text(
-            t.title,
-            Modifier.weight(1f),
-            color = colour,
-            fontWeight = if (playing) FontWeight.SemiBold else null,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                t.title,
+                color = colour,
+                fontWeight = if (playing) FontWeight.SemiBold else null,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (credit.isNotEmpty()) {
+                Text(
+                    credit,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
         Text(
             formatDuration(t.durationMs),
+            Modifier.padding(start = 8.dp),
             style = MaterialTheme.typography.bodyMedium.merge(Tabular),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        var menu by remember { mutableStateOf(false) }
+        Box {
+            IconButton(onClick = { menu = true }) {
+                Icon(Icons.Rounded.MoreVert, "More for ${t.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(
+                    text = { Text("Play next") },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null) },
+                    onClick = { menu = false; onPlayNext() },
+                )
+                DropdownMenuItem(
+                    text = { Text("Add to queue") },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
+                    onClick = { menu = false; onAddToQueue() },
+                )
+            }
+        }
     }
 }
 

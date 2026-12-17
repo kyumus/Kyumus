@@ -111,7 +111,8 @@ The rule that keeps this coherent: **the wallpaper's colours are for the app; th
 
 **Album page** (it opens over Library, and predictive Back returns to the grid):
 1. The cover, full width with 16 dp margins, square.
-2. Title, artist (tappable), and the line *year · format · genre*.
+2. Title, the album artists, and the line *year · format · genre*.
+   - Each credited artist is a link to their page, as on the desktop; a compilation's "Various Artists" is plain text.
 3. A **Play** button (filled) and a **Shuffle** button (tonal) side by side.
    - When several copies exist, a chip above them names the copy shown, e.g. "FLAC 24/96 · 2 copies", and the quality leaves the metadata line.
    - Tapping it opens a "Copies" sheet in the album's colours, best first, marked "Best". Each copy shows its tracks, length and folder.
@@ -119,9 +120,12 @@ The rule that keeps this coherent: **the wallpaper's colours are for the app; th
    - The page opens on the copy that is playing if it's this album, otherwise on the best, as the desktop's "Copies" switch does.
 4. The track list:
    - Each row shows the number, title, then the duration aligned right.
-   - Multi-disc albums get "Disc 1" headers.
+   - Under the title, as on the desktop: the track's artist when it differs from the album's (a guest), and on classical albums the composer.
+   - Multi-disc albums get "Disc 1" headers. A track with no disc number goes with disc 1.
    - On classical albums, works group their movements under the work name.
-   - A track's overflow menu offers: Play next, Add to queue, Add to playlist, Favourite.
+   - A track's overflow menu offers **Play next** and **Add to queue**, each confirmed by a snackbar ("Playing next: …"). With nothing playing, either one plays the track.
+   - Add to playlist and Favourite join the menu once playlists can be edited on the phone, which waits for sync (Phase 13).
+   - The page keeps its scroll position while another destination is shown.
 5. Lyrics and spectrum do not appear here: they belong to now playing.
 
 **Mini player**:
