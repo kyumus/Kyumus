@@ -68,6 +68,8 @@ import kotlinx.coroutines.launch
 import uniffi.kyumus_ffi.Album
 import uniffi.kyumus_ffi.Category
 import uniffi.kyumus_ffi.Cover
+import uniffi.kyumus_ffi.ScanPhase
+import uniffi.kyumus_ffi.ScanProgress
 
 /**
  * Where each list and grid was scrolled to, kept while a page opens over
@@ -155,7 +157,17 @@ internal fun LibraryHome(model: LibraryModel, player: PlayerModel, modifier: Mod
                 FilterChip(selected = model.shelf == s, onClick = { model.choose(s) }, label = { Text(s.label) })
             }
         }
-        if (model.scanning) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp))
+        // Only scans long enough to notice show, as on the desktop, so the
+        // quick check at every launch doesn't flash a bar.
+        var showScan by remember { mutableStateOf(false) }
+        LaunchedEffect(model.scanning) {
+            showScan = false
+            if (model.scanning) {
+                kotlinx.coroutines.delay(500)
+                showScan = true
+            }
+        }
+        if (model.scanning && showScan) ScanBar(model.progress)
         model.error?.let { Text("Scan failed: $it", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
         when (val s = model.shelf) {
             Shelf.Albums -> {
@@ -197,6 +209,34 @@ private fun <T> SortMenu(label: String, orders: List<T>, current: T, name: (T) -
                     modifier = Modifier.semantics { this.selected = selected },
                 )
             }
+        }
+    }
+}
+
+/** Under the chips while a scan runs: the desktop's wording, and a bar. */
+@Composable
+private fun ScanBar(p: ScanProgress?) {
+    val what = when (p?.phase) {
+        null, ScanPhase.WALKING -> "Finding music"
+        ScanPhase.READING -> "Reading tags"
+        ScanPhase.WRITING -> "Updating library"
+        ScanPhase.ARTWORK -> "Caching covers"
+    }
+    val numbers = java.text.NumberFormat.getIntegerInstance()
+    val total = p?.total ?: 0uL
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp)) {
+        Text(
+            if (total > 0uL) "$what · ${numbers.format(p!!.done.toLong())} of ${numbers.format(total.toLong())}" else what,
+            style = MaterialTheme.typography.bodySmall.merge(Tabular),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (total > 0uL) {
+            LinearProgressIndicator(
+                progress = { (p!!.done.toFloat() / total.toFloat()).coerceIn(0f, 1f) },
+                Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            )
+        } else {
+            LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
         }
     }
 }

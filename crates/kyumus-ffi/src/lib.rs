@@ -51,6 +51,27 @@ pub struct ScanSummary {
     pub removed: u64,
 }
 
+/// What a scan is doing, as the desktop words it.
+#[derive(uniffi::Enum, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ScanPhase {
+    /// Finding music.
+    Walking,
+    /// Reading tags.
+    Reading,
+    /// Updating the library.
+    Writing,
+    /// Caching covers.
+    Artwork,
+}
+
+#[derive(uniffi::Record, Clone, Copy, Debug)]
+pub struct ScanProgress {
+    pub phase: ScanPhase,
+    pub done: u64,
+    /// 0 while the total isn't known yet.
+    pub total: u64,
+}
+
 #[derive(uniffi::Record)]
 pub struct Cover {
     /// The cached square cover, 512 px.
@@ -208,6 +229,10 @@ pub struct SearchHit {
 #[derive(uniffi::Object)]
 pub struct MusicLibrary {
     inner: Mutex<kyumus_library::Library>,
+    db: PathBuf,
+    covers: PathBuf,
+    /// The running scan's progress, if one is running.
+    progress: Mutex<Option<ScanProgress>>,
 }
 
 #[uniffi::export]
@@ -218,9 +243,14 @@ impl MusicLibrary {
     pub fn open(data_dir: String, cache_dir: String) -> Result<Arc<Self>> {
         let data = PathBuf::from(data_dir);
         std::fs::create_dir_all(&data).map_err(|e| KyumusError::Library(e.to_string()))?;
-        let lib = kyumus_library::Library::open(&data.join("library.db"), Path::new(&cache_dir))?;
+        let db = data.join("library.db");
+        let covers = PathBuf::from(cache_dir);
+        let lib = kyumus_library::Library::open(&db, &covers)?;
         Ok(Arc::new(Self {
             inner: Mutex::new(lib),
+            db,
+            covers,
+            progress: Mutex::new(None),
         }))
     }
 
@@ -240,14 +270,38 @@ impl MusicLibrary {
 
     /// Reads new and changed files in every folder and drops missing ones.
     /// Blocks: call it off the main thread.
+    /// Scans the music folders. It runs on its own connection to the
+    /// index, as the desktop's scan does, so browsing and search carry on
+    /// meanwhile; [`Self::scan_progress`] says how far it has got.
     pub fn scan(&self) -> Result<ScanSummary> {
-        let report = self.lock().scan(&|_| {})?;
+        use kyumus_library::Phase;
+        let mut scanner = kyumus_library::Library::open(&self.db, &self.covers)?;
+        let report = scanner.scan(&|p| {
+            let phase = match p.phase {
+                Phase::Walking => ScanPhase::Walking,
+                Phase::Reading => ScanPhase::Reading,
+                Phase::Writing => ScanPhase::Writing,
+                Phase::Artwork => ScanPhase::Artwork,
+            };
+            *self.progress_slot() = Some(ScanProgress {
+                phase,
+                done: p.done as u64,
+                total: p.total as u64,
+            });
+        });
+        *self.progress_slot() = None;
+        let report = report?;
         Ok(ScanSummary {
             files: report.files as u64,
             added: report.added as u64,
             updated: report.updated as u64,
             removed: report.removed as u64,
         })
+    }
+
+    /// How far the running scan has got, or nothing between scans.
+    pub fn scan_progress(&self) -> Option<ScanProgress> {
+        *self.progress_slot()
     }
 
     pub fn album_count(&self) -> Result<u64> {
@@ -534,6 +588,10 @@ impl MusicLibrary {
     fn lock(&self) -> MutexGuard<'_, kyumus_library::Library> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
+
+    fn progress_slot(&self) -> MutexGuard<'_, Option<ScanProgress>> {
+        self.progress.lock().unwrap_or_else(|e| e.into_inner())
+    }
 }
 
 fn rgb([r, g, b]: [u8; 3]) -> u32 {
@@ -648,6 +706,8 @@ mod tests {
         assert!(lib.add_folder(music.display().to_string()).unwrap());
         assert_eq!(lib.folders().unwrap().len(), 1);
         assert_eq!(lib.scan().unwrap().files, 0);
+        // Progress is cleared once a scan ends.
+        assert!(lib.scan_progress().is_none());
         assert_eq!(lib.album_count().unwrap(), 0);
         assert!(lib.albums(AlbumSort::Artist, 10, 0).unwrap().is_empty());
         assert!(lib.artists(false).unwrap().is_empty());

@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
@@ -122,7 +123,7 @@ internal fun SearchHome(model: LibraryModel, player: PlayerModel, modifier: Modi
 private fun Hit(h: SearchHit, playing: Boolean, onClick: () -> Unit) {
     val person = h.kind == SearchKind.ARTIST
     ListRow(
-        { Thumb(h.cover, 48.dp, round = person, icon = if (person) Icons.Rounded.Person else Icons.Rounded.Search) },
+        { Thumb(h.cover, 48.dp, round = person, icon = if (person) Icons.Rounded.Person else Icons.Rounded.MusicNote) },
         h.label,
         h.detail,
         highlighted = playing,

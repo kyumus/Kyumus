@@ -24,6 +24,7 @@ import uniffi.kyumus_ffi.ListTrack
 import uniffi.kyumus_ffi.PlayableTrack
 import uniffi.kyumus_ffi.Playlist
 import uniffi.kyumus_ffi.PlaylistDetail
+import uniffi.kyumus_ffi.ScanProgress
 import uniffi.kyumus_ffi.SearchHit
 import java.io.File
 
@@ -71,6 +72,10 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     var hasAccess by mutableStateOf(Environment.isExternalStorageManager())
         private set
     var scanning by mutableStateOf(false)
+        private set
+
+    /** How far the running scan has got; null between scans. */
+    var progress by mutableStateOf<ScanProgress?>(null)
         private set
     var error by mutableStateOf<String?>(null)
         private set
@@ -153,16 +158,26 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             scanning = true
             error = null
+            // The scan runs on its own connection; ask how it's going.
+            val watch = launch {
+                while (true) {
+                    progress = io { library.scanProgress() }
+                    delay(250)
+                }
+            }
             try {
                 io {
                     val music = File(Environment.getExternalStorageDirectory(), Environment.DIRECTORY_MUSIC)
                     library.addFolder(music.path)
-                    library.scan()
+                    val r = library.scan()
+                    android.util.Log.i("Kyumus", "Scan: ${r.files} files, ${r.added} added, ${r.updated} updated, ${r.removed} removed")
                 }
                 reload()
             } catch (e: Exception) {
                 error = e.message
             } finally {
+                watch.cancel()
+                progress = null
                 scanning = false
             }
         }

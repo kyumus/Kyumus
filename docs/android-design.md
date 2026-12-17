@@ -87,7 +87,9 @@ The rule that keeps this coherent: **the wallpaper's colours are for the app; th
   - Composers group by work, as the desktop does.
   - With none, the list says where they come from: the Composer or Genre tags, or for personal tags, the desktop once sync arrives.
 - **Tracks** is a long list: title, then *artist · album*, and the length. Tapping a track plays on through the list from it, in the order shown, up to 200 tracks.
-- **Scanning** shows a linear progress indicator under the app bar with "Scanning, 1,240 files". Scanning never blocks browsing.
+- **Scanning** shows a line under the chips in the desktop's words, "Reading tags · 340 of 1,240", over a progress bar. The other steps ("Finding music", "Updating library", "Caching covers") have no count, so their bar runs without one.
+  - It appears only once a scan has run for half a second, so the quick check at every launch doesn't flash a bar.
+  - Scanning never blocks browsing: it runs on its own connection to the index, as the desktop's does.
 
 **Playlists**
 - The playlists, each with a queue icon (a sparkle for smart playlists) and its track count.
