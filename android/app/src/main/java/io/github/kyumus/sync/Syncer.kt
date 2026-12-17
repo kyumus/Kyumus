@@ -33,6 +33,7 @@ import uniffi.kyumus_ffi.PairedComputer
 import uniffi.kyumus_ffi.PhoneSync
 import uniffi.kyumus_ffi.SyncListener
 import uniffi.kyumus_ffi.SyncProgress
+import uniffi.kyumus_ffi.SyncResult
 import java.io.File
 
 /** Where syncing with the computer stands, for Settings. */
@@ -54,8 +55,9 @@ sealed interface SyncStatus {
  * Syncs with the paired computer while Kyumus is open, or (with [background]
  * on) while music plays: a sync, then a wait on the same connection until
  * the computer has more, then again. Otherwise, with [background] on,
- * [SyncWorker] syncs once every so often on Wi-Fi. Music arrives in
- * Music/Kyumus; [arrived] says when to rescan.
+ * [SyncWorker] syncs once every so often on Wi-Fi. Plugged into the
+ * computer, [CableService] syncs by cable instead ([cable]). Music arrives
+ * in Music/Kyumus; [arrived] says when to rescan.
  */
 class Syncer(private val context: Context, private val library: () -> MusicLibrary) {
     /** Where music from the computer goes. */
@@ -64,6 +66,19 @@ class Syncer(private val context: Context, private val library: () -> MusicLibra
     private val sync: PhoneSync by lazy {
         PhoneSync(File(context.filesDir, "sync").path, folder.path, deviceName())
     }
+
+    /** The cable's own, so the network's doesn't take its connection. */
+    private val cableSync: PhoneSync by lazy {
+        PhoneSync(File(context.filesDir, "sync").path, folder.path, deviceName())
+    }
+
+    /** Plugged into the computer, with Kyumus using the cable. */
+    private val _byCable = MutableStateFlow(false)
+    val byCable: StateFlow<Boolean> = _byCable
+
+    /** The cable in use, so Forget can end its session. */
+    @Volatile
+    private var cableLink: AccessoryLink? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var loop: Job? = null
 
@@ -113,6 +128,15 @@ class Syncer(private val context: Context, private val library: () -> MusicLibra
 
     fun isPairingCode(text: String) = sync.isPairingCode(text)
 
+    /** The paired computer, read now (for [CableService], which may start before [computer] is). */
+    fun pairedComputer(): PairedComputer? = sync.computer()
+
+    /** Whether the computer on the cable, which gave [serial], is the paired one. */
+    fun isPairedComputer(serial: String?) = serial != null && sync.isPairedComputer(serial)
+
+    /** Whether music can be written to Music/Kyumus ("All files access"). */
+    fun canWrite() = Environment.isExternalStorageManager()
+
     /** Whether Kyumus may reach the computer on the home network. */
     fun hasLocalNetwork(): Boolean =
         Build.VERSION.SDK_INT < 37 ||
@@ -140,6 +164,7 @@ class Syncer(private val context: Context, private val library: () -> MusicLibra
     }
 
     fun forget() {
+        cableLink?.close()
         stop()
         scope.launch {
             sync.forget()
@@ -219,18 +244,69 @@ class Syncer(private val context: Context, private val library: () -> MusicLibra
     }
 
     /** A sync, noting when it ended and whether music came or went. */
-    private fun syncBlocking() {
-        val result = sync.sync(library(), StatFs(folder.parentFile!!.path).availableBytes.toULong(), Listener())
+    private fun syncBlocking() =
+        synced(sync.sync(library(), freeBytes(), Listener()))
+
+    private fun freeBytes() = StatFs(folder.parentFile!!.path).availableBytes.toULong()
+
+    private fun synced(result: SyncResult) {
         val now = System.currentTimeMillis()
         _lastSynced.value = now
         prefs.edit().putLong("last-synced", now).apply()
         if (result.added > 0u || result.removed > 0u) _arrived.tryEmit(Unit)
     }
 
+    /**
+     * Plugged into the paired computer: syncs by cable until it is
+     * unplugged (or Kyumus on the computer stays away). Meanwhile the
+     * network isn't used.
+     */
+    suspend fun cable(link: AccessoryLink) {
+        if (_computer.value == null) _computer.value = sync.computer()
+        _byCable.value = true
+        cableLink = link
+        stop()
+        var pause = 2_000L
+        try {
+            while (currentCoroutineContext().isActive && !link.closed && sync.computer() != null) {
+                _status.value = SyncStatus.Connecting
+                try {
+                    syncing.withLock { synced(cableSync.syncByCable(library(), freeBytes(), Listener(), link)) }
+                    pause = 2_000L
+                    _status.value = SyncStatus.UpToDate
+                    // Until the computer has more, or the cable goes quiet
+                    // (Kyumus there closed): then a new sync, which waits
+                    // until it is back.
+                    cableSync.waitForChanges()
+                } catch (e: KyumusException) {
+                    if (link.closed) break
+                    _status.value = SyncStatus.Failed(e.message ?: "Sync failed")
+                    delay(pause)
+                    pause = (pause * 2).coerceAtMost(30_000L)
+                }
+            }
+        } finally {
+            cableSync.cancel()
+            cableLink = null
+            _byCable.value = false
+            if (sync.computer() == null) {
+                _status.value = SyncStatus.NotPaired
+            } else if (_status.value !is SyncStatus.Failed) {
+                _status.value = SyncStatus.Idle
+            }
+            if (wanted()) start()
+        }
+    }
+
     /** While Kyumus is on screen: sync, and keep listening for more. */
     fun start() {
-        // Without "All files access" nothing can be written to Music.
-        if (loop?.isActive == true || _computer.value == null || !Environment.isExternalStorageManager()) return
+        // Without "All files access" nothing can be written to Music. By
+        // cable, the cable is used instead.
+        if (loop?.isActive == true || _computer.value == null || !Environment.isExternalStorageManager() ||
+            _byCable.value
+        ) {
+            return
+        }
         if (!hasLocalNetwork()) {
             _status.value = SyncStatus.NeedsPermission
             return
@@ -242,7 +318,8 @@ class Syncer(private val context: Context, private val library: () -> MusicLibra
         loop?.cancel()
         loop = null
         sync.cancel()
-        if (_computer.value != null && _status.value !is SyncStatus.Failed &&
+        // By cable, the status is the cable's.
+        if (_computer.value != null && !_byCable.value && _status.value !is SyncStatus.Failed &&
             _status.value != SyncStatus.NeedsPermission
         ) {
             _status.value = SyncStatus.Idle

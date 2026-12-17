@@ -51,6 +51,7 @@ internal fun ComputerSection(model: io.github.kyumus.LibraryModel) {
     val status by syncer.status.collectAsState()
     val lastSynced by syncer.lastSynced.collectAsState()
     val background by syncer.background.collectAsState()
+    val cable by syncer.byCable.collectAsState()
     var notACode by remember { mutableStateOf(false) }
     var forgetting by remember { mutableStateOf(false) }
     // Android 17 on: the local network needs permission. A code waits for
@@ -104,7 +105,8 @@ internal fun ComputerSection(model: io.github.kyumus.LibraryModel) {
     val c = computer
     if (c == null) {
         Explanation(
-            "Pair with Kyumus on your computer to get albums and playlists from it over your home network. " +
+            "Pair with Kyumus on your computer to get albums and playlists from it over your home network, " +
+                "or by USB cable. " +
                 "Plays, favourites and playlists made here go back to it.",
         )
         if (status is SyncStatus.Pairing) {
@@ -135,7 +137,7 @@ internal fun ComputerSection(model: io.github.kyumus.LibraryModel) {
             headlineContent = { Text(c.name) },
             supportingContent = {
                 Column {
-                    Text(statusText(context, s, lastSynced))
+                    Text(statusText(context, s, lastSynced, cable))
                     if (s is SyncStatus.Syncing) {
                         val p = s.progress
                         val fraction = p?.takeIf { it.bytesTotal > 0u }
@@ -165,7 +167,8 @@ internal fun ComputerSection(model: io.github.kyumus.LibraryModel) {
         ) {
             OutlinedButton(
                 onClick = { syncer.syncNow() },
-                enabled = s !is SyncStatus.Syncing && s !is SyncStatus.Connecting,
+                // By cable, what's sent arrives at once anyway.
+                enabled = !cable && s !is SyncStatus.Syncing && s !is SyncStatus.Connecting,
             ) { Text("Sync Now") }
             TextButton(onClick = { forgetting = true }) { Text("Forget") }
         }
@@ -176,6 +179,10 @@ internal fun ComputerSection(model: io.github.kyumus.LibraryModel) {
             } else {
                 "Kyumus syncs only while it's open."
             },
+        )
+        Explanation(
+            "Plugged into ${c.name} with a USB cable, Kyumus syncs by cable: faster, and without Wi-Fi. " +
+                "The first time, Android asks whether to open Kyumus: make it the default, then OK.",
         )
         Explanation("Music from ${c.name} goes in ${syncer.folder.path.substringAfterLast("/0/")}.")
     }
@@ -234,7 +241,8 @@ internal fun ComputerSection(model: io.github.kyumus.LibraryModel) {
     }
 }
 
-private fun statusText(context: android.content.Context, s: SyncStatus, lastSynced: Long): String {
+private fun statusText(context: android.content.Context, s: SyncStatus, lastSynced: Long, cable: Boolean): String {
+    val by = if (cable) " by cable" else ""
     val last = if (lastSynced > 0) {
         "last synced " + DateUtils.getRelativeTimeSpanString(lastSynced, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
             .toString().replaceFirstChar { it.lowercase() }
@@ -242,14 +250,14 @@ private fun statusText(context: android.content.Context, s: SyncStatus, lastSync
         null
     }
     return when (s) {
-        SyncStatus.Connecting -> "Connecting…"
+        SyncStatus.Connecting -> "Connecting$by…"
         is SyncStatus.Syncing -> s.progress?.takeIf { it.filesTotal > 0u }?.let {
             val n = minOf(it.filesDone + 1u, it.filesTotal)
-            "Syncing · $n of ${it.filesTotal} · " +
+            "Syncing$by · $n of ${it.filesTotal} · " +
                 "${Formatter.formatShortFileSize(context, it.bytesDone.toLong())} of " +
                 Formatter.formatShortFileSize(context, it.bytesTotal.toLong())
-        } ?: "Syncing…"
-        SyncStatus.UpToDate -> "Connected · up to date"
+        } ?: "Syncing$by…"
+        SyncStatus.UpToDate -> "Connected$by · up to date"
         SyncStatus.NotOnWifi -> "Waiting for Wi-Fi" + (last?.let { " · $it" } ?: "")
         SyncStatus.NeedsPermission -> "Not allowed onto the local network"
         is SyncStatus.Failed -> s.message

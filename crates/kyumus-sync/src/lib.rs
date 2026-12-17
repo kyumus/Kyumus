@@ -14,11 +14,14 @@
 //! - [`merge`]: playlists edited on both sides.
 //! - [`folder`]: the phone's synced files, kept in its Music folder.
 //! - [`session`]: one sync, from each end.
+//! - [`cable`]: starting each session on a cable cleanly.
 //! - `library` (feature `library`): both ends over the Kyumus library.
 //! - `copies` (feature `library`): smaller copies, made before sending.
 //! - `network` (feature `network`): finding each other on the home network.
+//! - `usb` (feature `usb`): cable sync, from the desktop.
 //! - `server` (feature `server`): the desktop's sync server.
 
+pub mod cable;
 #[cfg(feature = "library")]
 pub mod copies;
 pub mod folder;
@@ -35,6 +38,8 @@ pub mod paths;
 pub mod server;
 pub mod session;
 pub mod tls;
+#[cfg(feature = "usb")]
+pub mod usb;
 pub mod wire;
 
 pub use identity::{DeviceId, Identity};

@@ -286,6 +286,12 @@ CREATE TABLE sync_copies (
 );
 ";
 
+/// Cable sync: the USB serial number of each phone that has synced by
+/// cable, so plugging it in is enough from then on.
+const V12: &str = "
+ALTER TABLE sync_phones ADD COLUMN usb_serial TEXT;
+";
+
 pub fn migrations() -> Migrations<'static> {
     Migrations::new(vec![
         M::up(V1),
@@ -300,6 +306,7 @@ pub fn migrations() -> Migrations<'static> {
         M::up(V9),
         M::up(V10),
         M::up(V11),
+        M::up(V12),
     ])
 }
 

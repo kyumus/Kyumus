@@ -2,7 +2,7 @@
 
 How the Kyumus desktop and a phone sync, as built in `crates/kyumus-sync`. The plan this follows is in [v2-plan.md](v2-plan.md#sync-design); the code's module docs give the detail.
 
-Status: the protocol, pairing, manifest, merge rules and the phone's folder are built and tested end to end (`cargo test -p kyumus-sync --features library`, no phone needed). With the `library` feature, both ends run over the Kyumus library: the desktop's sync entries, sync IDs and per-phone playlist base (schema V10), and the phone's outbox of plays and favourites. The desktop's server (feature `server`) and its screens are built: pairing in Preferences → Phones, "Keep on <phone>" in album, track and playlist menus, and the Phone page with each phone's copies setting. The phone's side is in `kyumus-ffi` (`PhoneSync`), with Settings → Computer in the app. A phone pairs by scanning the code in Kyumus, or with its camera app, which opens the `kyumus://pair` link in Kyumus (it asks first). While Kyumus is open on Wi-Fi it syncs, then waits on the connection; a play or favourite syncs again half a minute later. With "Sync in the background" on (the default) it does the same while music plays, and otherwise syncs once every 15 minutes or so on Wi-Fi (WorkManager, with the battery not low). `cargo run -p kyumus-sync --features server --example serve -- DATA_DIR MUSIC` serves a phone without the desktop app.
+Status: the protocol, pairing, manifest, merge rules and the phone's folder are built and tested end to end (`cargo test -p kyumus-sync --features library`, no phone needed). With the `library` feature, both ends run over the Kyumus library: the desktop's sync entries, sync IDs and per-phone playlist base (schema V10), and the phone's outbox of plays and favourites. The desktop's server (feature `server`) and its screens are built: pairing in Preferences → Phones, "Keep on <phone>" in album, track and playlist menus, and the Phone page with each phone's copies setting. The phone's side is in `kyumus-ffi` (`PhoneSync`), with Settings → Computer in the app. A phone pairs by scanning the code in Kyumus, or with its camera app, which opens the `kyumus://pair` link in Kyumus (it asks first). While Kyumus is open on Wi-Fi it syncs, then waits on the connection; a play or favourite syncs again half a minute later. With "Sync in the background" on (the default) it does the same while music plays, and otherwise syncs once every 15 minutes or so on Wi-Fi (WorkManager, with the battery not low). Plugged into the computer by USB, the phone syncs by cable instead (accessory mode; see "By cable"). `cargo run -p kyumus-sync --features server --example serve -- DATA_DIR MUSIC` serves a phone without the desktop app, by cable too.
 
 ## Who is who
 
@@ -27,11 +27,23 @@ From then on, the phone pins the desktop's ID and the desktop accepts only paire
 
 ## The connection
 
-TLS 1.3 over any byte stream: TCP on the home network, or the USB accessory link later. Both sides present certificates.
+TLS 1.3 over any byte stream: TCP on the home network, or the USB cable (see below). Both sides present certificates.
 
 Frames are a 4-byte big-endian length, a kind byte, then the body:
 - kind 0 is a JSON message tagged by `type`;
 - kind 1 is a piece of file data, 256 KiB at most.
+
+## By cable
+
+The desktop watches for phones plugged in by USB (once a second, from the device list, without opening anything).
+
+- **Which phones.** Only a paired phone is touched: one whose USB serial number is the one it had when it last synced by cable, or whose USB product name (or maker and product) is its name as paired. Android names a phone after its model unless the user renames it, so the first time usually matches by name. Other devices (drives, DACs, keyboards, other phones) are never opened.
+- **Accessory mode.** The desktop sends Android's accessory requests (AOA): manufacturer "Kyumus", model "Kyumus Sync", description "Kyumus on <computer>", URI `https://kyumus.app/`, and as serial number its own device ID. The phone comes back as Google's accessory device (`18d1:2d00`, or `2d01` with USB debugging). Kyumus's accessory filter matches; the phone checks the serial number against its paired computer before using the cable. While in accessory mode the phone isn't a USB drive. A phone switched back by hand (to file transfer, say) is left alone until it has been unplugged for a few seconds.
+- **Sessions.** Each sync is a session on the cable, as each is a connection on the network. After a sync the phone waits on the cable for `changed`, and syncs again on the same cable.
+- **A clean start.** Unlike a new TCP connection, a cable may still carry bytes of an earlier session (Kyumus on the phone restarted, or an attempt broke off). So each session starts with a hello before TLS: the phone sends `KYUMUS-CABLE-1 <32 hex digits>\n` with a fresh nonce, and skips everything it reads until that same line comes back. The desktop skips everything until a hello line, and sends back the last one it has.
+- **Who went away.** Nothing on a cable says the other end has gone. A waiting phone answers each `ping` with `pong`. If the desktop reads anything else (a new hello: Kyumus on the phone started over), the old session ends and the hello starts the next. If the phone hears nothing for 75 seconds (two pings missed: Kyumus on the computer closed or restarted), it starts a new session, which waits until the desktop is back.
+- **Speed.** On the Honor's USB 2 port, a 28 MB album went across in 1.7 seconds (about 17 MB/s, with TLS, the phone's hash checks and its storage writes), against about 4 seconds on Wi-Fi.
+- **Permissions.** The desktop needs access to the phone's USB device. Most systems give it to the logged-in user through the phone's udev rules; the Flatpak's `--device=all` lets it through. Without access, the Phone page says so.
 
 ## A sync
 
@@ -47,7 +59,7 @@ Frames are a 4-byte big-endian length, a kind byte, then the body:
 
 Steps 5 and 6 repeat for each file.
 
-After `finished`, the phone may send `wait` to stay connected. The desktop then sends `ping` every 30 seconds, and `changed` when something is sent to that phone or taken off it. The phone then syncs again on a new connection. A connection silent for two minutes is closed.
+After `finished`, the phone may send `wait` to stay connected. The desktop then sends `ping` every 30 seconds, which the phone answers with `pong`, and `changed` when something is sent to that phone or taken off it. Anything but a `pong` ends the wait: over a cable, that is how the desktop learns that Kyumus on the phone started over. The phone then syncs again on a new connection. A connection silent for two minutes is closed.
 
 A phone syncs once at a time: a second connection from it while it syncs is refused.
 

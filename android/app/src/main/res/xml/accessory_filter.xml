@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the desktop sends when it asks the phone to switch to accessory
+     mode (kyumus-sync's usb.rs): Android then offers Kyumus. -->
+<resources>
+    <usb-accessory manufacturer="Kyumus" model="Kyumus Sync" />
+</resources>

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kyumus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 18:34+0000\n"
+"POT-Creation-Date: 2026-12-17 19:52+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -127,7 +127,7 @@ msgid ""
 "effect at once, so you can compare."
 msgstr ""
 
-#: crates/kyumus-gtk/src/prefs.rs:153 crates/kyumus-gtk/src/pages/album.rs:409
+#: crates/kyumus-gtk/src/prefs.rs:153 crates/kyumus-gtk/src/pages/album.rs:412
 msgid "Pre-emphasis"
 msgstr ""
 
@@ -219,7 +219,7 @@ msgid "All"
 msgstr ""
 
 #: crates/kyumus-gtk/src/pages/albums.rs:27
-#: crates/kyumus-gtk/src/pages/album.rs:428
+#: crates/kyumus-gtk/src/pages/album.rs:431
 #: crates/kyumus-gtk/src/pages/playlists.rs:1123
 msgid "Hi-Res"
 msgstr ""
@@ -339,101 +339,101 @@ msgstr ""
 msgid "Open Folder"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:199
-#: crates/kyumus-gtk/src/phone_ui.rs:707 crates/kyumus-gtk/src/phone_ui.rs:756
+#: crates/kyumus-gtk/src/pages/album.rs:202
+#: crates/kyumus-gtk/src/phone_ui.rs:733 crates/kyumus-gtk/src/phone_ui.rs:784
 msgid "Copies"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:227
+#: crates/kyumus-gtk/src/pages/album.rs:230
 #, rust-format
 msgid "Could not open the folder: {e}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:388
+#: crates/kyumus-gtk/src/pages/album.rs:391
 msgid "·"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:413
+#: crates/kyumus-gtk/src/pages/album.rs:416
 msgid ""
 "Mastered with pre-emphasis. Preferences → Playback can undo it while playing."
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:461
-#: crates/kyumus-gtk/src/pages/album.rs:902
+#: crates/kyumus-gtk/src/pages/album.rs:464
+#: crates/kyumus-gtk/src/pages/album.rs:905
 #: crates/kyumus-gtk/src/pages/playlists.rs:264
 #: crates/kyumus-gtk/src/pages/playlists.rs:268
 msgid "Play"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:471
+#: crates/kyumus-gtk/src/pages/album.rs:474
 #: crates/kyumus-gtk/src/player_ui.rs:566
 #: crates/kyumus-gtk/src/pages/playlists.rs:276
 #: crates/kyumus-gtk/src/pages/playlists.rs:280
 msgid "Shuffle"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:479
+#: crates/kyumus-gtk/src/pages/album.rs:482
 msgid "More"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:493
-#: crates/kyumus-gtk/src/pages/album.rs:929
+#: crates/kyumus-gtk/src/pages/album.rs:496
+#: crates/kyumus-gtk/src/pages/album.rs:932
 msgid "Add to Playlist…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:499
+#: crates/kyumus-gtk/src/pages/album.rs:502
 msgid "Add Personal Tag…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:500
+#: crates/kyumus-gtk/src/pages/album.rs:503
 msgid "Edit Tags…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:501
+#: crates/kyumus-gtk/src/pages/album.rs:504
 msgid "Change Cover…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:502
+#: crates/kyumus-gtk/src/pages/album.rs:505
 msgid "Find Cover Online…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:503
+#: crates/kyumus-gtk/src/pages/album.rs:506
 msgid "Measure Loudness…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:504
+#: crates/kyumus-gtk/src/pages/album.rs:507
 msgid "Rename Files…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:556
+#: crates/kyumus-gtk/src/pages/album.rs:559
 msgid "Release Details"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:796
+#: crates/kyumus-gtk/src/pages/album.rs:799
 #, rust-format
 msgid "Disc {n}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:829
+#: crates/kyumus-gtk/src/pages/album.rs:832
 #: crates/kyumus-gtk/src/player_ui.rs:1010
 msgid "Playing"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:868
+#: crates/kyumus-gtk/src/pages/album.rs:871
 msgid "Favourite"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:912
+#: crates/kyumus-gtk/src/pages/album.rs:915
 msgid "pre-emphasis"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:937
+#: crates/kyumus-gtk/src/pages/album.rs:940
 #: crates/kyumus-gtk/src/pages/playlists.rs:715
 #: crates/kyumus-gtk/src/favourites_ui.rs:66
 msgid "Remove from Favourites"
 msgstr ""
 
-#: crates/kyumus-gtk/src/pages/album.rs:939
+#: crates/kyumus-gtk/src/pages/album.rs:942
 #: crates/kyumus-gtk/src/favourites_ui.rs:68
 msgid "Add to Favourites"
 msgstr ""
@@ -536,7 +536,7 @@ msgid "Folder"
 msgstr ""
 
 #: crates/kyumus-gtk/src/prefs_organise.rs:105
-#: crates/kyumus-gtk/src/phone_ui.rs:889
+#: crates/kyumus-gtk/src/phone_ui.rs:916
 msgid "Track"
 msgstr ""
 
@@ -627,7 +627,7 @@ msgstr ""
 #: crates/kyumus-gtk/src/pages/playlists.rs:1054
 #: crates/kyumus-gtk/src/pages/playlists.rs:1099
 #: crates/kyumus-gtk/src/pages/playlists.rs:1253
-#: crates/kyumus-gtk/src/cd_ui.rs:609 crates/kyumus-gtk/src/phone_ui.rs:662
+#: crates/kyumus-gtk/src/cd_ui.rs:609 crates/kyumus-gtk/src/phone_ui.rs:688
 msgid "Cancel"
 msgstr ""
 
@@ -645,7 +645,7 @@ msgid "These Files Can't Be Edited"
 msgstr ""
 
 #: crates/kyumus-gtk/src/edit.rs:229 crates/kyumus-gtk/src/edit.rs:564
-#: crates/kyumus-gtk/src/cd_ui.rs:696 crates/kyumus-gtk/src/phone_ui.rs:888
+#: crates/kyumus-gtk/src/cd_ui.rs:696 crates/kyumus-gtk/src/phone_ui.rs:915
 msgid "Album"
 msgstr ""
 
@@ -1366,7 +1366,7 @@ msgid "Add albums or tracks with “Add to Playlist…” in their menus."
 msgstr ""
 
 #: crates/kyumus-gtk/src/pages/playlists.rs:398
-#: crates/kyumus-gtk/src/phone_ui.rs:890
+#: crates/kyumus-gtk/src/phone_ui.rs:917
 msgid "Playlist"
 msgstr ""
 
@@ -1468,7 +1468,7 @@ msgid "Any"
 msgstr ""
 
 #: crates/kyumus-gtk/src/pages/playlists.rs:1124
-#: crates/kyumus-gtk/src/phone_ui.rs:685
+#: crates/kyumus-gtk/src/phone_ui.rs:711
 msgid "CD Quality"
 msgstr ""
 
@@ -1599,7 +1599,7 @@ msgstr ""
 msgid "Tags"
 msgstr ""
 
-#: crates/kyumus-gtk/src/window.rs:55 crates/kyumus-gtk/src/phone_ui.rs:777
+#: crates/kyumus-gtk/src/window.rs:55 crates/kyumus-gtk/src/phone_ui.rs:805
 msgid "Phone"
 msgstr ""
 
@@ -2243,189 +2243,202 @@ msgstr ""
 msgid "_Delete"
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:160
+#: crates/kyumus-gtk/src/phone_ui.rs:171
 #, rust-format
 msgid "Paired with {0}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:257
+#: crates/kyumus-gtk/src/phone_ui.rs:275
 #, rust-format
 msgid "It goes to {0} when it next connects"
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:259
+#: crates/kyumus-gtk/src/phone_ui.rs:277
 #, rust-format
 msgid "It goes from {0} when it next connects"
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:360
+#: crates/kyumus-gtk/src/phone_ui.rs:378
 #, rust-format
 msgid "Keep on {0}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:404
+#: crates/kyumus-gtk/src/phone_ui.rs:422
 msgid "Pairing code"
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:414
+#: crates/kyumus-gtk/src/phone_ui.rs:432
 msgid "Pair a Phone"
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:435
+#: crates/kyumus-gtk/src/phone_ui.rs:453
 msgid ""
 "In Kyumus on your phone, open Settings, choose Pair with a Computer, and "
 "scan this code."
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:444
+#: crates/kyumus-gtk/src/phone_ui.rs:462
 msgid ""
 "The code works once, for five minutes. The phone needs to be on the same "
 "network as this computer."
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:454
+#: crates/kyumus-gtk/src/phone_ui.rs:472
 msgid "Show a New Code"
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:460
+#: crates/kyumus-gtk/src/phone_ui.rs:478
 msgid "This Code Has Expired"
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:461
+#: crates/kyumus-gtk/src/phone_ui.rs:479
 msgid "Show a new one to pair a phone."
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:534
+#: crates/kyumus-gtk/src/phone_ui.rs:552
 msgid "just now"
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:535
+#: crates/kyumus-gtk/src/phone_ui.rs:553
 #, rust-format
 msgid "a minute ago"
 msgid_plural "{n} minutes ago"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:539
+#: crates/kyumus-gtk/src/phone_ui.rs:557
 #, rust-format
 msgid "an hour ago"
 msgid_plural "{n} hours ago"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:553
+#: crates/kyumus-gtk/src/phone_ui.rs:578
+#, rust-format
+msgid "Syncing by cable · {0} of {1} · {2} of {3}"
+msgstr ""
+
+#: crates/kyumus-gtk/src/phone_ui.rs:580
 #, rust-format
 msgid "Syncing · {0} of {1} · {2} of {3}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:561
+#: crates/kyumus-gtk/src/phone_ui.rs:583
+msgid "Syncing by cable…"
+msgstr ""
+
+#: crates/kyumus-gtk/src/phone_ui.rs:584
 msgid "Syncing…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:565
+#: crates/kyumus-gtk/src/phone_ui.rs:588
 #, rust-format
 msgid "The last sync failed: {0}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:568
+#: crates/kyumus-gtk/src/phone_ui.rs:591
+msgid "Connected by cable · up to date"
+msgstr ""
+
+#: crates/kyumus-gtk/src/phone_ui.rs:594
 msgid "Connected · up to date"
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:571
+#: crates/kyumus-gtk/src/phone_ui.rs:597
 #, rust-format
 msgid "Not connected · last synced {0}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:572
+#: crates/kyumus-gtk/src/phone_ui.rs:598
 msgid "Not synced yet: open Kyumus on the phone"
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:582 crates/kyumus-gtk/src/phone_ui.rs:586
+#: crates/kyumus-gtk/src/phone_ui.rs:608 crates/kyumus-gtk/src/phone_ui.rs:612
 msgid "Phones"
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:588
+#: crates/kyumus-gtk/src/phone_ui.rs:614
 msgid ""
 "Send albums, tracks and playlists to Kyumus on your Android phone over your "
-"home network. Plays, favourites and playlists made on the phone come back "
-"here."
+"home network, or by USB cable. Plays, favourites and playlists made on the "
+"phone come back here."
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:597
+#: crates/kyumus-gtk/src/phone_ui.rs:623
 msgid "Pair a Phone…"
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:624
+#: crates/kyumus-gtk/src/phone_ui.rs:650
 msgid "Forget Phone"
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:657
+#: crates/kyumus-gtk/src/phone_ui.rs:683
 #, rust-format
 msgid "Forget {0}?"
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:659
+#: crates/kyumus-gtk/src/phone_ui.rs:685
 msgid ""
 "Kyumus here stops syncing with it, and forgets what was sent. Music already "
 "on the phone stays there. To sync again, pair it again."
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:662
+#: crates/kyumus-gtk/src/phone_ui.rs:688
 msgid "Forget"
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:684
+#: crates/kyumus-gtk/src/phone_ui.rs:710
 msgid "As They Are"
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:686
+#: crates/kyumus-gtk/src/phone_ui.rs:712
 msgid "Smaller"
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:692
+#: crates/kyumus-gtk/src/phone_ui.rs:718
 msgid "Files go to the phone as they are."
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:694
+#: crates/kyumus-gtk/src/phone_ui.rs:720
 msgid ""
 "Hi-res files go as 16-bit FLAC at 44.1 or 48 kHz. The rest go as they are."
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:697
+#: crates/kyumus-gtk/src/phone_ui.rs:723
 msgid ""
 "Lossless files go as Opus at 160 kbit/s, about a fifth the size of CD-"
 "quality FLAC. Lossy files go as they are."
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:750
+#: crates/kyumus-gtk/src/phone_ui.rs:780
 #, rust-format
 msgid "As Set for {0}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:761
+#: crates/kyumus-gtk/src/phone_ui.rs:789
 #, rust-format
 msgid "Copies of {0}"
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:847
+#: crates/kyumus-gtk/src/phone_ui.rs:876
 #, rust-format
 msgid "Making smaller copies · {0} left"
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:862
+#: crates/kyumus-gtk/src/phone_ui.rs:889
 msgid "Sync progress"
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:869
+#: crates/kyumus-gtk/src/phone_ui.rs:896
 msgid "Nothing sent yet"
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:871
+#: crates/kyumus-gtk/src/phone_ui.rs:898
 #, rust-format
 msgid "Choose Keep on {0} in the menu of an album, a track or a playlist."
 msgstr ""
 
-#: crates/kyumus-gtk/src/phone_ui.rs:913
+#: crates/kyumus-gtk/src/phone_ui.rs:940
 #, rust-format
 msgid "Remove from {0}"
 msgstr ""

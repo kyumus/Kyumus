@@ -1,10 +1,11 @@
 //! The phone's side of syncing with the desktop: pairing from the QR
-//! code, finding the computer, syncing into `Music/Kyumus`, and waiting
-//! on the connection for more.
+//! code, finding the computer, syncing into `Music/Kyumus` (over the home
+//! network or a USB cable), and waiting on the connection for more.
 //!
 //! Everything here blocks: call it off the main thread. One computer is
 //! paired at a time.
 
+use std::io::{Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -67,13 +68,96 @@ pub trait SyncListener: Send + Sync {
     fn progress(&self, progress: SyncProgress);
 }
 
+/// The phone's end of a USB cable to the computer: Android's accessory
+/// file, read and written in Kotlin (Rust can't be handed the file).
+#[uniffi::export(callback_interface)]
+pub trait CableLink: Send + Sync {
+    /// Up to `max` bytes, waiting for some; none once the cable is gone.
+    fn read(&self, max: u32) -> Vec<u8>;
+    /// All of `data`; false once the cable is gone.
+    fn write(&self, data: Vec<u8>) -> bool;
+}
+
+/// Android returns at most 16 KB from each read of the accessory, and
+/// wants room for that much.
+const CABLE_READ: u32 = 16 * 1024;
+
+/// A [`CableLink`] as a byte stream, keeping what a read brought beyond
+/// what was asked for.
+struct CableStream {
+    link: Box<dyn CableLink>,
+    got: Vec<u8>,
+    at: usize,
+}
+
+impl Read for CableStream {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.at == self.got.len() {
+            self.got = self.link.read(CABLE_READ);
+            self.at = 0;
+            if self.got.is_empty() {
+                return Ok(0);
+            }
+        }
+        let n = buf.len().min(self.got.len() - self.at);
+        buf[..n].copy_from_slice(&self.got[self.at..self.at + n]);
+        self.at += n;
+        Ok(n)
+    }
+}
+
+impl Write for CableStream {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if self.link.write(buf.to_vec()) {
+            Ok(buf.len())
+        } else {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// How the phone reaches the computer.
+enum Link {
+    Network(TcpStream),
+    Cable(CableStream),
+}
+
+impl Read for Link {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        match self {
+            Self::Network(s) => s.read(buf),
+            Self::Cable(s) => s.read(buf),
+        }
+    }
+}
+
+impl Write for Link {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        match self {
+            Self::Network(s) => s.write(buf),
+            Self::Cable(s) => s.write(buf),
+        }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        match self {
+            Self::Network(s) => s.flush(),
+            Self::Cable(s) => s.flush(),
+        }
+    }
+}
+
 #[derive(uniffi::Object)]
 pub struct PhoneSync {
     state: PathBuf,
     folder: PathBuf,
     name: String,
     /// The connection kept after a sync, for [`Self::wait_for_changes`].
-    kept: Mutex<Option<ClientStream<TcpStream>>>,
+    kept: Mutex<Option<ClientStream<Link>>>,
     /// Its socket, to break off a wait from another thread.
     socket: Mutex<Option<TcpStream>>,
 }
@@ -96,7 +180,7 @@ impl PhoneSync {
 
     /// A connection to the paired computer: its known addresses first,
     /// then wherever it is found on the network (which is remembered).
-    fn connect(&self, c: &mut PairedComputer) -> Result<ClientStream<TcpStream>> {
+    fn connect(&self, c: &mut PairedComputer) -> Result<ClientStream<Link>> {
         let id: DeviceId = c.id.parse()?;
         let sock = match network::connect_any(&c.addrs, CONNECT) {
             Ok(s) => s,
@@ -127,7 +211,53 @@ impl PhoneSync {
         let _ = sock.set_write_timeout(Some(Duration::from_secs(120)));
         let _ = sock.set_nodelay(true);
         *self.socket.lock().unwrap_or_else(|e| e.into_inner()) = sock.try_clone().ok();
-        Ok(kyumus_sync::tls::connect(sock, &self.identity()?, &id)?)
+        Ok(kyumus_sync::tls::connect(
+            Link::Network(sock),
+            &self.identity()?,
+            &id,
+        )?)
+    }
+
+    /// A sync over `stream`, which is kept afterwards for a wait.
+    fn sync_over(
+        &self,
+        mut stream: ClientStream<Link>,
+        library: &MusicLibrary,
+        free_bytes: u64,
+        listener: &dyn SyncListener,
+    ) -> Result<SyncResult> {
+        // A connection of its own, as a scan has: browsing carries on.
+        let mut lib = kyumus_library::Library::open(&library.db, &library.covers)?;
+        let mut folder = Folder::open(&self.folder)?;
+        let summary = {
+            let mut phone = LibraryPhone::new(&mut lib)?.on_progress(|p| {
+                listener.progress(SyncProgress {
+                    files_done: p.files_done as u64,
+                    files_total: p.files_total as u64,
+                    bytes_done: p.bytes_done,
+                    bytes_total: p.bytes_total,
+                    current: p.current.clone(),
+                });
+            });
+            session::sync(
+                &mut stream,
+                &self.name,
+                &mut folder,
+                &mut phone,
+                Some(free_bytes),
+            )?
+        };
+        // The sync folder is in the library's folders (it is, under
+        // Music, unless the user chose others).
+        if !lib.roots()?.iter().any(|r| self.folder.starts_with(r)) {
+            lib.add_root(&self.folder)?;
+        }
+        *self.kept.lock().unwrap_or_else(|e| e.into_inner()) = Some(stream);
+        Ok(SyncResult {
+            added: summary.added.len() as u64,
+            removed: summary.removed.len() as u64,
+            failed: summary.failed.len() as u64,
+        })
     }
 }
 
@@ -205,39 +335,41 @@ impl PhoneSync {
             return Err(KyumusError::Sync("no computer is paired".into()));
         };
         self.kept.lock().unwrap_or_else(|e| e.into_inner()).take();
-        let mut stream = self.connect(&mut c)?;
-        // A connection of its own, as a scan has: browsing carries on.
-        let mut lib = kyumus_library::Library::open(&library.db, &library.covers)?;
-        let mut folder = Folder::open(&self.folder)?;
-        let summary = {
-            let mut phone = LibraryPhone::new(&mut lib)?.on_progress(|p| {
-                listener.progress(SyncProgress {
-                    files_done: p.files_done as u64,
-                    files_total: p.files_total as u64,
-                    bytes_done: p.bytes_done,
-                    bytes_total: p.bytes_total,
-                    current: p.current.clone(),
-                });
-            });
-            session::sync(
-                &mut stream,
-                &self.name,
-                &mut folder,
-                &mut phone,
-                Some(free_bytes),
-            )?
+        let stream = self.connect(&mut c)?;
+        self.sync_over(stream, &library, free_bytes, listener.as_ref())
+    }
+
+    /// Whether a computer plugged in by cable, which gave `serial` as its
+    /// accessory serial number, is the paired one.
+    pub fn is_paired_computer(&self, serial: String) -> bool {
+        self.computer().is_some_and(|c| c.id == serial)
+    }
+
+    /// [`Self::sync`] over a USB cable to the paired computer (Android's
+    /// accessory mode). Afterwards [`Self::wait_for_changes`] waits on the
+    /// cable. Use a `PhoneSync` of its own for the cable, so a sync on the
+    /// network doesn't take its connection.
+    pub fn sync_by_cable(
+        &self,
+        library: Arc<MusicLibrary>,
+        free_bytes: u64,
+        listener: Box<dyn SyncListener>,
+        cable: Box<dyn CableLink>,
+    ) -> Result<SyncResult> {
+        let Some(c) = self.computer() else {
+            return Err(KyumusError::Sync("no computer is paired".into()));
         };
-        // The sync folder is in the library's folders (it is, under
-        // Music, unless the user chose others).
-        if !lib.roots()?.iter().any(|r| self.folder.starts_with(r)) {
-            lib.add_root(&self.folder)?;
-        }
-        *self.kept.lock().unwrap_or_else(|e| e.into_inner()) = Some(stream);
-        Ok(SyncResult {
-            added: summary.added.len() as u64,
-            removed: summary.removed.len() as u64,
-            failed: summary.failed.len() as u64,
-        })
+        self.kept.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let id: DeviceId = c.id.parse()?;
+        let mut link = Link::Cable(CableStream {
+            link: cable,
+            got: Vec::new(),
+            at: 0,
+        });
+        // Past whatever an earlier session left on the cable.
+        kyumus_sync::cable::phone_hello(&mut link)?;
+        let stream = kyumus_sync::tls::connect(link, &self.identity()?, &id)?;
+        self.sync_over(stream, &library, free_bytes, listener.as_ref())
     }
 
     /// After [`Self::sync`]: waits on its connection until the computer has

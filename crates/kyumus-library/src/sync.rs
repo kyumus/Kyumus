@@ -30,6 +30,8 @@ pub struct SyncPhone {
     pub last_sync_at: Option<i64>,
     /// How its copies are made, unless an entry says otherwise.
     pub copies: Copies,
+    /// Its USB serial number, once it has synced by cable.
+    pub usb_serial: Option<String>,
 }
 
 /// How the files sent to a phone are made.
@@ -179,7 +181,8 @@ impl Library {
 
     pub fn phones(&self) -> Result<Vec<SyncPhone>> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT id, name, paired_at, last_sync_at, copies FROM sync_phones ORDER BY paired_at",
+            "SELECT id, name, paired_at, last_sync_at, copies, usb_serial
+             FROM sync_phones ORDER BY paired_at",
         )?;
         let rows = stmt.query_map([], |r| {
             Ok(SyncPhone {
@@ -188,6 +191,7 @@ impl Library {
                 paired_at: r.get(2)?,
                 last_sync_at: r.get(3)?,
                 copies: Copies::parse(&r.get::<_, String>(4)?),
+                usb_serial: r.get(5)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -230,6 +234,20 @@ impl Library {
             .optional()?
             .map(|c| Copies::parse(&c))
             .unwrap_or_default())
+    }
+
+    /// Remembers that `phone` synced by cable with this USB serial number
+    /// (and no other phone has it).
+    pub fn set_phone_usb_serial(&self, phone: &str, serial: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE sync_phones SET usb_serial = NULL WHERE usb_serial = ?2 AND id != ?1",
+            params![phone, serial],
+        )?;
+        self.conn.execute(
+            "UPDATE sync_phones SET usb_serial = ?2 WHERE id = ?1",
+            params![phone, serial],
+        )?;
+        Ok(())
     }
 
     pub fn mark_synced(&self, phone: &str) -> Result<()> {

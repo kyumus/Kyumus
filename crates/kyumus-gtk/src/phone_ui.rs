@@ -32,10 +32,20 @@ type OnPaired = Box<dyn Fn(&str)>;
 /// What is known of a phone right now.
 #[derive(Debug, Clone, Default)]
 pub struct Status {
+    /// Connected on the network, waiting for more.
     pub connected: bool,
+    /// Plugged in by cable, and Kyumus there has the cable.
+    pub cable: bool,
     pub syncing: bool,
     pub progress: Option<Progress>,
     pub error: Option<String>,
+}
+
+impl Status {
+    /// Whether what's sent goes to it at once.
+    pub fn is_connected(&self) -> bool {
+        self.connected || self.cable
+    }
 }
 
 #[derive(Default)]
@@ -102,6 +112,7 @@ fn ensure_server(ctx: &Ctx) -> bool {
                 Arc::new(GstConverter),
                 glib::user_cache_dir().join("kyumus/copies"),
             );
+            server.watch_cables();
             *ctx.phones.server.borrow_mut() = Some(server);
         }
         Err(e) => {
@@ -178,6 +189,13 @@ fn handle(ctx: &Ctx, e: Event) {
                 finished = summary.events > 0 || summary.sent > 0 || summary.deleted > 0;
             }
             Event::Waiting { phone, waiting } => st(&mut status, phone).connected = *waiting,
+            Event::Cable { phone, connected } => {
+                let s = st(&mut status, phone);
+                s.cable = *connected;
+                if *connected {
+                    s.error = None;
+                }
+            }
             Event::Failed { phone, error } => {
                 crate::diag::error(&format!("sync: {error}"));
                 if let Some(p) = phone {
@@ -250,7 +268,7 @@ pub fn keep(ctx: &Ctx, phone: &SyncPhone, item: SyncItem, on: bool) {
             ctx.error("Could not change what's on the phone", &e);
             return;
         }
-        let connected = ctx.phones.status(&id).connected;
+        let connected = ctx.phones.status(&id).is_connected();
         tell(&ctx, &id);
         if !connected {
             ctx.toasts.add_toast(adw::Toast::new(&if on {
@@ -549,20 +567,28 @@ fn ago(at: i64) -> String {
 pub fn status_text(phone: &SyncPhone, st: &Status) -> String {
     if st.syncing {
         return match &st.progress {
-            Some(p) if p.files_total > 0 => trf(
-                "Syncing · {0} of {1} · {2} of {3}",
-                &[
+            Some(p) if p.files_total > 0 => {
+                let args: [(&str, &dyn std::fmt::Display); 4] = [
                     ("0", &(p.files_done + 1).min(p.files_total)),
                     ("1", &p.files_total),
                     ("2", &glib::format_size(p.bytes_done)),
                     ("3", &glib::format_size(p.bytes_total)),
-                ],
-            ),
+                ];
+                if st.cable {
+                    trf("Syncing by cable · {0} of {1} · {2} of {3}", &args)
+                } else {
+                    trf("Syncing · {0} of {1} · {2} of {3}", &args)
+                }
+            }
+            _ if st.cable => tr("Syncing by cable…"),
             _ => tr("Syncing…"),
         };
     }
     if let Some(e) = &st.error {
         return trf("The last sync failed: {0}", &[("0", e)]);
+    }
+    if st.cable {
+        return tr("Connected by cable · up to date");
     }
     if st.connected {
         return tr("Connected · up to date");
@@ -585,7 +611,7 @@ pub fn prefs_page(ctx: &Ctx) -> adw::PreferencesPage {
     let group = adw::PreferencesGroup::builder()
         .title(tr("Phones"))
         .description(tr(
-            "Send albums, tracks and playlists to Kyumus on your Android phone over your home network. Plays, favourites and playlists made on the phone come back here.",
+            "Send albums, tracks and playlists to Kyumus on your Android phone over your home network, or by USB cable. Plays, favourites and playlists made on the phone come back here.",
         ))
         .build();
     let list = gtk::ListBox::builder()

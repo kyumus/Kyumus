@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use kyumus_ffi::{MusicLibrary, PhoneSync, SyncListener, SyncProgress};
+use kyumus_ffi::{CableLink, MusicLibrary, PhoneSync, SyncListener, SyncProgress};
 use kyumus_library::{AlbumSort, Library, Progress, SyncItem};
 use kyumus_sync::Identity;
 use kyumus_sync::server::Server;
@@ -156,4 +156,129 @@ fn pairs_syncs_waits_and_syncs_again() {
 
     sync.forget();
     assert!(sync.computer().is_none());
+}
+
+/// The phone's end of a cable, as Kotlin has it, over one end of a socket
+/// pair. Reads come back in whatever pieces the socket gives.
+#[cfg(unix)]
+struct FakeCable {
+    read: Mutex<std::os::unix::net::UnixStream>,
+    write: Mutex<std::os::unix::net::UnixStream>,
+}
+
+#[cfg(unix)]
+impl CableLink for FakeCable {
+    fn read(&self, max: u32) -> Vec<u8> {
+        use std::io::Read;
+        let mut buf = vec![0; max as usize];
+        let n = self.read.lock().unwrap().read(&mut buf).unwrap_or(0);
+        buf.truncate(n);
+        buf
+    }
+
+    fn write(&self, data: Vec<u8>) -> bool {
+        use std::io::Write;
+        self.write.lock().unwrap().write_all(&data).is_ok()
+    }
+}
+
+/// By cable: a sync, a wait, and another sync on the same cable.
+#[cfg(unix)]
+#[test]
+fn syncs_by_cable() {
+    use std::os::unix::net::UnixStream;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let music = tmp.path().join("desktop/Music");
+    track(&music.join("A/Album/01.wav"), "Album", "A", "One", "1");
+    track(&music.join("B/Other/01.wav"), "Other", "B", "Two", "2");
+    let mut desk = Library::open(
+        &tmp.path().join("desktop/l.db"),
+        &tmp.path().join("desktop/c"),
+    )
+    .unwrap();
+    desk.add_root(&music).unwrap();
+    desk.scan(&quiet).unwrap();
+    let albums = desk.albums(AlbumSort::Title, 10, 0).unwrap();
+    let id_of = |t: &str| albums.iter().find(|a| a.title == t).unwrap().id;
+    let (album, other) = (id_of("Album"), id_of("Other"));
+    let desk = Arc::new(Mutex::new(desk));
+    let server = Arc::new(
+        Server::start(
+            desk.clone(),
+            Identity::generate().unwrap(),
+            "Desk",
+            false,
+            |_| {},
+        )
+        .unwrap(),
+    );
+    let mut code = server.offer_pairing(300);
+    code.addrs.push(format!("127.0.0.1:{}", server.port()));
+
+    let phone_music = tmp.path().join("phone/Music");
+    let folder = phone_music.join("Kyumus");
+    let lib = MusicLibrary::open(
+        tmp.path().join("phone/data").display().to_string(),
+        tmp.path().join("phone/covers").display().to_string(),
+    )
+    .unwrap();
+    fs::create_dir_all(&phone_music).unwrap();
+    lib.add_folder(phone_music.display().to_string()).unwrap();
+    let state = tmp.path().join("phone/state").display().to_string();
+    let net = PhoneSync::new(state.clone(), folder.display().to_string(), "Phone".into()).unwrap();
+    net.pair(code.to_uri()).unwrap();
+    let phone_id = Identity::load_or_create(&tmp.path().join("phone/state"))
+        .unwrap()
+        .id();
+    desk.lock()
+        .unwrap()
+        .send_to_phone(phone_id.as_str(), &SyncItem::Album(album))
+        .unwrap();
+
+    // The cable has a PhoneSync of its own.
+    let cable = PhoneSync::new(state, folder.display().to_string(), "Phone".into()).unwrap();
+    assert!(cable.is_paired_computer(server.id().to_string()));
+    assert!(!cable.is_paired_computer("someone else".into()));
+    let (desk_end, phone_end) = UnixStream::pair().unwrap();
+    let s = server.clone();
+    std::thread::spawn(move || s.serve_cable(desk_end, Some("SERIAL")));
+    let link = || -> Box<dyn CableLink> {
+        Box::new(FakeCable {
+            read: Mutex::new(phone_end.try_clone().unwrap()),
+            write: Mutex::new(phone_end.try_clone().unwrap()),
+        })
+    };
+    let bytes = Arc::new(Mutex::new(0));
+    let r = cable
+        .sync_by_cable(
+            lib.clone(),
+            u64::MAX,
+            Box::new(Count(bytes.clone())),
+            link(),
+        )
+        .unwrap();
+    assert_eq!((r.added, r.removed, r.failed), (1, 0, 0));
+
+    let c2 = cable.clone();
+    let waiter = std::thread::spawn(move || c2.wait_for_changes());
+    std::thread::sleep(Duration::from_millis(300));
+    desk.lock()
+        .unwrap()
+        .send_to_phone(phone_id.as_str(), &SyncItem::Album(other))
+        .unwrap();
+    server.changed(Some(&phone_id));
+    assert!(waiter.join().unwrap(), "told of the change");
+    let r = cable
+        .sync_by_cable(lib.clone(), u64::MAX, Box::new(Count(bytes)), link())
+        .unwrap();
+    assert_eq!(r.added, 1);
+    lib.scan().unwrap();
+    assert_eq!(lib.album_count().unwrap(), 2);
+    assert_eq!(
+        desk.lock().unwrap().phones().unwrap()[0]
+            .usb_serial
+            .as_deref(),
+        Some("SERIAL")
+    );
 }

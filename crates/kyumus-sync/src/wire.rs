@@ -56,6 +56,9 @@ pub enum Message {
     Wait,
     /// Desktop, while the phone waits: still here.
     Ping,
+    /// Phone: still here too. Over a cable, nothing else would tell the
+    /// desktop that Kyumus on the phone started over (it reads the pings).
+    Pong,
     /// Desktop, while the phone waits: something new; sync again.
     Changed,
 }

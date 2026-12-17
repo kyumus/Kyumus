@@ -1,6 +1,6 @@
 //! A desktop sync server for trying the phone without the desktop app:
-//! indexes `MUSIC`, shows a pairing code, and sends a paired phone the
-//! first `N` albums (by title).
+//! indexes `MUSIC`, shows a pairing code, and sends each paired phone the
+//! first `N` albums (by title). Phones plugged in sync by cable.
 //!
 //! `cargo run -p kyumus-sync --features server --example serve -- DATA_DIR MUSIC [N]`
 
@@ -42,11 +42,22 @@ fn main() {
         },
     )
     .expect("server");
+    server.watch_cables();
+    {
+        let l = lib.lock().unwrap();
+        for phone in l.phones().expect("phones") {
+            for id in &albums {
+                l.send_to_phone(&phone.id, &SyncItem::Album(*id))
+                    .expect("send");
+            }
+        }
+    }
     let code = server.offer_pairing(3600);
     println!("listening on port {}", server.port());
     println!("pairing code: {}", code.to_uri());
+    let start = std::time::Instant::now();
     for e in rx {
-        println!("{e:?}");
+        println!("{:8.3} {e:?}", start.elapsed().as_secs_f64());
         if let Event::Paired { phone, .. } = e {
             let l = lib.lock().unwrap();
             for id in &albums {

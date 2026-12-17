@@ -44,5 +44,6 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         model.refreshAccess()
+        io.github.kyumus.sync.CableService.resume(this)
     }
 }

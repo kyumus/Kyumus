@@ -448,7 +448,7 @@ pub fn wait<S: Read + Write>(stream: &mut S) -> Result<()> {
     wire::send(stream, &Message::Wait)?;
     loop {
         match wire::receive(stream)? {
-            Message::Ping => {}
+            Message::Ping => wire::send(stream, &Message::Pong)?,
             Message::Changed => return Ok(()),
             other => return Err(Error::Protocol(format!("unexpected {other:?}"))),
         }

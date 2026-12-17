@@ -22,14 +22,17 @@ sha2 = "0.11"
 thiserror = "2"
 mdns-sd = { version = "0.23", default-features = false, optional = true }
 if-addrs = { version = "0.15", optional = true }
+nusb = { version = "0.2.9", optional = true }
 
 [features]
 # The desktop's and phone's sides over the Kyumus library.
 library = ["dep:kyumus-library"]
 # Finding each other on the home network (mDNS), and this device's addresses.
 network = ["dep:mdns-sd", "dep:if-addrs"]
+# Cable sync from the desktop (Android's accessory mode).
+usb = ["dep:nusb"]
 # The desktop's sync server.
-server = ["library", "network"]
+server = ["library", "network", "usb"]
 
 [dev-dependencies]
 tempfile = "3"
