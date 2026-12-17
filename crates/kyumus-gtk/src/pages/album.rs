@@ -174,8 +174,9 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
     };
 
     let rows: Rc<RefCell<Vec<(i64, gtk::ListBoxRow)>>> = Rc::default();
+    let hearts: Hearts = Rc::default();
     for (i, v) in d.variants.iter().enumerate() {
-        tracks.add_named(&track_list(&d, v, &rows), Some(&i.to_string()));
+        tracks.add_named(&track_list(&d, v, &rows, &hearts), Some(&i.to_string()));
     }
     if d.variants.len() > 1 {
         let group = adw::ToggleGroup::builder()
@@ -316,8 +317,22 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
         a.connect_activate(move |_, _| crate::user_tags_ui::add_to_album(&tags_row));
         group.add_action(&a);
     }
+    {
+        let a = gio::SimpleAction::new("favourite", Some(glib::VariantTy::INT64));
+        let (ctx, hearts) = (ctx.clone(), hearts.clone());
+        a.connect_activate(move |_, v| {
+            let Some(id) = v.and_then(|v| v.get::<i64>()) else {
+                return;
+            };
+            if let Some((_, path, heart)) = hearts.borrow().iter().find(|(i, ..)| *i == id) {
+                crate::favourites_ui::set(&ctx, path.clone(), !heart.is_visible());
+            }
+        });
+        group.add_action(&a);
+    }
     page.insert_action_group("album", Some(&group));
     show_playing(ctx, &page, rows);
+    show_favourites(ctx, &page, hearts);
 
     if let Some(art) = a.art.clone() {
         let style = adw::StyleManager::default();
@@ -713,10 +728,42 @@ fn show_playing(
     });
 }
 
+/// Each track's heart, shown while it's a favourite.
+type Hearts = Rc<RefCell<Vec<(i64, std::path::PathBuf, gtk::Image)>>>;
+
+/// Show the hearts of the favourites while the page exists.
+fn show_favourites(ctx: &Ctx, page: &adw::NavigationPage, hearts: Hearts) {
+    let load = {
+        let ctx = ctx.clone();
+        move || {
+            let (ctx, hearts) = (ctx.clone(), hearts.clone());
+            glib::spawn_future_local(async move {
+                let Ok(ids) = ctx.db.query(|lib| lib.favourite_track_ids()).await else {
+                    return;
+                };
+                let ids: std::collections::HashSet<i64> = ids.into_iter().collect();
+                for (id, _, heart) in hearts.borrow().iter() {
+                    heart.set_visible(ids.contains(id));
+                }
+            });
+        }
+    };
+    load();
+    let weak = page.downgrade();
+    ctx.on_playlists_changed(move || {
+        let alive = weak.upgrade().is_some();
+        if alive {
+            load();
+        }
+        alive
+    });
+}
+
 fn track_list(
     d: &AlbumDetail,
     v: &VariantDetail,
     rows: &RefCell<Vec<(i64, gtk::ListBoxRow)>>,
+    hearts: &Hearts,
 ) -> gtk::Box {
     let column = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -809,6 +856,16 @@ fn track_list(
             );
         }
         row.append(&names);
+        let heart = gtk::Image::builder()
+            .icon_name("kyumus-heart-symbolic")
+            .tooltip_text(tr("Favourite"))
+            .css_classes(["track-favourite"])
+            .visible(false)
+            .build();
+        row.append(&heart);
+        hearts
+            .borrow_mut()
+            .push((t.id, t.path.clone(), heart.clone()));
         if t.preemphasis {
             row.append(&preemphasis_badge());
         }
@@ -856,6 +913,7 @@ fn track_list(
             // made on demand and removed when it closes.
             let open = {
                 let r = r.downgrade();
+                let heart = heart.clone();
                 let id = t.id;
                 move |x: f64, y: f64| {
                     let Some(r) = r.upgrade() else { return };
@@ -863,6 +921,19 @@ fn track_list(
                     let item = gio::MenuItem::new(Some(&tr("Add to Playlist…")), None);
                     item.set_action_and_target_value(
                         Some("album.add-to-playlist"),
+                        Some(&id.to_variant()),
+                    );
+                    menu.append_item(&item);
+                    let item = gio::MenuItem::new(
+                        Some(&if heart.is_visible() {
+                            tr("Remove from Favourites")
+                        } else {
+                            tr("Add to Favourites")
+                        }),
+                        None,
+                    );
+                    item.set_action_and_target_value(
+                        Some("album.favourite"),
                         Some(&id.to_variant()),
                     );
                     menu.append_item(&item);

@@ -14,11 +14,12 @@ use crate::i18n::{N_, tr};
 use crate::widgets::grid::{self, TILE};
 use crate::widgets::tile::Tile;
 
-const SORTS: [(&str, AlbumSort); 4] = [
+const SORTS: [(&str, AlbumSort); 5] = [
     (N_("Artist"), AlbumSort::Artist),
     (N_("Title"), AlbumSort::Title),
     (N_("Year"), AlbumSort::Year),
     (N_("Recently Added"), AlbumSort::RecentlyAdded),
+    (N_("Most Played"), AlbumSort::MostPlayed),
 ];
 
 const FORMATS: [(&str, &str, FormatFilter); 4] = [

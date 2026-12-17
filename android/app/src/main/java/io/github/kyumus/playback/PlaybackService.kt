@@ -80,6 +80,16 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    private val plays = PlayCounter { (application as io.github.kyumus.KyumusApp).library }
+
+    /** Counts plays, checking once a second while playing. */
+    private val countPlays = object : Runnable {
+        override fun run() {
+            session?.player?.let { if (it.isPlaying) plays.check(it) }
+            main.postDelayed(this, 1_000)
+        }
+    }
+
     private val devices = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = followDac()
         override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = followDac()
@@ -111,9 +121,11 @@ class PlaybackService : MediaSessionService() {
                 ) {
                     store.save(p)
                 }
+                if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) plays.check(p)
             }
         })
         main.postDelayed(keepPlace, 5_000)
+        main.postDelayed(countPlays, 1_000)
         player.addAnalyticsListener(object : AnalyticsListener {
             override fun onAudioDecoderInitialized(t: AnalyticsListener.EventTime, name: String, a: Long, b: Long) =
                 Output.update { it.copy(decoder = name) }
@@ -161,6 +173,8 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         main.removeCallbacks(keepPlace)
+        main.removeCallbacks(countPlays)
+        plays.close()
         session?.player?.let(store::save)
         store.finish()
         audio.unregisterAudioDeviceCallback(devices)

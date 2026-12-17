@@ -26,6 +26,10 @@ pub struct SmartRule {
     pub composer: Option<String>,
     pub year_from: Option<i32>,
     pub year_to: Option<i32>,
+    /// Only favourite tracks.
+    pub favourites: bool,
+    /// Tracks played at least this often.
+    pub min_plays: Option<u32>,
     pub sort: SmartSort,
     pub limit: Option<u32>,
 }
@@ -49,6 +53,8 @@ pub enum SmartSort {
     Album,
     Title,
     Random,
+    MostPlayed,
+    RecentlyPlayed,
 }
 
 #[derive(Debug, Clone)]
@@ -85,6 +91,10 @@ impl PlaylistDetail {
             .collect()
     }
 }
+
+/// The ID [`Library::playlist`] answers with the favourite tracks, most
+/// recently marked first. No stored playlist has it.
+pub const FAVOURITES: i64 = -1;
 
 pub(crate) fn now() -> i64 {
     SystemTime::now()
@@ -210,6 +220,16 @@ impl Library {
 
     /// Remove the entries at `positions`.
     pub fn remove_from_playlist(&mut self, id: i64, positions: &[usize]) -> Result<()> {
+        if id == FAVOURITES {
+            // Taking a track out of Favourites unmarks it.
+            let items = self.favourites_playlist()?.items;
+            for (i, item) in items.iter().enumerate() {
+                if positions.contains(&i) {
+                    self.set_favourite(&item.path, false)?;
+                }
+            }
+            return Ok(());
+        }
         let paths: Vec<PathBuf> = self
             .playlist_paths(id)?
             .into_iter()
@@ -222,6 +242,10 @@ impl Library {
 
     /// Move the entry at `from` so it ends up at `to`.
     pub fn move_in_playlist(&mut self, id: i64, from: usize, to: usize) -> Result<()> {
+        // Favourites keep the order they were marked in.
+        if id == FAVOURITES {
+            return Ok(());
+        }
         let mut paths = self.playlist_paths(id)?;
         if from >= paths.len() {
             return Ok(());
@@ -232,6 +256,9 @@ impl Library {
     }
 
     pub fn playlist(&self, id: i64) -> Result<Option<PlaylistDetail>> {
+        if id == FAVOURITES {
+            return self.favourites_playlist().map(Some);
+        }
         let row: Option<(String, Option<String>)> = self
             .conn
             .query_row(
@@ -326,8 +353,30 @@ impl Library {
             args.push(i64::from(y).into());
             conds.push(format!("COALESCE(t.year, a.year) <= ?{}", args.len()));
         }
+        if r.favourites {
+            conds.push(
+                "(SELECT favourite FROM favourite_events WHERE path = t.path
+                   ORDER BY id DESC LIMIT 1) = 1"
+                    .into(),
+            );
+        }
+        if let Some(n) = r.min_plays.filter(|n| *n > 0) {
+            args.push(i64::from(n).into());
+            conds.push(format!(
+                "(SELECT COUNT(*) FROM play_events WHERE path = t.path) >= ?{}",
+                args.len()
+            ));
+        }
         let order = match r.sort {
             SmartSort::RecentlyAdded => "a.added_at DESC, a.id, t.disc, t.track",
+            SmartSort::MostPlayed => {
+                "(SELECT COUNT(*) FROM play_events WHERE path = t.path) DESC,
+                 (SELECT MAX(at) FROM play_events WHERE path = t.path) DESC, t.id"
+            }
+            SmartSort::RecentlyPlayed => {
+                "(SELECT MAX(at) FROM play_events WHERE path = t.path) IS NULL,
+                 (SELECT MAX(at) FROM play_events WHERE path = t.path) DESC, t.id"
+            }
             SmartSort::Album => "a.sort_artist, a.year, a.sort_title, a.id, t.disc, t.track",
             SmartSort::Title => "t.title COLLATE NOCASE, t.id",
             SmartSort::Random => "random()",
@@ -361,6 +410,16 @@ impl Library {
             }
         }
         n += Self::relink_user_tags(&tx, moves)?;
+        // Favourites and plays follow the file; they aren't counted as
+        // entries moved.
+        for table in ["favourite_events", "play_events"] {
+            let mut stmt = tx.prepare(&format!(
+                "UPDATE OR IGNORE {table} SET path = ?2 WHERE path = ?1"
+            ))?;
+            for (from, to) in moves {
+                stmt.execute(params![path_text(from), path_text(to)])?;
+            }
+        }
         tx.commit()?;
         Ok(n)
     }
@@ -464,6 +523,26 @@ pub fn write_m3u(file: &Path, items: &[PlaylistItem]) -> std::io::Result<()> {
     let tmp = file.with_extension("m3u8.kyumus-part");
     std::fs::write(&tmp, s)?;
     std::fs::rename(&tmp, file)
+}
+
+impl Library {
+    /// The favourite tracks as a playlist (see [`FAVOURITES`]).
+    pub fn favourites_playlist(&self) -> Result<PlaylistDetail> {
+        let items = self
+            .queue_tracks(&self.favourite_track_ids()?)?
+            .into_iter()
+            .map(|t| PlaylistItem {
+                path: t.path.clone(),
+                track: Some(t),
+            })
+            .collect();
+        Ok(PlaylistDetail {
+            id: FAVOURITES,
+            name: "Favourites".into(),
+            rule: None,
+            items,
+        })
+    }
 }
 
 #[cfg(test)]

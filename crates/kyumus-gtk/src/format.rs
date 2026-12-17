@@ -28,6 +28,8 @@ pub fn count(n: u32, noun: &str) -> String {
         "genre" => ntr("{n} genre", "{n} genres", n),
         "tag" => ntr("{n} tag", "{n} tags", n),
         "movement" => ntr("{n} movement", "{n} movements", n),
+        "play" => ntr("{n} play", "{n} plays", n),
+        "time" => ntr("{n} time", "{n} times", n),
         "recording" => ntr("{n} recording", "{n} recordings", n),
         "track" => ntr("{n} track", "{n} tracks", n),
         "Track" => ntr("{n} Track", "{n} Tracks", n),

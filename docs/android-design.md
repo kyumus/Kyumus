@@ -129,6 +129,7 @@ The rule that keeps this coherent: **the wallpaper's colours are for the app; th
    - Add to playlist opens a sheet: **New playlist** first (a dialog asks the name), then the playlists that take tracks; smart playlists don't.
    - A favourite shows a small heart before its length.
    - Favourites are kept as events (track, on or off, when), so sync can send them to the desktop and both sides agree on the latest.
+   - Plays are kept the same way: a track counts as played once half of it has played (or four minutes of a long one), once each time it starts, by the desktop's rule. Sync adds them to the desktop's counts.
    - The page keeps its scroll position while another destination is shown.
 5. Lyrics and spectrum do not appear here: they belong to now playing.
 

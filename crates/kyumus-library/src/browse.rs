@@ -335,6 +335,11 @@ impl Library {
             AlbumSort::Title => "a.sort_title, a.sort_artist",
             AlbumSort::Year => "a.year IS NULL, a.year DESC, a.sort_artist, a.sort_title",
             AlbumSort::RecentlyAdded => "a.added_at DESC, a.sort_artist, a.sort_title",
+            AlbumSort::MostPlayed => {
+                "(SELECT COUNT(*) FROM play_events p JOIN tracks t2 ON t2.path = p.path
+                   JOIN variants v2 ON v2.id = t2.variant_id WHERE v2.album_id = a.id) DESC,
+                 a.sort_artist, a.sort_title"
+            }
         };
         let filter = if conds.is_empty() {
             String::new()

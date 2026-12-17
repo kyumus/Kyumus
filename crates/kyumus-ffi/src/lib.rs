@@ -538,6 +538,12 @@ impl MusicLibrary {
         Ok(self.lock().add_to_playlist(id, &track_ids)? as u32)
     }
 
+    /// Records a play of the track at `path`, now. Sync sends these to the
+    /// desktop, which adds them to its counts.
+    pub fn record_play(&self, path: String) -> Result<()> {
+        Ok(self.lock().record_play(Path::new(&path))?)
+    }
+
     /// Marks the track at `path` a favourite, or not.
     pub fn set_favourite(&self, path: String, favourite: bool) -> Result<()> {
         Ok(self.lock().set_favourite(Path::new(&path), favourite)?)
@@ -700,6 +706,13 @@ pub fn find_online_lyrics(q: LyricsQuery, cache_dir: String) -> OnlineLyrics {
 }
 
 /// The FFT length the spectrum uses at `rate`: about 90 ms of audio.
+/// Whether a track has played far enough to count as played: half of it,
+/// or four minutes of a long one (the desktop's rule).
+#[uniffi::export]
+pub fn counts_as_played(position_ms: u64, duration_ms: u64) -> bool {
+    kyumus_library::counts_as_played(position_ms, duration_ms)
+}
+
 #[uniffi::export]
 pub fn spectrum_fft_len(rate: u32) -> u32 {
     kyumus_dsp::spectrum::fft_len(rate) as u32

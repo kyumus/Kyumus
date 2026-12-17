@@ -202,6 +202,19 @@ CREATE TABLE favourite_events (
 CREATE INDEX favourite_events_path ON favourite_events(path, id);
 ";
 
+/// Plays, as events (see `plays`): sync adds the phone's to the desktop's.
+/// A play is kept once however often it is sent.
+const V9: &str = "
+CREATE TABLE play_events (
+    id     INTEGER PRIMARY KEY,
+    path   TEXT NOT NULL,
+    at     INTEGER NOT NULL,
+    device TEXT NOT NULL DEFAULT '',
+    UNIQUE (path, at, device)
+);
+CREATE INDEX play_events_at ON play_events(at);
+";
+
 pub fn migrations() -> Migrations<'static> {
     Migrations::new(vec![
         M::up(V1),
@@ -213,6 +226,7 @@ pub fn migrations() -> Migrations<'static> {
         M::up(V6),
         M::up(V7),
         M::up(V8),
+        M::up(V9),
     ])
 }
 

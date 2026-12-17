@@ -20,6 +20,7 @@ mod diag;
 mod discogs_ui;
 mod edit;
 mod equalizer_ui;
+mod favourites_ui;
 mod format;
 mod i18n;
 mod import_settings;

@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use kyumus_library::{
-    AlbumQuery, AlbumScope, AlbumSort, ArtistRole, FormatFilter, Library, Progress, SearchKind,
-    SmartFormat, SmartRule, SmartSort, read_m3u, write_m3u,
+    AlbumQuery, AlbumScope, AlbumSort, ArtistRole, FAVOURITES, FormatFilter, Library, Progress,
+    SearchKind, SmartFormat, SmartRule, SmartSort, read_m3u, write_m3u,
 };
 use lofty::config::WriteOptions;
 use lofty::tag::{ItemKey, ItemValue, Tag, TagExt, TagItem, TagType};
@@ -857,4 +857,76 @@ fn imported_folders_can_be_tagged_before_they_are_indexed() {
         .map(|t| t.name)
         .collect();
     assert_eq!(tags, ["Fopp, Glasgow"]);
+}
+
+#[test]
+fn plays_and_favourites() {
+    let mut f = fixture();
+    f.lib.scan(&quiet).unwrap();
+    let id = album_id(&f.lib, "Out of Time").unwrap();
+    let hi = f.lib.album(id).unwrap().unwrap().variants[0].tracks.clone();
+    let (radio, losing) = (&hi[0], &hi[1]);
+
+    // Plays: Losing My Religion twice, Radio Song once (and later).
+    f.lib.add_play(&losing.path, 100, "").unwrap();
+    f.lib.add_play(&losing.path, 200, "phone").unwrap();
+    f.lib.add_play(&radio.path, 300, "").unwrap();
+    assert_eq!(
+        f.lib.most_played_track_ids(10).unwrap(),
+        [losing.id, radio.id]
+    );
+    assert_eq!(
+        f.lib.recently_played_track_ids(10).unwrap(),
+        [radio.id, losing.id]
+    );
+    let counts = f.lib.play_counts(&[radio.id, losing.id]).unwrap();
+    assert_eq!((counts[&radio.id], counts[&losing.id]), (1, 2));
+    // The played album sorts first.
+    assert_eq!(f.lib.albums(AlbumSort::MostPlayed, 1, 0).unwrap()[0].id, id);
+
+    // Smart rules on plays and favourites.
+    let twice = SmartRule {
+        min_plays: Some(2),
+        ..Default::default()
+    };
+    assert_eq!(f.lib.smart_track_ids(&twice).unwrap(), [losing.id]);
+    let most = SmartRule {
+        sort: SmartSort::MostPlayed,
+        limit: Some(2),
+        ..Default::default()
+    };
+    assert_eq!(f.lib.smart_track_ids(&most).unwrap(), [losing.id, radio.id]);
+    f.lib.set_favourite(&radio.path, true).unwrap();
+    let favs = SmartRule {
+        favourites: true,
+        ..Default::default()
+    };
+    assert_eq!(f.lib.smart_track_ids(&favs).unwrap(), [radio.id]);
+
+    // Favourites as a playlist; taking one out unmarks it.
+    let d = f.lib.playlist(FAVOURITES).unwrap().unwrap();
+    assert_eq!(d.track_ids(), [radio.id]);
+    f.lib.move_in_playlist(FAVOURITES, 0, 1).unwrap();
+    f.lib.remove_from_playlist(FAVOURITES, &[0]).unwrap();
+    assert!(!f.lib.is_favourite(&radio.path).unwrap());
+    assert!(
+        f.lib
+            .playlist(FAVOURITES)
+            .unwrap()
+            .unwrap()
+            .items
+            .is_empty()
+    );
+
+    // A move Kyumus makes carries plays and favourites with the file.
+    f.lib.set_favourite(&losing.path, true).unwrap();
+    let moved = losing.path.with_file_name("moved.wav");
+    fs::rename(&losing.path, &moved).unwrap();
+    f.lib
+        .relink(&[(losing.path.clone(), moved.clone())])
+        .unwrap();
+    f.lib.scan(&quiet).unwrap();
+    assert!(f.lib.is_favourite(&moved).unwrap());
+    let new_id = f.lib.favourite_track_ids().unwrap()[0];
+    assert_eq!(f.lib.play_counts(&[new_id]).unwrap()[&new_id], 2);
 }

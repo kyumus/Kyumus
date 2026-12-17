@@ -99,6 +99,7 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
         .build();
     now.append(&bar_cover);
     now.append(&names);
+    now.append(&crate::favourites_ui::button(ctx));
 
     let (bar_transport, bar_play) = transport(&player, false);
     let bar_seek = SeekBar::new(&player, false);
@@ -219,6 +220,7 @@ pub fn build(ctx: &Ctx, sheet_host: &adw::BottomSheet) -> PlayerUi {
         .spacing(6)
         .halign(gtk::Align::Center)
         .build();
+    modes.append(&crate::favourites_ui::button(ctx));
     modes.append(&sheet_shuffle);
     modes.append(&sheet_repeat);
     // The bar is hidden while the sheet is open, so the sheet has its own.

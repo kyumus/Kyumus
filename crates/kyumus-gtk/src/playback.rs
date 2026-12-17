@@ -216,6 +216,8 @@ impl Playback {
             glib::ControlFlow::Continue
         });
 
+        this.count_plays();
+
         if !saved.queue.is_empty() {
             let p = this.clone();
             glib::spawn_future_local(async move {
@@ -240,6 +242,60 @@ impl Playback {
             });
         }
         Ok(this)
+    }
+
+    /// Records a play once a track has played far enough (see
+    /// [`kyumus_library::counts_as_played`]): once each time it starts, so
+    /// repeat-one counts each time round, and a track picked up part-way
+    /// past that point (a restored session) doesn't count again.
+    fn count_plays(&self) {
+        // The track that may still count, while armed.
+        let armed: Rc<Cell<Option<i64>>> = Rc::default();
+        let weak = Rc::downgrade(&self.0);
+        {
+            let armed = armed.clone();
+            self.connect(move |e| {
+                let Some(inner) = weak.upgrade() else {
+                    return false;
+                };
+                if matches!(e, Event::Track(_)) {
+                    let p = Playback(inner);
+                    let early = p.engine().position().is_none_or(|d| d.as_secs() < 2);
+                    armed.set(p.current().filter(|_| early).map(|(_, t)| t.id));
+                }
+                true
+            });
+        }
+        let weak = Rc::downgrade(&self.0);
+        glib::timeout_add_seconds_local(1, move || {
+            let Some(inner) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            let p = Playback(inner);
+            if p.engine().state() != PlayState::Playing {
+                return glib::ControlFlow::Continue;
+            }
+            let Some((_, t)) = p.current() else {
+                return glib::ControlFlow::Continue;
+            };
+            let pos = p.engine().position().unwrap_or_default().as_millis() as u64;
+            // Back at the start (repeat one, or Previous): it may count again.
+            if pos < 2_000 {
+                armed.set(Some(t.id));
+            } else if armed.get() == Some(t.id)
+                && kyumus_library::counts_as_played(pos, t.duration_ms)
+            {
+                armed.set(None);
+                let db = p.0.db.clone();
+                let path = t.path.clone();
+                glib::spawn_future_local(async move {
+                    if let Err(e) = db.query(move |lib| lib.record_play(&path)).await {
+                        eprintln!("kyumus: could not record a play: {e:#}");
+                    }
+                });
+            }
+            glib::ControlFlow::Continue
+        });
     }
 
     pub fn engine(&self) -> &Engine {

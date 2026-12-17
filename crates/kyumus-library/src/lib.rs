@@ -12,6 +12,7 @@ pub mod lrclib;
 pub mod lyrics;
 pub mod normalize;
 mod playlists;
+mod plays;
 mod query;
 mod scan;
 mod schema;
@@ -32,9 +33,10 @@ pub use folders::{AUDIO_EXTENSIONS, AlbumFolder, album_folders, is_audio};
 pub use grouping::AlbumGroup;
 pub use kyumus_art::{ArtCache, Palette};
 pub use playlists::{
-    M3u, PlaylistDetail, PlaylistItem, PlaylistSummary, SmartFormat, SmartRule, SmartSort,
-    read_m3u, write_m3u,
+    FAVOURITES, M3u, PlaylistDetail, PlaylistItem, PlaylistSummary, SmartFormat, SmartRule,
+    SmartSort, read_m3u, write_m3u,
 };
+pub use plays::counts_as_played;
 pub use query::{
     AlbumDetail, AlbumSort, AlbumSummary, ArtRef, Quality, SearchHit, SearchKind, Stats, TrackRow,
     VariantDetail,

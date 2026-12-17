@@ -9,8 +9,8 @@ use adw::prelude::*;
 use adw::{gio, glib};
 use gtk::gdk;
 use kyumus_library::{
-    PlaylistDetail, PlaylistItem, PlaylistSummary, SmartFormat, SmartRule, SmartSort, read_m3u,
-    write_m3u,
+    FAVOURITES, PlaylistDetail, PlaylistItem, PlaylistSummary, SmartFormat, SmartRule, SmartSort,
+    read_m3u, write_m3u,
 };
 
 use crate::ctx::Ctx;
@@ -137,12 +137,30 @@ pub fn page(ctx: &Ctx) -> adw::NavigationPage {
         move || {
             let (ctx, list, stack) = (ctx.clone(), list.clone(), stack.clone());
             glib::spawn_future_local(async move {
-                let all = match ctx.db.query(|lib| lib.playlists()).await {
+                let r = ctx
+                    .db
+                    .query(|lib| Ok((lib.favourite_track_ids()?.len(), lib.playlists()?)))
+                    .await;
+                let (favourites, all) = match r {
                     Ok(v) => v,
                     Err(e) => return ctx.error("Could not list playlists", &e),
                 };
                 list.remove_all();
-                stack.set_visible_child_name(if all.is_empty() { "empty" } else { "list" });
+                let empty = all.is_empty() && favourites == 0;
+                stack.set_visible_child_name(if empty { "empty" } else { "list" });
+                // Favourites lead, once there are any.
+                if favourites > 0 {
+                    let row = adw::ActionRow::builder()
+                        .title(tr("Favourites"))
+                        .subtitle(format::count(favourites as u32, "track"))
+                        .activatable(true)
+                        .build();
+                    row.add_prefix(&gtk::Image::from_icon_name("kyumus-heart-symbolic"));
+                    row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+                    let ctx = ctx.clone();
+                    row.connect_activated(move |_| open_playlist(&ctx, FAVOURITES));
+                    list.append(&row);
+                }
                 for p in all {
                     let row = adw::ActionRow::builder()
                         .title(esc(&p.name))
@@ -204,19 +222,25 @@ struct Shown {
 }
 
 fn playlist_page(ctx: &Ctx, id: i64) -> adw::NavigationPage {
+    let favourites = id == FAVOURITES;
     let title = adw::WindowTitle::new("Playlist", "");
     let menu = gio::Menu::new();
-    let edit = gio::Menu::new();
-    edit.append(Some(&tr("Rename…")), Some("playlist.rename"));
-    edit.append(Some(&tr("Edit Rule…")), Some("playlist.edit-rule"));
-    menu.append_section(None, &edit);
+    // Favourites can't be renamed, edited or deleted.
+    if !favourites {
+        let edit = gio::Menu::new();
+        edit.append(Some(&tr("Rename…")), Some("playlist.rename"));
+        edit.append(Some(&tr("Edit Rule…")), Some("playlist.edit-rule"));
+        menu.append_section(None, &edit);
+    }
     let more = gio::Menu::new();
     more.append(Some(&tr("Add to Queue")), Some("playlist.queue"));
     more.append(Some(&tr("Export as M3U…")), Some("playlist.export"));
     menu.append_section(None, &more);
-    let delete = gio::Menu::new();
-    delete.append(Some(&tr("Delete Playlist…")), Some("playlist.delete"));
-    menu.append_section(None, &delete);
+    if !favourites {
+        let delete = gio::Menu::new();
+        delete.append(Some(&tr("Delete Playlist…")), Some("playlist.delete"));
+        menu.append_section(None, &delete);
+    }
     let menu_button = gtk::MenuButton::builder()
         .icon_name("view-more-symbolic")
         .tooltip_text(tr("Playlist Menu"))
@@ -291,6 +315,7 @@ fn playlist_page(ctx: &Ctx, id: i64) -> adw::NavigationPage {
         keys.attach(&list, move |key, pos| {
             let len = store.n_items();
             if smart.get()
+                || (favourites && key != RowKey::Remove)
                 || (key == RowKey::Up && pos == 0)
                 || (key == RowKey::Down && pos + 1 >= len)
             {
@@ -320,14 +345,23 @@ fn playlist_page(ctx: &Ctx, id: i64) -> adw::NavigationPage {
         .child(&list)
         .vexpand(true)
         .build();
-    let empty = adw::StatusPage::builder()
-        .icon_name("view-list-bullet-symbolic")
-        .title(tr("Empty Playlist"))
-        .description(tr(
-            "Add albums or tracks with “Add to Playlist…” in their menus.",
-        ))
-        .vexpand(true)
-        .build();
+    let empty = if favourites {
+        adw::StatusPage::builder()
+            .icon_name("kyumus-heart-symbolic")
+            .title(tr("No Favourites"))
+            .description(tr(
+                "Mark a track with the heart beside what’s playing, or with “Add to Favourites” in its menu.",
+            ))
+    } else {
+        adw::StatusPage::builder()
+            .icon_name("view-list-bullet-symbolic")
+            .title(tr("Empty Playlist"))
+            .description(tr(
+                "Add albums or tracks with “Add to Playlist…” in their menus.",
+            ))
+    }
+    .vexpand(true)
+    .build();
     let stack = gtk::Stack::new();
     stack.add_named(&scroll, Some("list"));
     stack.add_named(&empty, Some("empty"));
@@ -419,10 +453,15 @@ fn playlist_page(ctx: &Ctx, id: i64) -> adw::NavigationPage {
                         &[("sub", &sub), ("missing", &missing)],
                     );
                 }
-                title.set_title(&d.name);
+                let name = if id == FAVOURITES {
+                    tr("Favourites")
+                } else {
+                    d.name.clone()
+                };
+                title.set_title(&name);
                 title.set_subtitle(&sub);
                 if let Some(p) = page.upgrade() {
-                    p.set_title(&d.name);
+                    p.set_title(&name);
                 }
                 if let Some(a) = group
                     .lookup_action("edit-rule")
@@ -501,6 +540,15 @@ fn rule_text(r: &SmartRule) -> String {
         (Some(a), None) => parts.push(crate::i18n::trf("from {a} on", &[("a", &a)])),
         (None, Some(b)) => parts.push(format!("up to {b}")),
         (None, None) => {}
+    }
+    if r.favourites {
+        parts.push("favourites".into());
+    }
+    if let Some(n) = r.min_plays {
+        parts.push(crate::i18n::trf(
+            "played at least {0}",
+            &[("0", &format::count(n, "time"))],
+        ));
     }
     let mut s = if parts.is_empty() {
         "Every album’s best copy".to_owned()
@@ -649,7 +697,11 @@ fn row_factory(
             .build();
         let remove = gtk::Button::builder()
             .icon_name("window-close-symbolic")
-            .tooltip_text(tr("Remove from Playlist"))
+            .tooltip_text(if id == FAVOURITES {
+                tr("Remove from Favourites")
+            } else {
+                tr("Remove from Playlist")
+            })
             .valign(gtk::Align::Center)
             .css_classes(["flat", "circular"])
             .build();
@@ -691,7 +743,7 @@ fn row_factory(
         let weak = item.downgrade();
         let s = smart.clone();
         drag.connect_prepare(move |_, _, _| {
-            if s.get() {
+            if s.get() || id == FAVOURITES {
                 return None;
             }
             let item = weak.upgrade()?;
@@ -1066,10 +1118,12 @@ const ADDED: [(Option<u32>, &str); 5] = [
     (Some(90), N_("In the Last 3 Months")),
     (Some(365), N_("In the Last Year")),
 ];
-const SORTS: [(SmartSort, &str); 4] = [
+const SORTS: [(SmartSort, &str); 6] = [
     (SmartSort::RecentlyAdded, N_("Recently Added")),
     (SmartSort::Album, N_("Artist and Album")),
     (SmartSort::Title, N_("Title")),
+    (SmartSort::MostPlayed, N_("Most Played")),
+    (SmartSort::RecentlyPlayed, N_("Recently Played")),
     (SmartSort::Random, N_("Random")),
 ];
 
@@ -1140,6 +1194,14 @@ pub fn smart_dialog(ctx: &Ctx, existing: Option<(i64, String, SmartRule)>) {
     };
     let from = year("From Year", rule.year_from);
     let to = year("To Year", rule.year_to);
+    let favourites = adw::SwitchRow::builder()
+        .title(tr("Favourites Only"))
+        .active(rule.favourites)
+        .build();
+    let plays = adw::SpinRow::with_range(0.0, 10_000.0, 1.0);
+    plays.set_title(&tr("Played at Least"));
+    plays.set_subtitle(&tr("Times; 0 for any"));
+    plays.set_value(f64::from(rule.min_plays.unwrap_or(0)));
     let sort_row = combo(
         "Sort By",
         &SORTS.map(|(_, n)| n),
@@ -1159,6 +1221,8 @@ pub fn smart_dialog(ctx: &Ctx, existing: Option<(i64, String, SmartRule)>) {
         composer.upcast_ref(),
         from.upcast_ref(),
         to.upcast_ref(),
+        favourites.upcast_ref(),
+        plays.upcast_ref(),
     ] {
         matches.add(w);
     }
@@ -1204,6 +1268,7 @@ pub fn smart_dialog(ctx: &Ctx, existing: Option<(i64, String, SmartRule)>) {
     }
 
     let read = {
+        let (favourites, plays) = (favourites.clone(), plays.clone());
         let (format_row, added_row, genre, artist, composer, from, to, sort_row, limit) = (
             format_row.clone(),
             added_row.clone(),
@@ -1233,6 +1298,8 @@ pub fn smart_dialog(ctx: &Ctx, existing: Option<(i64, String, SmartRule)>) {
                 composer: text(&composer),
                 year_from: year(&from)?,
                 year_to: year(&to)?,
+                favourites: favourites.is_active(),
+                min_plays: Some(plays.value() as u32).filter(|n| *n > 0),
                 sort: SORTS[sort_row.selected() as usize % SORTS.len()].0,
                 limit: Some(limit.value() as u32).filter(|n| *n > 0),
             })
@@ -1296,6 +1363,10 @@ pub fn smart_dialog(ctx: &Ctx, existing: Option<(i64, String, SmartRule)>) {
     {
         let u = update.clone();
         limit.connect_value_notify(move |_| u());
+        let u = update.clone();
+        plays.connect_value_notify(move |_| u());
+        let u = update.clone();
+        favourites.connect_active_notify(move |_| u());
     }
     update();
 
