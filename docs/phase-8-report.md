@@ -107,7 +107,33 @@ The test files are a 440 Hz tone and pink noise, made at 384 kHz (the demo libra
 - Starting a sync from the desktop works whenever the connection is up. If a transfer starts while the phone is in doze, expect it to start slowly.
 - Still unknown: whether the connection survives deep doze on battery. Check this in Phase 13 with a night off the charger, before promising sync while the phone sleeps.
 
+## Cast to the TCL
+
+**Test:** 2026-12-17. The TV announces itself by mDNS as "Smart TV Pro" (TCL), now at 10.0.1.110.
+- Each test file was served over HTTP from the laptop and loaded into Google's default media receiver, the receiver Media3's Cast player uses, with `pychromecast`. The TV was muted during the test and its setting restored afterwards.
+- A format counts as playing when the TV reports PLAYING and the position moves on.
+- The script is in the session's scratch folder; it is short enough to rewrite when Phase 14 needs it.
+
+| Format | Result |
+|---|---|
+| FLAC 16/44.1, 24/96, 24/176.4, 24/192 | Plays |
+| WAV 24/96, 24/192 | Plays |
+| AAC 256k, MP3 320k, Opus, Vorbis | Play |
+| FLAC 24/384, WAV 24/384 | Fail |
+| ALAC (16/44.1 and 24/96) | Fails |
+| AIFF (16/44.1 and 24/96) | Fails |
+
+- The receiver is a Chromium-based web player, so it plays what Chrome plays: no ALAC, no AIFF, nothing above 192 kHz.
+- Cast doesn't report a list of formats a receiver can play. The TV's capability flags say only that it has audio and video out, so the phone has to know the list in advance, from this test.
+- Whether the TV keeps 24-bit or resamples inside can't be seen from the phone. As planned, the signal path says the TV decodes.
+
+**Decision:** Kyumus casts with Media3's Cast player and Google's default receiver.
+- The phone runs a small HTTP server on the home network to serve the playing file to the TV.
+- FLAC and WAV up to 192 kHz, AAC, MP3, Opus and Vorbis are sent as they are.
+- ALAC, AIFF, DSD and anything above 192 kHz are decoded on the phone (the Rust decoder already handles ALAC) and sent as FLAC, at 192 kHz or below.
+- The signal path line reads, for example, "FLAC 24/96 · Cast to Smart TV Pro", and for converted files "ALAC 24/96 → FLAC · Cast to Smart TV Pro".
+- Casting needs Google Play Services, so an F-Droid build would leave it out, as the plan says.
+
 ## Still to test
 
-- **Casting to the TCL** with Google Cast: needs the TV on.
 - **Bit-perfect USB DAC:** postponed until there is a DAC.
