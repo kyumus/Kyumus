@@ -139,7 +139,7 @@ impl FakePhone {
 }
 
 impl PhoneLibrary for FakePhone {
-    fn events(&mut self) -> Result<Vec<PhoneEvent>> {
+    fn events(&mut self, _: &Folder) -> Result<Vec<PhoneEvent>> {
         Ok(self.events.clone())
     }
 
@@ -148,11 +148,11 @@ impl PhoneLibrary for FakePhone {
         Ok(())
     }
 
-    fn playlists(&mut self) -> Result<Vec<Playlist>> {
+    fn playlists(&mut self, _: &Folder) -> Result<Vec<Playlist>> {
         Ok(self.playlists.clone())
     }
 
-    fn set_playlists(&mut self, p: &[Playlist]) -> Result<()> {
+    fn set_playlists(&mut self, _: &Folder, p: &[Playlist]) -> Result<()> {
         self.playlists = p.to_vec();
         Ok(())
     }

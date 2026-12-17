@@ -305,7 +305,7 @@ impl Library {
         }))
     }
 
-    fn track_ids_for_paths(&self, paths: &[PathBuf]) -> Result<Vec<Option<i64>>> {
+    pub(crate) fn track_ids_for_paths(&self, paths: &[PathBuf]) -> Result<Vec<Option<i64>>> {
         let mut stmt = self
             .conn
             .prepare_cached("SELECT id FROM tracks WHERE path = ?1")?;
@@ -356,7 +356,7 @@ impl Library {
         if r.favourites {
             conds.push(
                 "(SELECT favourite FROM favourite_events WHERE path = t.path
-                   ORDER BY id DESC LIMIT 1) = 1"
+                   ORDER BY at DESC, id DESC LIMIT 1) = 1"
                     .into(),
             );
         }
@@ -410,11 +410,17 @@ impl Library {
             }
         }
         n += Self::relink_user_tags(&tx, moves)?;
-        // Favourites and plays follow the file; they aren't counted as
-        // entries moved.
-        for table in ["favourite_events", "play_events"] {
+        // Favourites, plays and sync records follow the file; they aren't
+        // counted as entries moved. The sync ID stays, so the phone moves
+        // its copy rather than getting it again.
+        for (table, col, cond) in [
+            ("favourite_events", "path", ""),
+            ("play_events", "path", ""),
+            ("sync_files", "path", ""),
+            ("sync_entries", "ref", " AND kind = 'track'"),
+        ] {
             let mut stmt = tx.prepare(&format!(
-                "UPDATE OR IGNORE {table} SET path = ?2 WHERE path = ?1"
+                "UPDATE OR IGNORE {table} SET {col} = ?2 WHERE {col} = ?1{cond}"
             ))?;
             for (from, to) in moves {
                 stmt.execute(params![path_text(from), path_text(to)])?;

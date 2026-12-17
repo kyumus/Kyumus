@@ -14,9 +14,12 @@
 //! - [`merge`]: playlists edited on both sides.
 //! - [`folder`]: the phone's synced files, kept in its Music folder.
 //! - [`session`]: one sync, from each end.
+//! - `library` (feature `library`): both ends over the Kyumus library.
 
 pub mod folder;
 pub mod identity;
+#[cfg(feature = "library")]
+pub mod library;
 pub mod manifest;
 pub mod merge;
 pub mod pairing;

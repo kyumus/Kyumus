@@ -215,6 +215,61 @@ CREATE TABLE play_events (
 CREATE INDEX play_events_at ON play_events(at);
 ";
 
+/// Sync with phones (see `sync`): paired phones, what is sent to each,
+/// files' stable sync IDs and cached hashes, playlists' sync IDs, and each
+/// phone's playlists as last agreed. On the phone, an outbox of its plays
+/// and favourites, filled while `meta.sync_outbox` is '1'.
+const V10: &str = "
+CREATE TABLE sync_phones (
+    id           TEXT PRIMARY KEY,   -- the phone's device ID
+    name         TEXT NOT NULL,
+    paired_at    INTEGER NOT NULL,
+    last_sync_at INTEGER,
+    events_seq   INTEGER NOT NULL DEFAULT 0  -- its events kept, up to
+);
+CREATE TABLE sync_entries (
+    id       INTEGER PRIMARY KEY,
+    phone_id TEXT NOT NULL REFERENCES sync_phones(id) ON DELETE CASCADE,
+    kind     TEXT NOT NULL,          -- 'album', 'track' or 'playlist'
+    ref      TEXT NOT NULL,          -- album key, track path, playlist sync ID
+    added_at INTEGER NOT NULL,
+    UNIQUE (phone_id, kind, ref)
+);
+CREATE TABLE sync_files (
+    sync_id TEXT PRIMARY KEY,
+    path    TEXT NOT NULL UNIQUE,
+    size    INTEGER,
+    mtime   INTEGER,
+    hash    TEXT                     -- of the contents at that size and mtime
+);
+ALTER TABLE playlists ADD COLUMN sync_id TEXT;
+CREATE UNIQUE INDEX playlists_sync_id ON playlists(sync_id);
+CREATE TABLE sync_playlist_base (
+    phone_id TEXT NOT NULL REFERENCES sync_phones(id) ON DELETE CASCADE,
+    sync_id  TEXT NOT NULL,
+    name     TEXT NOT NULL,
+    entries  TEXT NOT NULL,          -- JSON array of file sync IDs
+    PRIMARY KEY (phone_id, sync_id)
+);
+CREATE TABLE sync_outbox (
+    seq  INTEGER PRIMARY KEY AUTOINCREMENT,
+    path TEXT NOT NULL,
+    at   INTEGER NOT NULL,
+    kind TEXT NOT NULL               -- 'played', 'favourite', 'not-favourite'
+);
+CREATE TRIGGER sync_outbox_plays AFTER INSERT ON play_events
+WHEN NEW.device = '' AND (SELECT value FROM meta WHERE key = 'sync_outbox') = '1'
+BEGIN
+    INSERT INTO sync_outbox (path, at, kind) VALUES (NEW.path, NEW.at, 'played');
+END;
+CREATE TRIGGER sync_outbox_favourites AFTER INSERT ON favourite_events
+WHEN (SELECT value FROM meta WHERE key = 'sync_outbox') = '1'
+BEGIN
+    INSERT INTO sync_outbox (path, at, kind)
+    VALUES (NEW.path, NEW.at, CASE WHEN NEW.favourite THEN 'favourite' ELSE 'not-favourite' END);
+END;
+";
+
 pub fn migrations() -> Migrations<'static> {
     Migrations::new(vec![
         M::up(V1),
@@ -227,6 +282,7 @@ pub fn migrations() -> Migrations<'static> {
         M::up(V7),
         M::up(V8),
         M::up(V9),
+        M::up(V10),
     ])
 }
 

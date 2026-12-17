@@ -2,7 +2,7 @@
 
 How the Kyumus desktop and a phone sync, as built in `crates/kyumus-sync`. The plan this follows is in [v2-plan.md](v2-plan.md#sync-design); the code's module docs give the detail.
 
-Status: the protocol, pairing, manifest, merge rules and the phone's folder are built and tested end to end (`cargo test -p kyumus-sync`, no phone needed). Still to come (Phase 12): the desktop's sync entries and sync IDs in its library, finding each other on the network (mDNS), the apps' screens, and the phone's side through `kyumus-ffi`.
+Status: the protocol, pairing, manifest, merge rules and the phone's folder are built and tested end to end (`cargo test -p kyumus-sync --features library`, no phone needed). With the `library` feature, both ends run over the Kyumus library: the desktop's sync entries, sync IDs and per-phone playlist base (schema V10), and the phone's outbox of plays and favourites. Still to come (Phase 12): finding each other on the network (mDNS), the phone's side through `kyumus-ffi`, and the apps' screens.
 
 ## Who is who
 
@@ -68,7 +68,7 @@ If the connection breaks anywhere, the next sync carries on:
 
 **Plays and favourites** are events (sync ID, kind, time, and the phone's own sequence number). The desktop keeps each one once and acknowledges up to a sequence number.
 - Plays add to the desktop's counts.
-- For favourites, the latest by time wins. Phase 12 makes the desktop compare by time, not by arrival, so a late-arriving old event can't undo a newer change.
+- For favourites, the latest by time wins, not the latest to arrive, so a late-arriving old event can't undo a newer change.
 
 **Playlists** are merged per phone from three versions:
 - the base, as last agreed;

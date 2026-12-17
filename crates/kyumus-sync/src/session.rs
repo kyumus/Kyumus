@@ -79,18 +79,18 @@ pub trait Desktop {
 pub trait PhoneLibrary {
     /// Plays and favourites on synced tracks not yet acknowledged, oldest
     /// first.
-    fn events(&mut self) -> Result<Vec<PhoneEvent>>;
+    fn events(&mut self, folder: &Folder) -> Result<Vec<PhoneEvent>>;
 
     /// The desktop has kept events up to and including `seq`.
     fn events_acked(&mut self, seq: u64) -> Result<()>;
 
     /// Playlists holding synced tracks: those from the desktop, and the
     /// phone's own, as sync IDs (the phone's own tracks left out).
-    fn playlists(&mut self) -> Result<Vec<Playlist>>;
+    fn playlists(&mut self, folder: &Folder) -> Result<Vec<Playlist>>;
 
     /// The synced playlists as they now are. Any other the desktop sent
     /// before goes; the phone's own playlists of its own music stay.
-    fn set_playlists(&mut self, playlists: &[Playlist]) -> Result<()>;
+    fn set_playlists(&mut self, folder: &Folder, playlists: &[Playlist]) -> Result<()>;
 
     fn progress(&mut self, _p: &Progress) {}
 }
@@ -326,8 +326,8 @@ pub fn sync<S: Read + Write>(
         &Message::Report(Report {
             files: folder.files().to_vec(),
             partial: folder.partial(),
-            events: library.events()?,
-            playlists: library.playlists()?,
+            events: library.events(folder)?,
+            playlists: library.playlists(folder)?,
             free_bytes,
         }),
     )?;
@@ -401,6 +401,6 @@ pub fn sync<S: Read + Write>(
             other => return Err(Error::Protocol(format!("unexpected {other:?}"))),
         }
     }
-    library.set_playlists(&plan.playlists)?;
+    library.set_playlists(folder, &plan.playlists)?;
     Ok(summary)
 }
