@@ -7,6 +7,8 @@ mod browse;
 mod favourites;
 mod folders;
 mod grouping;
+#[cfg(feature = "online")]
+pub mod lrclib;
 pub mod lyrics;
 pub mod normalize;
 mod playlists;

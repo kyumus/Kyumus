@@ -16,7 +16,7 @@ anyhow = "1.0.105"
 async-channel = "2.5.0"
 gtk = { version = "0.11.5", package = "gtk4", features = ["v4_16"] }
 kyumus-art = { path = "../kyumus-art" }
-kyumus-library = { path = "../kyumus-library" }
+kyumus-library = { path = "../kyumus-library", features = ["online"] }
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync", "net", "time"] }
 kyumus-player = { version = "1.3.2", path = "../kyumus-player" }

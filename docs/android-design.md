@@ -146,7 +146,10 @@ The rule that keeps this coherent: **the wallpaper's colours are for the app; th
   - Cover is the default. The app remembers the last choice per session.
   - **Cover**: as large as fits, with 8 dp corners.
   - **Lyrics**: synced lines over the cover backdrop. Tapping a line seeks to it.
-    - With no lyrics, it says "No lyrics for this track". When online lookups are on, a tonal "Search LRCLIB" button follows.
+    - Lyrics come from the track's tags or an .lrc beside it, else from an earlier online lookup, kept in the app's cache, one answer per track. The desktop keeps them the same way, and both share the LRCLIB code in kyumus-library.
+    - With none, it says "No lyrics for this track", with a tonal **Search online** button. A note under it says what is sent: the artist, title, album and length, to lrclib.net. Nothing is looked up until it is tapped.
+    - While asking: "Searching LRCLIB…" with a spinner. Then the lyrics, ending with a small "Lyrics from LRCLIB"; or "LRCLIB has no lyrics for this track" with **Search again**; "Instrumental"; or "Couldn't reach LRCLIB" with **Try again**.
+    - A "not found" answer is asked again by itself after two weeks, as on the desktop.
   - **Spectrum**: the desktop's sideways spectrum, 20 Hz to 20 kHz, frequency rising up the screen and scrolling in from the right, in the cover's colours.
     - Tapping switches it to the falling waterfall, as on the desktop.
     - It draws only while visible.

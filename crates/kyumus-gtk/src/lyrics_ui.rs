@@ -6,16 +6,15 @@
 //! LRCLIB, and the answer is cached so each track is asked about once.
 
 use std::cell::{Cell, RefCell};
-use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::OnceLock;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use adw::glib;
 use adw::prelude::*;
-use kyumus_import::lrclib;
 use kyumus_library::QueueTrack;
+use kyumus_library::lrclib::{self, Answer};
 use kyumus_library::lyrics::{self, Lyrics, LyricsSource};
 
 use crate::db::runtime;
@@ -28,60 +27,6 @@ pub fn init(cache_dir: PathBuf) {
     let _ = CACHE.set(cache_dir.join("lyrics"));
 }
 
-/// "Not found" answers are asked again after this long.
-const RETRY_MISSING: Duration = Duration::from_secs(14 * 86_400);
-
-#[derive(Debug, Clone)]
-enum Answer {
-    Found(Lyrics),
-    Instrumental,
-    None,
-    Failed(String),
-}
-
-fn cache_key(t: &QueueTrack) -> String {
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    (
-        t.artist.to_lowercase(),
-        t.title.to_lowercase(),
-        t.album.to_lowercase(),
-        t.duration_ms / 1000,
-    )
-        .hash(&mut h);
-    format!("{:016x}", h.finish())
-}
-
-/// Look in the cache; `None` means "not asked yet".
-fn cached(key: &str) -> Option<Answer> {
-    let dir = CACHE.get()?;
-    for (ext, instrumental) in [("lrc", false), ("txt", false), ("instrumental", true)] {
-        let p = dir.join(format!("{key}.{ext}"));
-        if let Ok(text) = std::fs::read_to_string(&p) {
-            return Some(if instrumental {
-                Answer::Instrumental
-            } else {
-                Answer::Found(Lyrics {
-                    lines: lyrics::parse(&text),
-                    source: LyricsSource::Online,
-                })
-            });
-        }
-    }
-    let none = dir.join(format!("{key}.none"));
-    let fresh = std::fs::metadata(&none)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| SystemTime::now().duration_since(t).ok())
-        .is_some_and(|age| age < RETRY_MISSING);
-    fresh.then_some(Answer::None)
-}
-
-fn remember(key: &str, ext: &str, text: &str) {
-    let Some(dir) = CACHE.get() else { return };
-    let _ = std::fs::create_dir_all(dir);
-    let _ = std::fs::write(dir.join(format!("{key}.{ext}")), text);
-}
-
 /// Find lyrics for `t` (on a worker thread).
 fn find(t: &QueueTrack, online: bool, force: bool) -> Answer {
     if let Some(l) = lyrics::read_local(&t.path) {
@@ -90,41 +35,13 @@ fn find(t: &QueueTrack, online: bool, force: bool) -> Answer {
     if !online {
         return Answer::None;
     }
-    let key = cache_key(t);
-    if !force && let Some(a) = cached(&key) {
-        return a;
-    }
     let q = lrclib::Query {
         artist: t.artist.clone(),
         title: t.title.clone(),
         album: t.album.clone(),
         duration: Duration::from_millis(t.duration_ms),
     };
-    match lrclib::find(&q) {
-        Ok(Some(lrclib::Found::Synced(s))) => {
-            remember(&key, "lrc", &s);
-            Answer::Found(Lyrics {
-                lines: lyrics::parse(&s),
-                source: LyricsSource::Online,
-            })
-        }
-        Ok(Some(lrclib::Found::Plain(s))) => {
-            remember(&key, "txt", &s);
-            Answer::Found(Lyrics {
-                lines: lyrics::parse(&s),
-                source: LyricsSource::Online,
-            })
-        }
-        Ok(Some(lrclib::Found::Instrumental)) => {
-            remember(&key, "instrumental", "");
-            Answer::Instrumental
-        }
-        Ok(None) => {
-            remember(&key, "none", "");
-            Answer::None
-        }
-        Err(e) => Answer::Failed(e.to_string()),
-    }
+    lrclib::lookup(&q, CACHE.get().map(PathBuf::as_path), force)
 }
 
 pub struct LyricsView {

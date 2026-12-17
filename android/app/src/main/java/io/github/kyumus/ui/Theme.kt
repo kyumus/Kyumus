@@ -130,6 +130,9 @@ fun CoverBackdrop(coverPath: String?, modifier: Modifier = Modifier) {
 @Composable
 fun rememberCoverImage(path: String?): ImageBitmap? {
     val image by produceState(path?.let { coverCache.get(it) }, path) {
+        // On a new path the state still holds the old cover: replace it,
+        // or a reused cover (the mini player's) keeps the last album's.
+        value = path?.let { coverCache.get(it) }
         if (path != null && value == null) {
             value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(path) }
                 ?.asImageBitmap()

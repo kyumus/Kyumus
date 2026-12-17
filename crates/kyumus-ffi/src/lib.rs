@@ -623,8 +623,11 @@ pub struct Lyrics {
 /// (or `.txt`) file beside it. Online lookups are not made here.
 #[uniffi::export]
 pub fn local_lyrics(path: String) -> Option<Lyrics> {
-    let l = kyumus_library::lyrics::read_local(Path::new(&path))?;
-    Some(Lyrics {
+    kyumus_library::lyrics::read_local(Path::new(&path)).map(lyrics)
+}
+
+fn lyrics(l: kyumus_library::lyrics::Lyrics) -> Lyrics {
+    Lyrics {
         synced: l.synced(),
         lines: l
             .lines
@@ -634,7 +637,63 @@ pub fn local_lyrics(path: String) -> Option<Lyrics> {
                 text: x.text,
             })
             .collect(),
-    })
+    }
+}
+
+/// What looking lyrics up online came to.
+#[derive(uniffi::Enum)]
+pub enum OnlineLyrics {
+    Found { lyrics: Lyrics },
+    Instrumental,
+    NotFound,
+    Failed { message: String },
+}
+
+/// The track a lookup is for: what LRCLIB is sent.
+#[derive(uniffi::Record)]
+pub struct LyricsQuery {
+    pub artist: String,
+    pub title: String,
+    pub album: String,
+    pub duration_ms: u64,
+}
+
+fn lrclib_query(q: LyricsQuery) -> kyumus_library::lrclib::Query {
+    kyumus_library::lrclib::Query {
+        artist: q.artist,
+        title: q.title,
+        album: q.album,
+        duration: std::time::Duration::from_millis(q.duration_ms),
+    }
+}
+
+fn online_lyrics_answer(a: kyumus_library::lrclib::Answer) -> OnlineLyrics {
+    use kyumus_library::lrclib::Answer;
+    match a {
+        Answer::Found(l) => OnlineLyrics::Found { lyrics: lyrics(l) },
+        Answer::Instrumental => OnlineLyrics::Instrumental,
+        Answer::None => OnlineLyrics::NotFound,
+        Answer::Failed(message) => OnlineLyrics::Failed { message },
+    }
+}
+
+/// An earlier online lookup's answer, kept in `cache_dir`; nothing is sent.
+/// `None` when the track hasn't been looked up (recently).
+#[uniffi::export]
+pub fn cached_online_lyrics(q: LyricsQuery, cache_dir: String) -> Option<OnlineLyrics> {
+    kyumus_library::lrclib::cached(&lrclib_query(q), Path::new(&cache_dir))
+        .map(online_lyrics_answer)
+}
+
+/// Looks the track up on LRCLIB (lrclib.net), sending its artist, title,
+/// album and length, and keeps the answer in `cache_dir`. Blocks.
+#[uniffi::export]
+pub fn find_online_lyrics(q: LyricsQuery, cache_dir: String) -> OnlineLyrics {
+    online_lyrics_answer(kyumus_library::lrclib::lookup(
+        &lrclib_query(q),
+        Some(Path::new(&cache_dir)),
+        true,
+    ))
 }
 
 /// The FFT length the spectrum uses at `rate`: about 90 ms of audio.

@@ -90,6 +90,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import uniffi.kyumus_ffi.Lyrics
 import uniffi.kyumus_ffi.localLyrics
+import uniffi.kyumus_ffi.LyricsQuery
+import uniffi.kyumus_ffi.OnlineLyrics
+import uniffi.kyumus_ffi.cachedOnlineLyrics
+import uniffi.kyumus_ffi.findOnlineLyrics
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import java.io.File
 
 private val MediaItem.accent: Int?
     get() = mediaMetadata.extras?.takeIf { it.containsKey(Extra.ACCENT) }?.getInt(Extra.ACCENT)
@@ -251,28 +262,111 @@ private fun CentreViews(player: PlayerModel, item: MediaItem, coverShared: Boole
                 val side = if (maxWidth < maxHeight) maxWidth else maxHeight
                 CoverArt(item.coverPath, item.accent, Modifier.size(side).sharedCover("now-playing", coverShared))
             }
-            NowPlayingView.Lyrics -> LyricsView(item.filePath, player.position, player::seekTo)
+            NowPlayingView.Lyrics -> LyricsView(item, player.position, player::seekTo)
             NowPlayingView.Spectrum -> SpectrumView(player.playing, Modifier.fillMaxSize())
         }
     }
 }
 
+/** Where a track's lyrics stand. */
+private sealed interface LyricsState {
+    data object Loading : LyricsState
+    data class Shown(val lyrics: Lyrics, val online: Boolean) : LyricsState
+    /** None with the track, and not looked up online (recently). */
+    data object Missing : LyricsState
+    data object Searching : LyricsState
+    data object NotFound : LyricsState
+    data object Instrumental : LyricsState
+    data class Failed(val message: String) : LyricsState
+}
+
+private fun OnlineLyrics.state(): LyricsState = when (this) {
+    is OnlineLyrics.Found -> if (lyrics.lines.isEmpty()) LyricsState.NotFound else LyricsState.Shown(lyrics, online = true)
+    OnlineLyrics.Instrumental -> LyricsState.Instrumental
+    OnlineLyrics.NotFound -> LyricsState.NotFound
+    is OnlineLyrics.Failed -> LyricsState.Failed(message)
+}
+
+/**
+ * The track's own lyrics (tags or an .lrc beside it); else an earlier
+ * online answer. Looking a track up online happens only when asked, as on
+ * the desktop, since it sends the track's details to lrclib.net.
+ */
 @Composable
-private fun LyricsView(path: String?, position: Long, seek: (Long) -> Unit) {
-    val lyrics by produceState<Lyrics?>(null, path) {
-        value = path?.let { withContext(Dispatchers.IO) { localLyrics(it) } }
+private fun LyricsView(item: MediaItem, position: Long, seek: (Long) -> Unit) {
+    val context = LocalContext.current
+    val cacheDir = remember { File(context.cacheDir, "lyrics").path }
+    val m = item.mediaMetadata
+    val query = LyricsQuery(
+        artist = m.artist?.toString().orEmpty(),
+        title = m.title?.toString().orEmpty(),
+        album = m.albumTitle?.toString().orEmpty(),
+        durationMs = (m.durationMs ?: 0L).toULong(),
+    )
+    val path = item.filePath
+    var state by remember(path) { mutableStateOf<LyricsState>(LyricsState.Loading) }
+    var asks by remember(path) { mutableIntStateOf(0) }
+    LaunchedEffect(path, asks) {
+        if (asks == 0) {
+            state = withContext(Dispatchers.IO) {
+                path?.let { localLyrics(it) }?.takeIf { it.lines.isNotEmpty() }?.let { LyricsState.Shown(it, online = false) }
+                    ?: cachedOnlineLyrics(query, cacheDir)?.state()
+                    ?: LyricsState.Missing
+            }
+        } else {
+            state = LyricsState.Searching
+            state = withContext(Dispatchers.IO) { findOnlineLyrics(query, cacheDir) }.state()
+        }
     }
-    val l = lyrics
-    if (l == null || l.lines.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    when (val st = state) {
+        is LyricsState.Shown -> LyricLines(st.lyrics, st.online, position, seek)
+        LyricsState.Loading -> Unit
+        LyricsState.Searching -> LyricsMessage("Searching LRCLIB…") { CircularProgressIndicator(Modifier.size(32.dp)) }
+        LyricsState.Missing -> LyricsMessage(
+            "No lyrics for this track",
+            note = "Search online sends the artist, title, album and length to lrclib.net.",
+        ) { FilledTonalButton(onClick = { asks++ }) { Text("Search online") } }
+        LyricsState.NotFound -> LyricsMessage("LRCLIB has no lyrics for this track") {
+            TextButton(onClick = { asks++ }) { Text("Search again") }
+        }
+        LyricsState.Instrumental -> LyricsMessage("Instrumental", note = "As LRCLIB knows it.")
+        is LyricsState.Failed -> LyricsMessage("Couldn’t reach LRCLIB", note = st.message) {
+            FilledTonalButton(onClick = { asks++ }) { Text("Try again") }
+        }
+    }
+}
+
+@Composable
+private fun LyricsMessage(title: String, note: String? = null, action: (@Composable () -> Unit)? = null) {
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        if (action != null) {
+            Spacer(Modifier.height(16.dp))
+            action()
+        }
+        if (note != null) {
+            Spacer(Modifier.height(12.dp))
             Text(
-                "No lyrics for this track",
-                style = MaterialTheme.typography.bodyLarge,
+                note,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
             )
         }
-        return
     }
+}
+
+@Composable
+private fun LyricLines(l: Lyrics, online: Boolean, position: Long, seek: (Long) -> Unit) {
     val current = if (l.synced) l.lines.indexOfLast { it.atMs != null && it.atMs!!.toLong() <= position } else -1
     val list = rememberLazyListState()
     LaunchedEffect(current) { if (current >= 0) list.animateScrollToItem(current) }
@@ -293,6 +387,16 @@ private fun LyricsView(path: String?, position: Long, seek: (Long) -> Unit) {
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (!l.synced || i == current) 1f else 0.4f),
                 )
+            }
+            if (online) {
+                item {
+                    Text(
+                        "Lyrics from LRCLIB",
+                        Modifier.padding(top = 12.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
