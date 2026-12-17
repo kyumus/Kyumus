@@ -51,6 +51,13 @@ pub enum Message {
     FileDone { sync_id: String, ok: bool },
     /// Desktop: nothing more; the sync is complete.
     Finished,
+    /// Phone, after `finished`: keep the connection, and say when there is
+    /// something new to sync.
+    Wait,
+    /// Desktop, while the phone waits: still here.
+    Ping,
+    /// Desktop, while the phone waits: something new; sync again.
+    Changed,
 }
 
 /// What the phone tells the desktop.

@@ -15,6 +15,8 @@
 //! - [`folder`]: the phone's synced files, kept in its Music folder.
 //! - [`session`]: one sync, from each end.
 //! - `library` (feature `library`): both ends over the Kyumus library.
+//! - `network` (feature `network`): finding each other on the home network.
+//! - `server` (feature `server`): the desktop's sync server.
 
 pub mod folder;
 pub mod identity;
@@ -22,8 +24,12 @@ pub mod identity;
 pub mod library;
 pub mod manifest;
 pub mod merge;
+#[cfg(feature = "network")]
+pub mod network;
 pub mod pairing;
 pub mod paths;
+#[cfg(feature = "server")]
+pub mod server;
 pub mod session;
 pub mod tls;
 pub mod wire;

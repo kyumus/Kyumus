@@ -236,6 +236,11 @@ fn playlist_page(ctx: &Ctx, id: i64) -> adw::NavigationPage {
     more.append(Some(&tr("Add to Queue")), Some("playlist.queue"));
     more.append(Some(&tr("Export as M3U…")), Some("playlist.export"));
     menu.append_section(None, &more);
+    // Favourites can't be sent: it isn't a playlist of its own.
+    let phone_section = (!favourites).then(gio::Menu::new);
+    if let Some(p) = &phone_section {
+        menu.append_section(None, p);
+    }
     if !favourites {
         let delete = gio::Menu::new();
         delete.append(Some(&tr("Delete Playlist…")), Some("playlist.delete"));
@@ -397,6 +402,15 @@ fn playlist_page(ctx: &Ctx, id: i64) -> adw::NavigationPage {
 
     let shown = Rc::new(std::cell::RefCell::new(Shown { detail: None }));
     let group = actions(ctx, id, shown.clone());
+    if let Some(p) = &phone_section {
+        let section = crate::phone_ui::menu_section(
+            ctx,
+            &group,
+            "playlist",
+            kyumus_library::SyncItem::Playlist(id),
+        );
+        p.append_section(None, &section);
+    }
     page.insert_action_group("playlist", Some(&group));
     {
         let ctx = ctx.clone();

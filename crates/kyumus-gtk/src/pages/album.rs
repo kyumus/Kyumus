@@ -85,7 +85,9 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
     info.append(&badges(&d));
     let tags_row = crate::user_tags_ui::album_row(ctx, a.id);
     info.append(&tags_row);
-    info.append(&play_buttons());
+    // Filled once the page's actions exist (the menu needs them).
+    let buttons_slot = adw::Bin::new();
+    info.append(&buttons_slot);
 
     let hero = gtk::Box::builder()
         .spacing(28)
@@ -311,6 +313,9 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
         })
         .collect();
     let group = actions(ctx, ids, shown.clone());
+    let phone =
+        crate::phone_ui::menu_section(ctx, &group, "album", kyumus_library::SyncItem::Album(a.id));
+    buttons_slot.set_child(Some(&play_buttons(&phone)));
     edit_actions(ctx, &group, Rc::new(targets), shown);
     {
         let a = gio::SimpleAction::new("add-tag", None);
@@ -443,7 +448,7 @@ fn badges(d: &AlbumDetail) -> gtk::Box {
     row
 }
 
-fn play_buttons() -> gtk::Box {
+fn play_buttons(phone: &gio::Menu) -> gtk::Box {
     let row = gtk::Box::builder()
         .spacing(8)
         .margin_top(12)
@@ -472,7 +477,7 @@ fn play_buttons() -> gtk::Box {
     let more = gtk::MenuButton::builder()
         .icon_name("view-more-symbolic")
         .tooltip_text(tr("More"))
-        .menu_model(&more_menu())
+        .menu_model(&more_menu(phone))
         .valign(gtk::Align::Center)
         .css_classes(["circular", "flat"])
         .build();
@@ -482,7 +487,7 @@ fn play_buttons() -> gtk::Box {
     row
 }
 
-fn more_menu() -> gio::Menu {
+fn more_menu(phone: &gio::Menu) -> gio::Menu {
     let menu = gio::Menu::new();
     let queue = queue_menu("album.play-next-all", "album.add-all", &().to_variant());
     let item = gio::MenuItem::new(Some(&tr("Add to Playlist…")), None);
@@ -498,6 +503,7 @@ fn more_menu() -> gio::Menu {
     edit.append(Some(&tr("Measure Loudness…")), Some("album.loudness"));
     edit.append(Some(&tr("Rename Files…")), Some("album.rename"));
     menu.append_section(None, &edit);
+    menu.append_section(None, phone);
     menu
 }
 

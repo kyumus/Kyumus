@@ -31,6 +31,11 @@ pub struct Db {
 }
 
 impl Db {
+    /// The library itself, for work on other threads (syncing).
+    pub fn shared(&self) -> Arc<Mutex<Library>> {
+        self.lib.clone()
+    }
+
     pub fn open(paths: &Paths) -> anyhow::Result<Self> {
         let lib =
             Library::open_at(paths).with_context(|| format!("opening {}", paths.db.display()))?;

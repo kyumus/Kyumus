@@ -2,7 +2,7 @@
 
 How the Kyumus desktop and a phone sync, as built in `crates/kyumus-sync`. The plan this follows is in [v2-plan.md](v2-plan.md#sync-design); the code's module docs give the detail.
 
-Status: the protocol, pairing, manifest, merge rules and the phone's folder are built and tested end to end (`cargo test -p kyumus-sync --features library`, no phone needed). With the `library` feature, both ends run over the Kyumus library: the desktop's sync entries, sync IDs and per-phone playlist base (schema V10), and the phone's outbox of plays and favourites. Still to come (Phase 12): finding each other on the network (mDNS), the phone's side through `kyumus-ffi`, and the apps' screens.
+Status: the protocol, pairing, manifest, merge rules and the phone's folder are built and tested end to end (`cargo test -p kyumus-sync --features library`, no phone needed). With the `library` feature, both ends run over the Kyumus library: the desktop's sync entries, sync IDs and per-phone playlist base (schema V10), and the phone's outbox of plays and favourites. The desktop's server (feature `server`) and its screens are built: pairing in Preferences → Phones, "Keep on <phone>" in album and playlist menus, and the Phone page. Still to come (Phase 12): the phone's side through `kyumus-ffi`, and its screens.
 
 ## Who is who
 
@@ -16,6 +16,13 @@ Each device makes a key and a self-signed certificate once and keeps them. Its *
 4. On success, the desktop answers `paired` and keeps the phone's ID. A wrong proof also uses the code up, so guessing gets nowhere.
 
 From then on, the phone pins the desktop's ID and the desktop accepts only paired IDs. There are no certificate authorities and no passwords.
+
+## Finding each other
+
+- The desktop listens on TCP port 47823, or any free port if that one is taken. It listens only while a phone is paired or a pairing code is on show.
+- It announces `_kyumus._tcp` over mDNS, with its ID in the TXT record (`id=…`).
+- The pairing code carries the desktop's addresses. The phone tries those first, then looks for the ID over mDNS.
+- A firewall on the computer must let TCP 47823 and mDNS (UDP 5353) in from the home network.
 
 ## The connection
 
@@ -38,6 +45,10 @@ Frames are a 4-byte big-endian length, a kind byte, then the body:
 | 7 | desktop | `finished` | |
 
 Steps 5 and 6 repeat for each file.
+
+After `finished`, the phone may send `wait` to stay connected. The desktop then sends `ping` every 30 seconds, and `changed` when something is sent to that phone or taken off it. The phone then syncs again on a new connection. A connection silent for two minutes is closed.
+
+A phone syncs once at a time: a second connection from it while it syncs is refused.
 
 The phone carries out the plan in order:
 1. Deletions.

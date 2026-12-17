@@ -107,6 +107,37 @@ impl Identity {
     pub fn id(&self) -> DeviceId {
         DeviceId::of(&self.cert_der)
     }
+
+    /// The identity kept in `dir` (`identity.cert` and `identity.key`),
+    /// made and kept there the first time. The key file is readable by
+    /// this user only.
+    pub fn load_or_create(dir: &std::path::Path) -> Result<Self> {
+        let (cert, key) = (dir.join("identity.cert"), dir.join("identity.key"));
+        if let (Ok(c), Ok(k)) = (std::fs::read(&cert), std::fs::read(&key)) {
+            return Ok(Self::from_der(c, k));
+        }
+        let me = Self::generate()?;
+        std::fs::create_dir_all(dir)?;
+        write_private(&key, &me.key_der)?;
+        let tmp = dir.join("identity.cert.tmp");
+        std::fs::write(&tmp, &me.cert_der)?;
+        // The certificate last: its presence says both are whole.
+        std::fs::rename(tmp, cert)?;
+        Ok(me)
+    }
+}
+
+fn write_private(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let tmp = path.with_extension("tmp");
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    let mut f = o.open(&tmp)?;
+    f.write_all(data)?;
+    f.sync_all()?;
+    std::fs::rename(tmp, path)
 }
 
 impl fmt::Debug for Identity {
@@ -132,6 +163,23 @@ pub(crate) fn unhex(s: &str) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn kept_and_found_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = Identity::load_or_create(dir.path()).unwrap();
+        let again = Identity::load_or_create(dir.path()).unwrap();
+        assert_eq!(first.id(), again.id());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(dir.path().join("identity.key"))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+    }
+
     use super::*;
 
     #[test]

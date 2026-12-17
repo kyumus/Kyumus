@@ -27,9 +27,10 @@ pub enum Section {
     Tracks,
     Playlists,
     Import,
+    Phone,
 }
 
-const SECTIONS: [(Section, &str, &str); 8] = [
+const SECTIONS: [(Section, &str, &str); 9] = [
     (
         Section::Albums,
         N_("Albums"),
@@ -50,6 +51,8 @@ const SECTIONS: [(Section, &str, &str); 8] = [
         "view-list-bullet-symbolic",
     ),
     (Section::Import, N_("Import"), "folder-download-symbolic"),
+    // Shown once a phone is paired.
+    (Section::Phone, N_("Phone"), "phone-symbolic"),
 ];
 
 impl Section {
@@ -321,6 +324,33 @@ pub fn build(
     win.connect();
     win.add_actions();
     win.refresh_counts();
+    crate::phone_ui::start(&win.ctx);
+    {
+        // The Phone row, only with a phone paired.
+        let this = Rc::downgrade(&win);
+        let show = move || {
+            let Some(this) = this.upgrade() else {
+                return false;
+            };
+            let ctx = this.ctx.clone();
+            glib::spawn_future_local(async move {
+                let paired = ctx
+                    .db
+                    .query(|l| l.phones())
+                    .await
+                    .is_ok_and(|p| !p.is_empty());
+                if let Some(row) = this.sidebar.row_at_index(SECTIONS.len() as i32 - 1) {
+                    row.set_visible(paired);
+                }
+                if !paired && this.current.get() == Section::Phone {
+                    this.show_section(Section::Albums);
+                }
+            });
+            true
+        };
+        show();
+        win.ctx.phones.on_changed(show);
+    }
     {
         let this = Rc::downgrade(&win);
         win.ctx.on_tags_changed(move || {
@@ -515,6 +545,7 @@ impl Window {
             Section::Tracks => pages::tracks::page(ctx),
             Section::Playlists => pages::playlists::page(ctx),
             Section::Import => pages::import::page(ctx),
+            Section::Phone => crate::phone_ui::page(ctx),
         }
     }
 

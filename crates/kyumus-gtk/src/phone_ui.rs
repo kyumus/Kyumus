@@ -1,0 +1,761 @@
+//! Syncing with phones: the sync server, pairing (Preferences → Phones),
+//! "Keep on <phone>" in album and playlist menus, and the Phone page.
+//!
+//! The server runs only while a phone is paired or a pairing code is on
+//! show, so nothing listens on the network for people who don't sync.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::{Rc, Weak};
+
+use adw::prelude::*;
+use adw::{gio, glib};
+use kyumus_library::{SyncEntry, SyncItem, SyncPhone};
+use kyumus_sync::server::{Event, Server};
+use kyumus_sync::session::Progress;
+use kyumus_sync::{DeviceId, Identity};
+
+use crate::ctx::{Ctx, Inner};
+use crate::i18n::{tr, trf};
+
+/// How long a pairing code works.
+const PAIRING_SECS: i64 = 300;
+
+/// Told the name of a phone that paired.
+type OnPaired = Box<dyn Fn(&str)>;
+
+/// What is known of a phone right now.
+#[derive(Debug, Clone, Default)]
+pub struct Status {
+    pub connected: bool,
+    pub syncing: bool,
+    pub progress: Option<Progress>,
+    pub error: Option<String>,
+}
+
+#[derive(Default)]
+pub struct Phones {
+    server: RefCell<Option<Server>>,
+    status: RefCell<HashMap<String, Status>>,
+    listeners: RefCell<Vec<Box<dyn Fn() -> bool>>>,
+    /// The pairing dialog, told when a phone pairs.
+    on_paired: RefCell<Option<OnPaired>>,
+}
+
+impl Phones {
+    /// Call `f` when phones pair or go, sync, or what's sent changes,
+    /// until it returns false.
+    pub fn on_changed(&self, f: impl Fn() -> bool + 'static) {
+        self.listeners.borrow_mut().push(Box::new(f));
+    }
+
+    fn changed(&self) {
+        let current = self.listeners.take();
+        let kept: Vec<_> = current.into_iter().filter(|f| f()).collect();
+        let mut listeners = self.listeners.borrow_mut();
+        let added = std::mem::replace(&mut *listeners, kept);
+        listeners.extend(added);
+    }
+
+    pub fn status(&self, phone: &str) -> Status {
+        self.status.borrow().get(phone).cloned().unwrap_or_default()
+    }
+}
+
+/// At start: serve if any phone is paired.
+pub fn start(ctx: &Ctx) {
+    let ctx = ctx.clone();
+    glib::spawn_future_local(async move {
+        if let Ok(phones) = ctx.db.query(|l| l.phones()).await
+            && !phones.is_empty()
+        {
+            ensure_server(&ctx);
+        }
+    });
+}
+
+fn ensure_server(ctx: &Ctx) -> bool {
+    if ctx.phones.server.borrow().is_some() {
+        return true;
+    }
+    let identity = match Identity::load_or_create(&ctx.data_dir.join("sync")) {
+        Ok(i) => i,
+        Err(e) => {
+            ctx.error("Could not start syncing", &e.into());
+            return false;
+        }
+    };
+    let (tx, rx) = async_channel::unbounded();
+    let name = glib::host_name().to_string();
+    match Server::start(ctx.db.shared(), identity, &name, true, move |e| {
+        let _ = tx.send_blocking(e);
+    }) {
+        Ok(server) => {
+            *ctx.phones.server.borrow_mut() = Some(server);
+        }
+        Err(e) => {
+            ctx.error("Could not start syncing", &e.into());
+            return false;
+        }
+    }
+    let weak = Rc::downgrade(ctx);
+    glib::spawn_future_local(async move {
+        while let Ok(e) = rx.recv().await {
+            let Some(ctx) = weak.upgrade() else { break };
+            handle(&ctx, e);
+        }
+    });
+    true
+}
+
+fn stop_server_if_unused(ctx: &Ctx) {
+    let ctx = ctx.clone();
+    glib::spawn_future_local(async move {
+        if let Ok(phones) = ctx.db.query(|l| l.phones()).await
+            && phones.is_empty()
+            && ctx.phones.on_paired.borrow().is_none()
+        {
+            ctx.phones.server.borrow_mut().take();
+            ctx.phones.status.borrow_mut().clear();
+        }
+    });
+}
+
+fn handle(ctx: &Ctx, e: Event) {
+    let phones = &ctx.phones;
+    let mut finished = false;
+    {
+        let mut status = phones.status.borrow_mut();
+        fn st<'a>(status: &'a mut HashMap<String, Status>, p: &DeviceId) -> &'a mut Status {
+            status.entry(p.as_str().to_owned()).or_default()
+        }
+        match &e {
+            Event::Paired { name, .. } => {
+                ctx.toasts
+                    .add_toast(adw::Toast::new(&trf("Paired with {0}", &[("0", name)])));
+                if let Some(f) = phones.on_paired.borrow().as_ref() {
+                    f(name);
+                }
+            }
+            Event::Syncing { phone } => {
+                let s = st(&mut status, phone);
+                s.connected = true;
+                s.syncing = true;
+                s.error = None;
+            }
+            Event::Progress { phone, progress } => {
+                st(&mut status, phone).progress = Some(progress.clone())
+            }
+            Event::Synced { phone, summary } => {
+                let s = st(&mut status, phone);
+                s.syncing = false;
+                s.progress = None;
+                finished = summary.events > 0 || summary.sent > 0 || summary.deleted > 0;
+            }
+            Event::Waiting { phone, waiting } => st(&mut status, phone).connected = *waiting,
+            Event::Failed { phone, error } => {
+                crate::diag::error(&format!("sync: {error}"));
+                if let Some(p) = phone {
+                    let s = st(&mut status, p);
+                    s.syncing = false;
+                    s.connected = false;
+                    s.progress = None;
+                    s.error = Some(error.clone());
+                }
+            }
+        }
+    }
+    if finished {
+        // Plays, favourites and playlists may have come back.
+        ctx.library_changed();
+        ctx.playlists_changed();
+    }
+    phones.changed();
+}
+
+/// Sends `item` to `phone`, or stops sending it.
+pub fn keep(ctx: &Ctx, phone: &SyncPhone, item: SyncItem, on: bool) {
+    let (ctx, id, name) = (ctx.clone(), phone.id.clone(), phone.name.clone());
+    glib::spawn_future_local(async move {
+        let i = id.clone();
+        let r = ctx
+            .db
+            .query(move |l| {
+                if on {
+                    l.send_to_phone(&i, &item)
+                } else {
+                    l.unsend(&i, &item)
+                }
+            })
+            .await;
+        if let Err(e) = r {
+            ctx.error("Could not change what's on the phone", &e);
+            return;
+        }
+        let connected = ctx.phones.status(&id).connected;
+        if let Some(s) = ctx.phones.server.borrow().as_ref()
+            && let Ok(d) = id.parse::<DeviceId>()
+        {
+            s.changed(Some(&d));
+        }
+        if !connected {
+            ctx.toasts.add_toast(adw::Toast::new(&if on {
+                trf("It goes to {0} when it next connects", &[("0", &name)])
+            } else {
+                trf("It goes from {0} when it next connects", &[("0", &name)])
+            }));
+        }
+        ctx.phones.changed();
+    });
+}
+
+// ---------------------------------------------------------------- menus
+
+/// A menu section with a "Keep on <phone>" check item per paired phone,
+/// for `item`; its actions go in `group` (as `keep-phone-<n>`). It follows
+/// phones pairing and going, and what is sent.
+pub fn menu_section(
+    ctx: &Ctx,
+    group: &gio::SimpleActionGroup,
+    prefix: &str,
+    item: SyncItem,
+) -> gio::Menu {
+    let section = gio::Menu::new();
+    let state = Rc::new(Refresher {
+        ctx: Rc::downgrade(ctx),
+        group: group.downgrade(),
+        section: section.clone(),
+        prefix: prefix.to_owned(),
+        item,
+        made: RefCell::new(0),
+    });
+    state.refresh();
+    let weak = Rc::downgrade(&state);
+    ctx.phones.on_changed(move || match weak.upgrade() {
+        Some(s) if s.group.upgrade().is_some() => {
+            s.refresh();
+            true
+        }
+        _ => false,
+    });
+    keep_alive(group, state);
+    section
+}
+
+/// Keeps `state` alive as long as `group`, in a disabled action.
+fn keep_alive(group: &gio::SimpleActionGroup, state: Rc<Refresher>) {
+    let holder = gio::SimpleAction::new("keep-phone-holder", None);
+    holder.set_enabled(false);
+    holder.connect_activate(move |_, _| {
+        let _ = &state;
+    });
+    group.add_action(&holder);
+}
+
+struct Refresher {
+    ctx: Weak<Inner>,
+    group: glib::WeakRef<gio::SimpleActionGroup>,
+    section: gio::Menu,
+    prefix: String,
+    item: SyncItem,
+    made: RefCell<usize>,
+}
+
+impl Refresher {
+    fn refresh(self: &Rc<Self>) {
+        let (Some(ctx), Some(_)) = (self.ctx.upgrade(), self.group.upgrade()) else {
+            return;
+        };
+        let this = self.clone();
+        let item = self.item.clone();
+        glib::spawn_future_local(async move {
+            let Ok(found) = ctx
+                .db
+                .query(move |l| {
+                    let mut v = Vec::new();
+                    for p in l.phones()? {
+                        let sent = l.is_sent(&p.id, &item)?;
+                        v.push((p, sent));
+                    }
+                    Ok(v)
+                })
+                .await
+            else {
+                return;
+            };
+            let Some(group) = this.group.upgrade() else {
+                return;
+            };
+            for i in 0..*this.made.borrow() {
+                group.remove_action(&format!("keep-phone-{i}"));
+            }
+            this.section.remove_all();
+            for (i, (phone, sent)) in found.iter().enumerate() {
+                let name = format!("keep-phone-{i}");
+                let a = gio::SimpleAction::new_stateful(&name, None, &sent.to_variant());
+                let (c, p, it) = (ctx.clone(), phone.clone(), this.item.clone());
+                a.connect_change_state(move |a, v| {
+                    let Some(on) = v.and_then(|v| v.get::<bool>()) else {
+                        return;
+                    };
+                    a.set_state(&on.to_variant());
+                    keep(&c, &p, it.clone(), on);
+                });
+                group.add_action(&a);
+                this.section.append(
+                    Some(&trf("Keep on {0}", &[("0", &phone.name)])),
+                    Some(&format!("{}.{name}", this.prefix)),
+                );
+            }
+            *this.made.borrow_mut() = found.len();
+        });
+    }
+}
+
+// ---------------------------------------------------------------- pairing
+
+fn qr(uri: &str) -> gtk::Widget {
+    let Ok(code) = qrcode::QrCode::new(uri.as_bytes()) else {
+        return gtk::Label::new(Some(uri)).upcast();
+    };
+    let width = code.width();
+    let dark: Vec<bool> = code
+        .to_colors()
+        .into_iter()
+        .map(|c| c == qrcode::Color::Dark)
+        .collect();
+    let area = gtk::DrawingArea::builder()
+        .content_width(232)
+        .content_height(232)
+        .halign(gtk::Align::Center)
+        .css_classes(["pairing-code"])
+        .overflow(gtk::Overflow::Hidden)
+        .build();
+    area.set_draw_func(move |_, cr, w, h| {
+        // Always dark on white, with a quiet zone: what scanners want.
+        let quiet = 3.0;
+        let side = f64::from(w.min(h));
+        let m = side / (width as f64 + 2.0 * quiet);
+        cr.set_source_rgb(1.0, 1.0, 1.0);
+        cr.paint().ok();
+        cr.set_source_rgb(0.0, 0.0, 0.0);
+        for (i, d) in dark.iter().enumerate() {
+            if *d {
+                let (x, y) = ((i % width) as f64, (i / width) as f64);
+                cr.rectangle((x + quiet) * m, (y + quiet) * m, m + 0.3, m + 0.3);
+            }
+        }
+        cr.fill().ok();
+    });
+    area.update_property(&[gtk::accessible::Property::Label(&tr("Pairing code"))]);
+    area.upcast()
+}
+
+/// Shows a pairing code until a phone pairs, it expires, or it's closed.
+pub fn pair_dialog(ctx: &Ctx, parent: &impl IsA<gtk::Widget>) {
+    if !ensure_server(ctx) {
+        return;
+    }
+    let dialog = adw::Dialog::builder()
+        .title(tr("Pair a Phone"))
+        .content_width(420)
+        .build();
+    let stack = gtk::Stack::builder()
+        .transition_type(gtk::StackTransitionType::Crossfade)
+        .vhomogeneous(false)
+        .build();
+
+    let code_box = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(18)
+        .margin_top(12)
+        .margin_bottom(24)
+        .margin_start(24)
+        .margin_end(24)
+        .build();
+    let code_slot = adw::Bin::new();
+    code_box.append(&code_slot);
+    code_box.append(
+        &gtk::Label::builder()
+            .label(tr(
+                "In Kyumus on your phone, open Settings, choose Pair with a Computer, and scan this code.",
+            ))
+            .wrap(true)
+            .justify(gtk::Justification::Center)
+            .build(),
+    );
+    code_box.append(
+        &gtk::Label::builder()
+            .label(tr(
+                "The code works once, for five minutes. The phone needs to be on the same network as this computer.",
+            ))
+            .wrap(true)
+            .justify(gtk::Justification::Center)
+            .css_classes(["dim-label", "caption"])
+            .build(),
+    );
+    stack.add_named(&code_box, Some("code"));
+
+    let again = gtk::Button::builder()
+        .label(tr("Show a New Code"))
+        .halign(gtk::Align::Center)
+        .css_classes(["pill", "suggested-action"])
+        .build();
+    let expired = adw::StatusPage::builder()
+        .icon_name("phone-symbolic")
+        .title(tr("This Code Has Expired"))
+        .description(tr("Show a new one to pair a phone."))
+        .child(&again)
+        .css_classes(["compact"])
+        .build();
+    stack.add_named(&expired, Some("expired"));
+
+    let view = adw::ToolbarView::new();
+    view.add_top_bar(&adw::HeaderBar::new());
+    view.set_content(Some(&stack));
+    dialog.set_child(Some(&view));
+
+    let timer: Rc<RefCell<Option<glib::SourceId>>> = Rc::default();
+    let show_code = {
+        let (ctx, stack, timer) = (ctx.clone(), stack.clone(), timer.clone());
+        move || {
+            let Some(code) = ctx
+                .phones
+                .server
+                .borrow()
+                .as_ref()
+                .map(|s| s.offer_pairing(PAIRING_SECS))
+            else {
+                return;
+            };
+            code_slot.set_child(Some(&qr(&code.to_uri())));
+            stack.set_visible_child_name("code");
+            let st = stack.clone();
+            let ctx2 = ctx.clone();
+            if let Some(old) = timer.replace(Some(glib::timeout_add_seconds_local_once(
+                PAIRING_SECS as u32,
+                move || {
+                    if let Some(s) = ctx2.phones.server.borrow().as_ref() {
+                        s.cancel_pairing();
+                    }
+                    st.set_visible_child_name("expired");
+                },
+            ))) {
+                old.remove();
+            }
+        }
+    };
+    show_code();
+    again.connect_clicked(move |_| show_code());
+    {
+        let d = dialog.downgrade();
+        *ctx.phones.on_paired.borrow_mut() = Some(Box::new(move |_| {
+            if let Some(d) = d.upgrade() {
+                d.close();
+            }
+        }));
+    }
+    {
+        let ctx = ctx.clone();
+        dialog.connect_closed(move |_| {
+            if let Some(t) = timer.take() {
+                t.remove();
+            }
+            ctx.phones.on_paired.borrow_mut().take();
+            if let Some(s) = ctx.phones.server.borrow().as_ref() {
+                s.cancel_pairing();
+            }
+            stop_server_if_unused(&ctx);
+        });
+    }
+    dialog.present(Some(parent));
+}
+
+// ---------------------------------------------------------------- status text
+
+fn ago(at: i64) -> String {
+    let now = glib::DateTime::now_local().map_or(0, |d| d.to_unix());
+    let mins = (now - at).max(0) / 60;
+    match mins {
+        0 => tr("just now"),
+        1..60 => crate::i18n::ntr("a minute ago", "{n} minutes ago", mins as u32)
+            .replace("{n}", &mins.to_string()),
+        60..1440 => {
+            let h = mins / 60;
+            crate::i18n::ntr("an hour ago", "{n} hours ago", h as u32)
+                .replace("{n}", &h.to_string())
+        }
+        _ => glib::DateTime::from_unix_local(at)
+            .and_then(|d| d.format("%x"))
+            .map_or_else(|_| String::new(), |s| s.to_string()),
+    }
+}
+
+/// "Syncing · 3 of 12", "Connected", "Last synced 5 minutes ago"…
+pub fn status_text(phone: &SyncPhone, st: &Status) -> String {
+    if st.syncing {
+        return match &st.progress {
+            Some(p) if p.files_total > 0 => trf(
+                "Syncing · {0} of {1} · {2} of {3}",
+                &[
+                    ("0", &(p.files_done + 1).min(p.files_total)),
+                    ("1", &p.files_total),
+                    ("2", &glib::format_size(p.bytes_done)),
+                    ("3", &glib::format_size(p.bytes_total)),
+                ],
+            ),
+            _ => tr("Syncing…"),
+        };
+    }
+    if let Some(e) = &st.error {
+        return trf("The last sync failed: {0}", &[("0", e)]);
+    }
+    if st.connected {
+        return tr("Connected · up to date");
+    }
+    match phone.last_sync_at {
+        Some(at) => trf("Not connected · last synced {0}", &[("0", &ago(at))]),
+        None => tr("Not synced yet: open Kyumus on the phone"),
+    }
+}
+
+// ---------------------------------------------------------------- preferences
+
+/// Preferences → Phones: paired phones, and pairing another.
+pub fn prefs_page(ctx: &Ctx) -> adw::PreferencesPage {
+    let page = adw::PreferencesPage::builder()
+        .name("phones")
+        .title(tr("Phones"))
+        .icon_name("phone-symbolic")
+        .build();
+    let group = adw::PreferencesGroup::builder()
+        .title(tr("Phones"))
+        .description(tr(
+            "Send albums, tracks and playlists to Kyumus on your Android phone over your home network. Plays, favourites and playlists made on the phone come back here.",
+        ))
+        .build();
+    let list = gtk::ListBox::builder()
+        .css_classes(["boxed-list"])
+        .selection_mode(gtk::SelectionMode::None)
+        .build();
+    group.add(&list);
+    let pair = adw::ButtonRow::builder()
+        .title(tr("Pair a Phone…"))
+        .start_icon_name("list-add-symbolic")
+        .build();
+    {
+        let (ctx, page) = (ctx.clone(), page.clone());
+        pair.connect_activated(move |_| pair_dialog(&ctx, &page));
+    }
+    page.add(&group);
+
+    let fill = {
+        let (ctx, list, pair) = (ctx.clone(), list.clone(), pair.clone());
+        let page = page.downgrade();
+        move || {
+            let (ctx, list, pair, page) = (ctx.clone(), list.clone(), pair.clone(), page.clone());
+            glib::spawn_future_local(async move {
+                let Ok(phones) = ctx.db.query(|l| l.phones()).await else {
+                    return;
+                };
+                list.remove_all();
+                for p in phones {
+                    let row = adw::ActionRow::builder()
+                        .title(glib::markup_escape_text(&p.name))
+                        .subtitle(status_text(&p, &ctx.phones.status(&p.id)))
+                        .build();
+                    row.add_prefix(&gtk::Image::from_icon_name("phone-symbolic"));
+                    let forget = gtk::Button::builder()
+                        .icon_name("user-trash-symbolic")
+                        .tooltip_text(tr("Forget Phone"))
+                        .valign(gtk::Align::Center)
+                        .css_classes(["flat"])
+                        .build();
+                    {
+                        let (ctx, page) = (ctx.clone(), page.clone());
+                        forget.connect_clicked(move |_| {
+                            if let Some(page) = page.upgrade() {
+                                forget_phone(&ctx, &p, &page);
+                            }
+                        });
+                    }
+                    row.add_suffix(&forget);
+                    list.append(&row);
+                }
+                list.append(&pair);
+            });
+        }
+    };
+    fill();
+    let weak = page.downgrade();
+    ctx.phones.on_changed(move || {
+        if weak.upgrade().is_none() {
+            return false;
+        }
+        fill();
+        true
+    });
+    page
+}
+
+fn forget_phone(ctx: &Ctx, p: &SyncPhone, parent: &impl IsA<gtk::Widget>) {
+    let dialog = adw::AlertDialog::builder()
+        .heading(trf("Forget {0}?", &[("0", &p.name)]))
+        .body(tr(
+            "Kyumus here stops syncing with it, and forgets what was sent. Music already on the phone stays there. To sync again, pair it again.",
+        ))
+        .build();
+    dialog.add_responses(&[("cancel", &tr("Cancel")), ("forget", &tr("Forget"))]);
+    dialog.set_response_appearance("forget", adw::ResponseAppearance::Destructive);
+    dialog.set_default_response(Some("cancel"));
+    let (ctx, id) = (ctx.clone(), p.id.clone());
+    dialog.connect_response(Some("forget"), move |_, _| {
+        let (ctx, id) = (ctx.clone(), id.clone());
+        glib::spawn_future_local(async move {
+            if let Err(e) = ctx.db.query(move |l| l.remove_phone(&id)).await {
+                ctx.error("Could not forget the phone", &e);
+                return;
+            }
+            ctx.phones.changed();
+            stop_server_if_unused(&ctx);
+        });
+    });
+    dialog.present(Some(parent));
+}
+
+// ---------------------------------------------------------------- the Phone page
+
+/// The Phone page: per phone, how it's doing and what's sent to it.
+pub fn page(ctx: &Ctx) -> adw::NavigationPage {
+    let prefs = adw::PreferencesPage::new();
+    let view = adw::ToolbarView::new();
+    view.add_top_bar(&adw::HeaderBar::new());
+    view.set_content(Some(&prefs));
+    let page = adw::NavigationPage::builder()
+        .title(tr("Phone"))
+        .tag("phone")
+        .child(&view)
+        .build();
+
+    let groups: Rc<RefCell<Vec<adw::PreferencesGroup>>> = Rc::default();
+    let fill = {
+        let (ctx, prefs) = (ctx.clone(), prefs.downgrade());
+        move || {
+            let (ctx, prefs, groups) = (ctx.clone(), prefs.clone(), groups.clone());
+            glib::spawn_future_local(async move {
+                let Ok(found) = ctx
+                    .db
+                    .query(|l| {
+                        let mut v = Vec::new();
+                        for p in l.phones()? {
+                            let entries = l.sync_entries(&p.id)?;
+                            let size: u64 = l.sync_files(&p.id)?.iter().map(|f| f.size).sum();
+                            v.push((p, entries, size));
+                        }
+                        Ok(v)
+                    })
+                    .await
+                else {
+                    return;
+                };
+                let Some(prefs) = prefs.upgrade() else { return };
+                for g in groups.borrow_mut().drain(..) {
+                    prefs.remove(&g);
+                }
+                for (phone, entries, size) in found {
+                    let g = phone_group(&ctx, &phone, &entries, size);
+                    prefs.add(&g);
+                    groups.borrow_mut().push(g);
+                }
+            });
+        }
+    };
+    fill();
+    let weak = page.downgrade();
+    ctx.phones.on_changed(move || {
+        if weak.upgrade().is_none() {
+            return false;
+        }
+        fill();
+        true
+    });
+    page
+}
+
+fn phone_group(
+    ctx: &Ctx,
+    phone: &SyncPhone,
+    entries: &[SyncEntry],
+    size: u64,
+) -> adw::PreferencesGroup {
+    let st = ctx.phones.status(&phone.id);
+    let g = adw::PreferencesGroup::builder()
+        .title(glib::markup_escape_text(&phone.name))
+        .description(status_text(phone, &st))
+        .build();
+    if let Some(p) = st.progress.as_ref().filter(|_| st.syncing)
+        && p.bytes_total > 0
+    {
+        let bar = gtk::ProgressBar::builder()
+            .fraction(p.bytes_done as f64 / p.bytes_total as f64)
+            .margin_bottom(12)
+            .build();
+        bar.update_property(&[gtk::accessible::Property::Label(&tr("Sync progress"))]);
+        g.add(&bar);
+    }
+    if entries.is_empty() {
+        g.add(
+            &adw::ActionRow::builder()
+                .title(tr("Nothing sent yet"))
+                .subtitle(trf(
+                    "Choose Keep on {0} in an album's or playlist's menu.",
+                    &[("0", &phone.name)],
+                ))
+                .css_classes(["dim-label"])
+                .build(),
+        );
+        return g;
+    }
+    g.set_header_suffix(Some(
+        &gtk::Label::builder()
+            .label(glib::format_size(size))
+            .css_classes(["dim-label", "numeric"])
+            .valign(gtk::Align::End)
+            .build(),
+    ));
+    for e in entries {
+        let (icon, kind) = match &e.item {
+            SyncItem::Album(_) => ("media-optical-cd-audio-symbolic", tr("Album")),
+            SyncItem::Track(_) => ("audio-x-generic-symbolic", tr("Track")),
+            SyncItem::Playlist(_) => ("view-list-bullet-symbolic", tr("Playlist")),
+        };
+        let open = !matches!(e.item, SyncItem::Track(_));
+        let row = adw::ActionRow::builder()
+            .title(glib::markup_escape_text(&e.title))
+            .subtitle(kind)
+            .activatable(open)
+            .build();
+        row.add_prefix(&gtk::Image::from_icon_name(icon));
+        if open {
+            let (ctx, item) = (ctx.clone(), e.item.clone());
+            row.connect_activated(move |_| match item {
+                SyncItem::Album(id) => crate::ctx::open_album(&ctx, id),
+                SyncItem::Playlist(id) => crate::pages::playlists::open_playlist(&ctx, id),
+                SyncItem::Track(_) => {}
+            });
+        }
+        let remove = gtk::Button::builder()
+            .icon_name("list-remove-symbolic")
+            .tooltip_text(trf("Remove from {0}", &[("0", &phone.name)]))
+            .valign(gtk::Align::Center)
+            .css_classes(["flat"])
+            .build();
+        {
+            let (ctx, phone, item) = (ctx.clone(), phone.clone(), e.item.clone());
+            remove.connect_clicked(move |_| keep(&ctx, &phone, item.clone(), false));
+        }
+        row.add_suffix(&remove);
+        g.add(&row);
+    }
+    g
+}

@@ -3,7 +3,7 @@
 //! Usage: `kyumus [--data-dir DIR]`
 //!
 //! Development options (for screenshots and timing):
-//! `--open album:ID|play:ALBUM_ID|cd:[TRACKS]|press:LABEL|sheet:|prefs:|artist:ID|genre:ID|section:NAME|search:TEXT|import:PATH|confirm:|action:GROUP.NAME|wait:MS` (repeatable),
+//! `--open album:ID|play:ALBUM_ID|cd:[TRACKS]|press:LABEL|sheet:|prefs:|artist:ID|genre:ID|section:NAME|pair:|menu:TOOLTIP|search:TEXT|import:PATH|confirm:|action:GROUP.NAME|wait:MS` (repeatable),
 //! `--size WxH`, `--dark`, `--light`, `--screenshot FILE.png` (then quit),
 //! `--no-scan` (leave the index as it is), `--open bench:` (scroll benchmark),
 //! and `KYUMUS_DEBUG=1` to print page timings.
@@ -27,6 +27,7 @@ mod import_settings;
 mod lyrics_ui;
 mod mpris;
 mod pages;
+mod phone_ui;
 mod playback;
 mod player_ui;
 mod prefs;
@@ -327,6 +328,19 @@ fn script(win: Rc<window::Window>, open: Vec<String>, shot: Option<PathBuf>) {
                         None => eprintln!("no dialog to confirm"),
                     }
                 }
+                ("menu", _) => {
+                    // Open the visible page's menu button with this tooltip.
+                    match win
+                        .ctx
+                        .nav
+                        .visible_page()
+                        .and_then(|p| find_menu_button(p.upcast_ref(), arg))
+                    {
+                        Some(m) => m.popup(),
+                        None => eprintln!("no menu {arg} here"),
+                    }
+                }
+                ("pair", _) => crate::phone_ui::pair_dialog(&win.ctx, &win.ctx.window),
                 ("about", _) => about::show(&win.ctx),
                 ("crash-notice", _) => about::crash_notice(&win.ctx),
                 ("diagnostics", _) => println!("{}", about::diagnostics(&win.ctx).await),
@@ -437,6 +451,23 @@ fn find_button(w: &gtk::Widget, label: &str) -> Option<gtk::Button> {
     while let Some(c) = child {
         if let Some(b) = find_button(&c, label) {
             return Some(b);
+        }
+        child = c.next_sibling();
+    }
+    None
+}
+
+fn find_menu_button(w: &gtk::Widget, tooltip: &str) -> Option<gtk::MenuButton> {
+    if let Some(m) = w.downcast_ref::<gtk::MenuButton>()
+        && m.is_visible()
+        && m.tooltip_text().is_some_and(|t| t == tooltip)
+    {
+        return Some(m.clone());
+    }
+    let mut child = w.first_child();
+    while let Some(c) = child {
+        if let Some(m) = find_menu_button(&c, tooltip) {
+            return Some(m);
         }
         child = c.next_sibling();
     }

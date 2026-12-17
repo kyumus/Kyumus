@@ -27,6 +27,7 @@ pub struct Inner {
     /// Content-side navigation: section root, then album/artist pages.
     pub nav: adw::NavigationView,
     pub toasts: adw::ToastOverlay,
+    pub phones: crate::phone_ui::Phones,
     listeners: RefCell<Vec<Box<dyn Fn() -> bool>>>,
     playlist_listeners: RefCell<Vec<Box<dyn Fn() -> bool>>>,
     tag_listeners: RefCell<Vec<Box<dyn Fn() -> bool>>>,
@@ -50,6 +51,7 @@ pub fn new(
         window,
         nav,
         toasts,
+        phones: crate::phone_ui::Phones::default(),
         listeners: RefCell::default(),
         playlist_listeners: RefCell::default(),
         tag_listeners: RefCell::default(),

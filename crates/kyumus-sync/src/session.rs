@@ -106,7 +106,7 @@ pub enum Served {
     Synced(DesktopSummary),
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DesktopSummary {
     pub sent: usize,
     pub bytes: u64,
@@ -117,7 +117,7 @@ pub struct DesktopSummary {
     pub events: usize,
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PhoneSummary {
     /// Paths (in the sync folder) that arrived, moved there, or went: for
     /// the phone's library to scan.
@@ -135,9 +135,23 @@ pub fn serve<S: Read + Write>(
     offer: Option<&mut PairingOffer>,
     now: i64,
 ) -> Result<Served> {
+    let mut offer = offer;
+    serve_with(stream, phone, desktop, &mut |phone, proof| {
+        offer.as_mut().is_some_and(|o| o.accept(phone, proof, now))
+    })
+}
+
+/// [`serve`], with `pairing` deciding whether a phone's pairing proof is
+/// good (and using the code up).
+pub fn serve_with<S: Read + Write>(
+    stream: &mut S,
+    phone: &DeviceId,
+    desktop: &mut impl Desktop,
+    pairing: &mut dyn FnMut(&DeviceId, &str) -> bool,
+) -> Result<Served> {
     match wire::receive(stream)? {
         Message::Pair { name, proof } => {
-            let ok = offer.is_some_and(|o| o.accept(phone, &proof, now));
+            let ok = pairing(phone, &proof);
             if !ok {
                 return Err(wire::refuse(
                     stream,
@@ -403,4 +417,17 @@ pub fn sync<S: Read + Write>(
     }
     library.set_playlists(folder, &plan.playlists)?;
     Ok(summary)
+}
+
+/// The phone, after a sync: waits on the same connection until the desktop
+/// has something new (`Ok(())`: sync again), or the connection ends.
+pub fn wait<S: Read + Write>(stream: &mut S) -> Result<()> {
+    wire::send(stream, &Message::Wait)?;
+    loop {
+        match wire::receive(stream)? {
+            Message::Ping => {}
+            Message::Changed => return Ok(()),
+            other => return Err(Error::Protocol(format!("unexpected {other:?}"))),
+        }
+    }
 }

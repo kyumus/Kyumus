@@ -374,3 +374,8 @@ menubutton.eq-on > button {
 .track-favourite {
     color: var(--accent-color);
 }
+
+/* The pairing QR code: always dark on white, softly rounded. */
+.pairing-code {
+    border-radius: 12px;
+}
