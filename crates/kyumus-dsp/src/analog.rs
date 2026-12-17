@@ -671,8 +671,8 @@ mod tests {
     /// Fixed test signals through every character, rate and drive, against
     /// weighted sums of the output recorded after the move (which matched
     /// the desktop's processor to the bit on the machine it was made on).
-    /// Compared within a tolerance, as the maths library differs between
-    /// machines in the last bit. Set `KYUMUS_PRINT_GOLDEN` to print them.
+    /// Compared within a relative tolerance, as the maths library differs
+    /// between machines in the last bit. Set `KYUMUS_PRINT_GOLDEN` to print them.
     #[test]
     fn output_matches_the_recorded_sums() {
         let print = std::env::var_os("KYUMUS_PRINT_GOLDEN").is_some();
@@ -719,8 +719,11 @@ mod tests {
                 println!("            (Character::{c:?}, {rate}, {drive:.1}, {got:e}),");
                 continue;
             }
+            // Relative: the last-bit differences add up through the
+            // filters to about 3e-11 of the sum on other machines; a real
+            // change moves it by 1e-4 or more.
             assert!(
-                (got - sum).abs() < 1e-9,
+                (got - sum).abs() <= 1e-7 * sum.abs().max(1.0),
                 "{c:?} at {rate} Hz, drive {drive}: {got:e}, recorded {sum:e}"
             );
         }

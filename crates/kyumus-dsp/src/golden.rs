@@ -32,7 +32,8 @@ pub fn fnv(bytes: impl IntoIterator<Item = u8>) -> u64 {
 /// A pseudo-randomly weighted sum of `samples`: changing any sample by
 /// more than rounding moves it, but the last-bit differences between maths
 /// libraries (`tanh`, `exp` and so on differ by an ulp between C libraries)
-/// move it by far less than the tolerance it is compared with.
+/// move it by far less than the tolerance it is compared with (relative
+/// 1e-7; they come to about 3e-11).
 pub fn weighted(samples: impl IntoIterator<Item = f64>) -> f64 {
     let mut seed: u64 = 0x0fed_cba9_8765_4321;
     samples
