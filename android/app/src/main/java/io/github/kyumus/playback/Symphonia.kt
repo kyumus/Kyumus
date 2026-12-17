@@ -97,7 +97,9 @@ class SymphoniaAudioRenderer(handler: Handler?, listener: AudioRendererEventList
 
     override fun getOutputFormat(decoder: SymphoniaDecoder): Format {
         val f = decoder.format
+        // The tags ride along for loudness levelling (LevelSink).
         return Util.getPcmFormat(C.ENCODING_PCM_FLOAT, f.channelCount, f.sampleRate)
+            .buildUpon().setMetadata(f.metadata).build()
     }
 }
 

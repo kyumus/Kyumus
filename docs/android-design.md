@@ -179,6 +179,21 @@ One line in Body Small with tabular figures. Examples:
 
 When nothing changes the sound, the line shows a small check icon and uses the primary colour. Otherwise it uses the on-surface-variant colour. Tapping the line opens a bottom sheet with the full path, one step per row, worded like the desktop's readout. Processing (equaliser, analogue character, loudness levelling) appears there as its own steps when switched on.
 
+### Settings
+
+Opened from the Library's overflow menu, as a page with a back arrow, like an artist's page. Grouped under small primary-coloured headings, at a readable width on tablets.
+
+- **Loudness levelling:** Off (the default), By track, or By album, as radio rows with a line explaining each.
+  - It uses the files' ReplayGain tags. By album falls back to the track's values.
+  - A file without tags plays unchanged.
+  - The gain is held back where the tags' peak says it would clip. The desktop uses a soft limiter instead; Android has no stage for one.
+  - When it changes the sound, the signal path line adds "Levelled −6.5 dB". The sheet adds a Levelling step with the gain, and whether it was held back.
+- The equaliser and analogue character join this page in Phase 11.
+
+### Carrying on where you left off
+
+Kyumus saves the queue, the track and the place in it. When it is opened again, after being closed or the phone restarting, the queue is back, paused at that place. A headset's or car's play button, or Android's media controls, can also wake Kyumus with it, and it plays.
+
 ### Tablet, and a phone turned sideways (expanded width)
 
 - A **navigation rail** on the left with the same three destinations, from 600 dp wide. The library chips stay at the top of the content.
@@ -246,5 +261,5 @@ None of this needs design beyond names and order.
 - **Material 3 Expressive.** Its newer components (button groups, wavy progress, the larger play button) fit now playing. Use them if the Compose version in use ships them as stable; otherwise use standard Material 3. Decide at the start of the now-playing work.
 - **Scheme generator.** Use Google's material-color-utilities, or the MaterialKolor port, to make the cover scheme. Both are open source; pick whichever is smaller once the dependency is checked for F-Droid.
 - **Brand face.** Roboto throughout for now. The desktop uses the system face too (Adwaita Sans), so there is nothing to carry over.
-- **Equaliser and sound settings.** Their screen design waits for the shared sound-processing crate (Phase 11).
+- **Equaliser and analogue character.** Their controls on the Settings page wait for the shared sound-processing crate (Phase 11).
 - **"Send to phone" items on the phone.** How synced albums are marked, if at all, waits for the sync design (Phase 13).

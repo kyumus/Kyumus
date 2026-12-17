@@ -76,6 +76,10 @@ sealed interface Page {
         override val key get() = "person-${info.id}"
     }
 
+    data object Settings : Page {
+        override val key get() = "settings"
+    }
+
     data class PlaylistPage(val detail: PlaylistDetail) : Page {
         override val key get() = "playlist-${detail.id}"
     }
@@ -304,6 +308,8 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     fun openPlaylist(id: Long) {
         viewModelScope.launch { io { library.playlist(id) }?.let { push(Page.PlaylistPage(it)) } }
     }
+
+    fun openSettings() = push(Page.Settings)
 
     /** The favourites, opened as a playlist. */
     fun openFavourites() {

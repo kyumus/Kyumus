@@ -12,6 +12,7 @@ import android.os.Looper
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -43,6 +44,10 @@ data class OutputInfo(
     val mixerRate: Int = 0,
     /** Whether a USB DAC's mixer follows the track's rate (Android 14+). */
     val nativeRate: Boolean = false,
+    /** Loudness levelling's effect on this track; null when it is off. */
+    val levelling: String? = null,
+    /** The gain levelling applies, in dB; null when it changes nothing. */
+    val levelledDb: Double? = null,
     /** Where Android sends it: "Speaker", "Bluetooth: WH-1000XM5" … */
     val device: String? = null,
 )
@@ -62,6 +67,16 @@ class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private lateinit var audio: AudioManager
     private lateinit var native: NativeRate
+    private lateinit var store: QueueStore
+    private val main = Handler(Looper.getMainLooper())
+
+    /** Saves the place every few seconds while playing. */
+    private val keepPlace = object : Runnable {
+        override fun run() {
+            session?.player?.let { if (it.isPlaying) store.save(it) }
+            main.postDelayed(this, 5_000)
+        }
+    }
 
     private val devices = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = followDac()
@@ -73,6 +88,30 @@ class PlaybackService : MediaSessionService() {
         audio = getSystemService(AudioManager::class.java)
         native = NativeRate(this)
         val player = buildPlayer(this) { rate -> Output.update { it.copy(nativeRate = native.prepare(rate) > 0) } }
+        store = QueueStore(this)
+        // Carry on where you left off: the queue, paused at its place.
+        store.load()?.let { q ->
+            player.setMediaItems(q.items, q.index, q.positionMs)
+            player.shuffleModeEnabled = q.shuffle
+            player.repeatMode = q.repeat
+            player.prepare()
+        }
+        player.addListener(object : Player.Listener {
+            override fun onEvents(p: Player, events: Player.Events) {
+                if (events.containsAny(
+                        Player.EVENT_TIMELINE_CHANGED,
+                        Player.EVENT_MEDIA_ITEM_TRANSITION,
+                        Player.EVENT_IS_PLAYING_CHANGED,
+                        Player.EVENT_POSITION_DISCONTINUITY,
+                        Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
+                        Player.EVENT_REPEAT_MODE_CHANGED,
+                    )
+                ) {
+                    store.save(p)
+                }
+            }
+        })
+        main.postDelayed(keepPlace, 5_000)
         player.addAnalyticsListener(object : AnalyticsListener {
             override fun onAudioDecoderInitialized(t: AnalyticsListener.EventTime, name: String, a: Long, b: Long) =
                 Output.update { it.copy(decoder = name) }
@@ -93,6 +132,17 @@ class PlaybackService : MediaSessionService() {
                 ): ListenableFuture<MutableList<MediaItem>> = Futures.immediateFuture(
                     items.map { it.buildUpon().setUri(it.requestMetadata.mediaUri).build() }.toMutableList(),
                 )
+
+                // A headset's play button, or Android's media controls,
+                // asking for music with Kyumus not running: the saved queue.
+                override fun onPlaybackResumption(
+                    s: MediaSession,
+                    c: MediaSession.ControllerInfo,
+                ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+                    val q = store.load()
+                        ?: return Futures.immediateFailedFuture(UnsupportedOperationException("Nothing to resume"))
+                    return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(q.items, q.index, q.positionMs))
+                }
             })
             .build()
         audio.registerAudioDeviceCallback(devices, Handler(Looper.getMainLooper()))
@@ -108,6 +158,9 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        main.removeCallbacks(keepPlace)
+        session?.player?.let(store::save)
+        store.finish()
         audio.unregisterAudioDeviceCallback(devices)
         native.clear()
         session?.run {
@@ -161,7 +214,7 @@ private fun buildPlayer(context: Context, beforeConfigure: (Int) -> Unit): ExoPl
             context: Context,
             enableFloatOutput: Boolean,
             enableAudioTrackPlaybackParams: Boolean,
-        ): AudioSink = TapSink(DefaultAudioSink.Builder(context).setEnableFloatOutput(true).build(), beforeConfigure)
+        ): AudioSink = LevelSink(TapSink(DefaultAudioSink.Builder(context).setEnableFloatOutput(true).build(), beforeConfigure))
 
         override fun buildAudioRenderers(
             context: Context,

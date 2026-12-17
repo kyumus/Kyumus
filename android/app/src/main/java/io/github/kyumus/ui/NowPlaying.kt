@@ -442,6 +442,8 @@ private fun khz(rate: Int): String {
 
 private fun signalPath(quality: String?, o: OutputInfo): String = listOfNotNull(
     quality,
+    // One decimal: the line is short of room; the sheet has the full value.
+    o.levelledDb?.let { "Levelled ${io.github.kyumus.playback.formatDb(it, 1)}" },
     o.mixerRate.takeIf { it > 0 }?.let { "Android mixer ${khz(it)}" },
     o.device,
 ).joinToString(" · ")
@@ -453,7 +455,12 @@ private fun pathSteps(quality: String?, o: OutputInfo): List<Pair<String, String
         else -> "Android (${o.decoder})"
     }
     val handed = if (o.sampleRate > 0) {
-        "${khz(o.sampleRate)}, " + if (o.float) "32-bit float, unchanged" else "16-bit"
+        "${khz(o.sampleRate)}, " + when {
+            !o.float -> "16-bit"
+            // Levelling scales the samples, so they are no longer the file's.
+            o.levelledDb != null -> "32-bit float"
+            else -> "32-bit float, unchanged"
+        }
     } else {
         "Starting"
     }
@@ -468,6 +475,7 @@ private fun pathSteps(quality: String?, o: OutputInfo): List<Pair<String, String
     return listOf(
         "File" to (quality ?: "Unknown"),
         "Decoder" to decoder,
+        *listOfNotNull(o.levelling?.let { "Levelling" to it }).toTypedArray(),
         "To Android" to handed,
         "Android mixer" to mixer,
         "Output" to (o.device ?: "Android output"),

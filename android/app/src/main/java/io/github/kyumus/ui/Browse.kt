@@ -146,6 +146,10 @@ internal fun LibraryHome(model: LibraryModel, player: PlayerModel, modifier: Mod
                 IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(
+                        text = { Text("Settings") },
+                        onClick = { menu = false; model.openSettings() },
+                    )
+                    DropdownMenuItem(
                         text = { Text("Rescan the Music folder") },
                         enabled = !model.scanning,
                         onClick = { menu = false; model.scan() },

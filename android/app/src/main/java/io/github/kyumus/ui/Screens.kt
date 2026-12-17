@@ -282,6 +282,7 @@ private fun PageView(p: Page, model: LibraryModel, player: PlayerModel, modifier
         is Page.Albums -> AlbumsPage(p, model, modifier)
         is Page.Person -> PersonPage(p, model, modifier)
         is Page.PlaylistPage -> PlaylistPage(p.detail, model, player, modifier)
+        Page.Settings -> SettingsPage(model, modifier)
     }
 }
 
