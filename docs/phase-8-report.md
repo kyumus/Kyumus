@@ -84,12 +84,30 @@ The test files are a 440 Hz tone and pink noise, made at 384 kHz (the demo libra
 
 **Decision:** cable sync uses accessory mode. The MTP fallback isn't needed.
 
+## Background connection on the Honor
+
+**Test:** overnight, 2026-12-16 21:02 to 2026-12-17 07:15, about ten hours.
+- The test app's foreground service (type `specialUse`) finds the desktop by mDNS (`_kyumus-spike._tcp`) and keeps one connection open. It sends a heartbeat every minute and answers a ping every five minutes.
+- The desktop's `kyumus-spikes/background/listener.py` logged both, to `kyumus-spikes/background/overnight.log`. The phone's own log is `phone-background-log.txt` beside it.
+
+**Results:**
+- **The connection lasted the night.** There were 139 heartbeats and 118 answered pings, and no hour went without traffic.
+- **One drop, at 23:59.** The phone reset the connection and found the desktop again at 00:15, 15 minutes later. That gap is the phone's discovery retry, slowed by light doze.
+- **Light doze delays the heartbeats but doesn't stop them.** With the screen off on battery, the phone was in light doze much of the evening. Heartbeats asked for every minute came about every 5 minutes (median 298 s) and at worst 13 minutes apart. Pings were answered within 0.3 s, except once in 27.6 s.
+- **Deep doze never happened.** From about midnight the phone was on its charger: 45% at 00:24, 80% at 02:03, 100% by morning. Android doesn't enter deep doze while charging, so the test says nothing about a night on battery.
+- **Battery cost:** on battery from 21:02 to 23:59, the level stayed at 42–43%, so the service cost under 1% in three hours.
+- **Discovery:** the desktop was found in 0.2–0.3 s, once in 4 s. Reconnection after a desktop restart worked.
+- **Needed for this to work:**
+  - Discovering with the screen off needs a Wi-Fi multicast lock. Without one, the phone stopped finding the desktop once its screen went off.
+  - Android 17 has a local-network permission (`ACCESS_LOCAL_NETWORK`), which the app needs alongside `NEARBY_WIFI_DEVICES`.
+- **For the real app:** a screen already open gets a new launch through `onNewIntent`. The test app had no `onNewIntent`, so the first stop command was ignored and the app had to be restarted to receive it.
+
+**Decision:** "Ready to receive" can use a foreground service holding one connection, found by mDNS.
+- Sync must not rely on prompt heartbeats. Plan for delays of 15 minutes and for reconnecting by itself.
+- Starting a sync from the desktop works whenever the connection is up. If a transfer starts while the phone is in doze, expect it to start slowly.
+- Still unknown: whether the connection survives deep doze on battery. Check this in Phase 13 with a night off the charger, before promising sync while the phone sleeps.
+
 ## Still to test
 
 - **Casting to the TCL** with Google Cast: needs the TV on.
-- **Background connection on the Honor:** running overnight from 2026-12-16.
-  - The test app's foreground service (type `specialUse`) finds the desktop by mDNS (`_kyumus-spike._tcp`), keeps one connection open, sends a heartbeat every minute and answers a ping every five minutes. The desktop's `kyumus-spikes/background/listener.py` logs both.
-  - Already learned: discovery worked in 0.2–0.3 s, and reconnection after a desktop restart worked.
-  - Discovering with the screen off needs a Wi-Fi multicast lock: without one the phone stopped finding the desktop once its screen went off.
-  - Android 17 has a local-network permission (`ACCESS_LOCAL_NETWORK`), which the app needs alongside `NEARBY_WIFI_DEVICES`.
 - **Bit-perfect USB DAC:** postponed until there is a DAC.
