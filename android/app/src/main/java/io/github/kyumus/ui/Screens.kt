@@ -350,26 +350,26 @@ private fun Panes(d: Dest, model: LibraryModel, player: PlayerModel) {
 @Composable
 private fun AccessScreen() {
     val context = LocalContext.current
-    Column(
-        Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp),
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text("Kyumus plays the music on this phone", style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(12.dp))
-        Text(
-            "To read your Music folder, with its covers and lyrics files, Kyumus needs " +
-                "All files access. It reads only your music and never sends it anywhere.",
-            style = MaterialTheme.typography.bodyLarge,
-        )
-        Spacer(Modifier.height(24.dp))
-        Button(onClick = {
-            context.startActivity(
-                Intent(
-                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                    Uri.parse("package:${context.packageName}"),
-                ),
+    // On a tablet the words keep to a readable measure in the middle.
+    Box(Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp), contentAlignment = Alignment.Center) {
+        Column(Modifier.widthIn(max = 560.dp)) {
+            Text("Kyumus plays the music on this device", style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "To read your Music folder, with its covers and lyrics files, Kyumus needs " +
+                    "All files access. It reads only your music and never sends it anywhere.",
+                style = MaterialTheme.typography.bodyLarge,
             )
-        }) { Text("Allow access") }
+            Spacer(Modifier.height(24.dp))
+            Button(onClick = {
+                context.startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:${context.packageName}"),
+                    ),
+                )
+            }) { Text("Allow access") }
+        }
     }
 }
 
