@@ -80,7 +80,11 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    private val plays = PlayCounter { (application as io.github.kyumus.KyumusApp).library }
+    private val plays = PlayCounter(
+        { (application as io.github.kyumus.KyumusApp).library },
+        // Plays go back to the computer soon after.
+        { (application as io.github.kyumus.KyumusApp).syncer.soon() },
+    )
 
     /** Counts plays, checking once a second while playing. */
     private val countPlays = object : Runnable {

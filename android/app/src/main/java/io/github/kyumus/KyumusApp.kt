@@ -10,6 +10,9 @@ class KyumusApp : Application() {
         io.github.kyumus.playback.PlaybackSettings.load(this)
     }
 
+    /** Syncing with the computer. */
+    val syncer: io.github.kyumus.sync.Syncer by lazy { io.github.kyumus.sync.Syncer(this) { library } }
+
     /** The shared Rust library: the same index and grouping as the desktop. */
     val library: MusicLibrary by lazy {
         // Covers live with the data, not in the cache folder: Android may

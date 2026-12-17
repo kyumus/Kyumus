@@ -4,7 +4,9 @@
 //! is plain data (records) or a shared object; paths cross as strings.
 
 mod effects;
+mod sync;
 pub use effects::*;
+pub use sync::*;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -17,6 +19,8 @@ pub enum KyumusError {
     Library(String),
     #[error("{0}")]
     Decode(String),
+    #[error("{0}")]
+    Sync(String),
 }
 
 impl From<kyumus_library::Error> for KyumusError {

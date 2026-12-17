@@ -1873,8 +1873,12 @@ version = "1.3.2"
 dependencies = [
  "kyumus-dsp",
  "kyumus-library",
+ "kyumus-sync",
+ "lofty",
+ "serde",
  "serde_json",
  "symphonia",
+ "tempfile",
  "thiserror",
  "uniffi",
 ]

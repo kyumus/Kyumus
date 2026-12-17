@@ -148,8 +148,13 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         private set
     private var searching: Job? = null
 
+    /** A scan asked for while one ran: it runs again after. */
+    private var scanAgain = false
+
     init {
         if (hasAccess) start()
+        // Music from the computer arrived or went.
+        viewModelScope.launch { getApplication<KyumusApp>().syncer.arrived.collect { scan() } }
     }
 
     /** Called when the app comes back from the permission screen. */
@@ -158,6 +163,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         if (now && !hasAccess) {
             hasAccess = true
             start()
+            getApplication<KyumusApp>().syncer.start()
         }
     }
 
@@ -179,7 +185,10 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun scan() {
-        if (scanning) return
+        if (scanning) {
+            scanAgain = true
+            return
+        }
         viewModelScope.launch {
             scanning = true
             error = null
@@ -204,6 +213,10 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                 watch.cancel()
                 progress = null
                 scanning = false
+                if (scanAgain) {
+                    scanAgain = false
+                    scan()
+                }
             }
         }
     }
@@ -311,6 +324,14 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
 
     fun openSettings() = push(Page.Settings)
 
+    /** A pairing code opened as a link, waiting for the user to agree. */
+    var pairingOffer by mutableStateOf<String?>(null)
+
+    fun offerPairing(uri: String) {
+        pairingOffer = uri
+        if (pages().lastOrNull() != Page.Settings) openSettings()
+    }
+
     /** The favourites, opened as a playlist. */
     fun openFavourites() {
         viewModelScope.launch { push(Page.PlaylistPage(favouritesDetail())) }
@@ -329,6 +350,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         favourites = if (now) listOf(t.id) + favourites else favourites - t.id
         viewModelScope.launch {
             io { library.setFavourite(t.path, now) }
+            getApplication<KyumusApp>().syncer.soon()
             refreshPlaylistPage(FAVOURITES)
         }
         return now

@@ -11,7 +11,7 @@ import java.util.concurrent.Executors
  * part-way past that point, as after a restore, doesn't count again.
  * Plays are kept as events, ready for sync to take back to the desktop.
  */
-class PlayCounter(private val library: () -> MusicLibrary) {
+class PlayCounter(private val library: () -> MusicLibrary, private val recorded: () -> Unit = {}) {
     private val writer = Executors.newSingleThreadExecutor()
 
     /** The item that may still count. */
@@ -29,7 +29,10 @@ class PlayCounter(private val library: () -> MusicLibrary) {
         if (armed == item.mediaId && countsAsPlayed(pos.toULong(), duration.toULong())) {
             armed = null
             val path = item.localConfiguration?.uri?.path ?: return
-            writer.execute { runCatching { library().recordPlay(path) } }
+            writer.execute {
+                runCatching { library().recordPlay(path) }
+                recorded()
+            }
         }
     }
 

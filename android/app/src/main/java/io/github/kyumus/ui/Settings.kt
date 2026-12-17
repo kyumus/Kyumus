@@ -48,7 +48,7 @@ import uniffi.kyumus_ffi.eqSetGain
 import kotlin.math.roundToInt
 
 /**
- * Settings: loudness levelling, the equaliser and analogue character. The
+ * Settings: the computer to sync with, loudness levelling, the equaliser and analogue character. The
  * equaliser and analogue character are the desktop's own processing, kept
  * in the desktop's format.
  */
@@ -59,6 +59,8 @@ internal fun SettingsPage(model: LibraryModel, modifier: Modifier) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp).widthIn(max = 640.dp),
         ) {
+            ComputerSection(model)
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
             LevellingSection()
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             EqualiserSection()
@@ -69,7 +71,7 @@ internal fun SettingsPage(model: LibraryModel, modifier: Modifier) {
 }
 
 @Composable
-private fun Heading(text: String) {
+internal fun Heading(text: String) {
     Text(
         text,
         style = MaterialTheme.typography.titleSmall,
@@ -79,7 +81,7 @@ private fun Heading(text: String) {
 }
 
 @Composable
-private fun Explanation(text: String) {
+internal fun Explanation(text: String) {
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,

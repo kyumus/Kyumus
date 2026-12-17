@@ -102,4 +102,6 @@ dependencies {
     implementation("sh.calvin.reorderable:reorderable:3.1.0")
     // UniFFI's Kotlin bindings call the Rust library through JNA.
     implementation("net.java.dev.jna:jna:5.19.1@aar")
+    // Scanning the desktop's pairing code; no Google Play services needed.
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 }
