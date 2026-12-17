@@ -136,6 +136,35 @@ The test files are a 440 Hz tone and pink noise, made at 384 kHz (the demo libra
 - The signal path line reads, for example, "FLAC 24/96 · Cast to Smart TV Pro", and for converted files "ALAC 24/96 → FLAC · Cast to Smart TV Pro".
 - Casting needs Google Play Services, so an F-Droid build would leave it out, as the plan says.
 
+## USB DAC on the Honor
+
+**Test:** 2026-12-17, with the user's SMSL USB DAC (USB `152a:85dd`, "SMSL USB AUDIO"). It takes 24- and 32-bit PCM at 44.1–768 kHz and native DSD.
+- **How bit-perfection was judged:** a DoP test file. DoP packs DSD audio inside 24-bit PCM at 176.4 kHz, with marker bytes the DAC looks for. The DAC only decodes it as DSD if every bit arrives unchanged.
+  - The file holds a DSD64 1 kHz tone (second-order sigma-delta, −6 dB), checked by decoding it on the desktop.
+  - Decoded, it is a clean tone. Played as ordinary PCM, it is a rough tone buried in hiss.
+  - A second file with the markers deliberately broken (so certainly not decoded) served as the reference for "not bit-perfect".
+- **Desktop check:** played straight to the SMSL with `aplay` (PipeWire's hold released), the DoP file gave a clean tone. The SMSL decodes DoP.
+- **On the phone**, with the SMSL on the USB-C port and adb over Wi-Fi (Wireless debugging):
+  - Android sees it as a USB headset offering 32-bit and float at 48–384 kHz. It doesn't offer 44.1 kHz.
+  - Its default output to the DAC is a mixer at 48 kHz, 24-bit.
+
+| Test | Android's path | At the DAC |
+|---|---|---|
+| Kyumus as it is | Mixer at 48 kHz, 24-bit; the USB music volume (7/16) gave −25 dB | Resampled |
+| Preferred mixer attributes, 176.4 kHz 32-bit, full volume, float from Symphonia | Mixer at 176.4 kHz, float inside, 32-bit to the HAL, track at 0 dB, no effects | Tone and hiss, the same as the broken-marker reference |
+| The same with a raw 32-bit integer AudioTrack | As above | Tone and hiss |
+| Direct or offloaded PCM (`getDirectPlaybackSupport`, `getPlaybackOffloadSupport`) | Not supported at any rate or format | — |
+| Bit-perfect mixer behaviour | Not offered (all 7 mixer attributes are "default") | — |
+
+- **Preferred mixer attributes need `MODIFY_AUDIO_SETTINGS`.** It is a normal permission, granted on install. Without it, `setPreferredMixerAttributes` returns false without saying why.
+- **Volume matters.** Android keeps a music volume per output, and anything below the top scales the samples.
+- **Where the bits change is out of reach:** Android reports a 0 dB, effect-free, native-rate, 32-bit path. The change happens below it, in Android's float mixer or, more likely, in Qualcomm's audio driver and signal processor, between Android and the USB port.
+
+**Decision:** bit-perfect output is not possible through Android's audio system on the Honor.
+- **What Kyumus can do through Android:** native rate. Ask for the USB mixer at the track's own rate, 32-bit, so 88.2–384 kHz files are not resampled to 48 kHz. 44.1 kHz isn't offered, so CD-rate files are still resampled.
+  - The signal path would say so, for example "FLAC 24/96 · USB DAC at 96 kHz (Android mixer, not bit-perfect)".
+- **True bit-perfect output** needs Kyumus to drive the DAC itself over USB, as USB Audio Player Pro does. That means its own USB audio driver: claiming the DAC's audio interface and sending isochronous transfers from native code through the USB file descriptor Android hands over. It is a large project of its own; whether to do it is the user's decision.
+
 ## Still to test
 
-- **Bit-perfect USB DAC:** postponed until there is a DAC.
+Nothing: Phase 8 is complete.
