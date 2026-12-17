@@ -169,7 +169,10 @@ fn handle(ctx: &Ctx, e: Event) {
             Event::Paired { name, .. } => {
                 ctx.toasts
                     .add_toast(adw::Toast::new(&trf("Paired with {0}", &[("0", name)])));
-                if let Some(f) = phones.on_paired.borrow().as_ref() {
+                // Out of its cell first: it closes the pairing dialog, whose
+                // close handler clears the cell.
+                let f = phones.on_paired.borrow_mut().take();
+                if let Some(f) = f {
                     f(name);
                 }
             }
