@@ -47,7 +47,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -80,6 +82,10 @@ class Scrolls {
     private val lists = mutableMapOf<String, LazyListState>()
     fun grid(key: String) = grids.getOrPut(key) { LazyGridState() }
     fun list(key: String) = lists.getOrPut(key) { LazyListState() }
+
+    /** Which rows of a page are expanded (a composer's works). */
+    private val expanded = mutableMapOf<String, SnapshotStateList<Int>>()
+    fun expanded(key: String) = expanded.getOrPut(key) { mutableStateListOf() }
 }
 
 val LocalScrolls = staticCompositionLocalOf { Scrolls() }
@@ -271,7 +277,7 @@ internal fun AlbumGrid(
 }
 
 @Composable
-private fun AlbumTile(a: Album, showYear: Boolean, onClick: () -> Unit) {
+internal fun AlbumTile(a: Album, showYear: Boolean, onClick: () -> Unit) {
     Column(Modifier.clip(CoverShape).clickable(onClick = onClick)) {
         CoverArt(a.cover?.path, a.cover?.accent?.toInt(), Modifier.fillMaxWidth().sharedCover("cover-${a.id}"))
         Text(
@@ -346,11 +352,15 @@ internal fun ListRow(
     detail: String,
     highlighted: Boolean = false,
     end: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    // Less inside a grid, which has its own padding.
+    inset: Dp = 16.dp,
     onClick: () -> Unit,
 ) {
     val colour = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 64.dp).padding(horizontal = inset, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (thumb != null) {
@@ -381,6 +391,10 @@ internal fun ListRow(
                 style = MaterialTheme.typography.bodyMedium.merge(Tabular),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+        if (trailing != null) {
+            Spacer(Modifier.width(8.dp))
+            trailing()
         }
     }
 }
@@ -442,10 +456,6 @@ private fun TrackList(model: LibraryModel, player: PlayerModel) {
 internal fun AlbumsPage(p: Page.Albums, model: LibraryModel, modifier: Modifier) {
     Column(modifier.statusBarsPadding()) {
         PageBar(p.category.name, albumCount(p.albums.size.toUInt())) { model.back() }
-        AlbumGrid(
-            p.albums,
-            LocalScrolls.current.grid(p.key),
-            showYear = p.shelf == Shelf.Artists,
-        ) { model.open(it.id) }
+        AlbumGrid(p.albums, LocalScrolls.current.grid(p.key)) { model.open(it.id) }
     }
 }

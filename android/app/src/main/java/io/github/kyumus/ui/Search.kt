@@ -102,7 +102,7 @@ internal fun SearchHome(model: LibraryModel, player: PlayerModel, modifier: Modi
                     Hit(h, playing = kind == SearchKind.TRACK && h.id.toString() == playing) {
                         keyboard?.hide()
                         when (kind) {
-                            SearchKind.ARTIST -> model.openArtist(h.id, h.label)
+                            SearchKind.ARTIST -> model.openArtist(h.id)
                             SearchKind.ALBUM -> model.open(h.albumId ?: h.id)
                             // A track plays in its album, so the album carries on after it.
                             SearchKind.TRACK -> scope.launch {

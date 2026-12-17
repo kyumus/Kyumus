@@ -141,10 +141,22 @@ pub struct Category {
 #[derive(uniffi::Enum)]
 pub enum AlbumScope {
     All,
-    Artist { id: i64 },
-    Composer { id: i64 },
-    Genre { id: i64 },
-    Tag { id: i64 },
+    Artist {
+        id: i64,
+    },
+    /// Albums the artist performs on without being the album artist.
+    AppearsOn {
+        id: i64,
+    },
+    Composer {
+        id: i64,
+    },
+    Genre {
+        id: i64,
+    },
+    Tag {
+        id: i64,
+    },
 }
 
 impl From<AlbumScope> for kyumus_library::AlbumScope {
@@ -152,11 +164,44 @@ impl From<AlbumScope> for kyumus_library::AlbumScope {
         match s {
             AlbumScope::All => Self::All,
             AlbumScope::Artist { id } => Self::Artist(id),
+            AlbumScope::AppearsOn { id } => Self::AppearsOn(id),
             AlbumScope::Composer { id } => Self::Composer(id),
             AlbumScope::Genre { id } => Self::Genre(id),
             AlbumScope::Tag { id } => Self::UserTag(id),
         }
     }
+}
+
+/// An artist or composer, for the top of their page.
+#[derive(uniffi::Record)]
+pub struct ArtistInfo {
+    pub id: i64,
+    pub name: String,
+    pub albums: u32,
+    pub appears_on: u32,
+    /// Tracks they composed; works are worth fetching only when above 0.
+    pub composed_tracks: u32,
+}
+
+/// One album that records a work.
+#[derive(uniffi::Record)]
+pub struct WorkRecording {
+    pub album_id: i64,
+    pub album: String,
+    pub artist: String,
+    pub year: Option<i32>,
+    pub cover: Option<Cover>,
+    /// The work's tracks on this album (movements).
+    pub tracks: u32,
+}
+
+/// A composition, gathered across every album that records it.
+#[derive(uniffi::Record)]
+pub struct Work {
+    pub title: String,
+    /// A work in parts, as opposed to a song whose versions were gathered.
+    pub multi_part: bool,
+    pub recordings: Vec<WorkRecording>,
 }
 
 /// A row of the Tracks list.
@@ -331,6 +376,41 @@ impl MusicLibrary {
             .artists(role)?
             .into_iter()
             .map(|a| category(a.id, a.name, a.albums, a.art, lib.art_cache()))
+            .collect())
+    }
+
+    pub fn artist(&self, id: i64) -> Result<Option<ArtistInfo>> {
+        Ok(self.lock().artist(id)?.map(|a| ArtistInfo {
+            id: a.id,
+            name: a.name,
+            albums: a.albums,
+            appears_on: a.appears_on,
+            composed_tracks: a.composed_tracks,
+        }))
+    }
+
+    /// A composer's works, each with the albums that record it.
+    pub fn works(&self, composer: i64) -> Result<Vec<Work>> {
+        let lib = self.lock();
+        Ok(lib
+            .works(composer)?
+            .into_iter()
+            .map(|w| Work {
+                title: w.title,
+                multi_part: w.multi_part,
+                recordings: w
+                    .recordings
+                    .into_iter()
+                    .map(|r| WorkRecording {
+                        album_id: r.album_id,
+                        album: r.album,
+                        artist: r.artist,
+                        year: r.year,
+                        cover: r.art.map(|a| cover(a, lib.art_cache())),
+                        tracks: r.tracks,
+                    })
+                    .collect(),
+            })
             .collect())
     }
 
@@ -713,6 +793,8 @@ mod tests {
         assert!(lib.artists(false).unwrap().is_empty());
         assert!(lib.artists(true).unwrap().is_empty());
         assert!(lib.genres().unwrap().is_empty());
+        assert!(lib.artist(1).unwrap().is_none());
+        assert!(lib.works(1).unwrap().is_empty());
         assert!(lib.tags().unwrap().is_empty());
         assert!(lib.tracks().unwrap().is_empty());
         assert!(lib.playlists().unwrap().is_empty());

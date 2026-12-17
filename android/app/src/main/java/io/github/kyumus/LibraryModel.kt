@@ -19,6 +19,8 @@ import uniffi.kyumus_ffi.Album
 import uniffi.kyumus_ffi.AlbumDetail
 import uniffi.kyumus_ffi.AlbumScope
 import uniffi.kyumus_ffi.AlbumSort
+import uniffi.kyumus_ffi.ArtistInfo
+import uniffi.kyumus_ffi.Work
 import uniffi.kyumus_ffi.Category
 import uniffi.kyumus_ffi.ListTrack
 import uniffi.kyumus_ffi.PlayableTrack
@@ -58,6 +60,19 @@ sealed interface Page {
     /** The albums of an artist, composer, genre or tag. */
     data class Albums(val shelf: Shelf, val category: Category, val albums: List<Album>) : Page {
         override val key get() = "${shelf.name}-${category.id}"
+    }
+
+    /**
+     * An artist or composer, as the desktop's artist page: their albums
+     * oldest first, the works they composed, and albums they appear on.
+     */
+    data class Person(
+        val info: ArtistInfo,
+        val albums: List<Album>,
+        val appearsOn: List<Album>,
+        val works: List<Work>,
+    ) : Page {
+        override val key get() = "person-${info.id}"
     }
 
     data class PlaylistPage(val detail: PlaylistDetail) : Page {
@@ -252,22 +267,33 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun album(id: Long): AlbumDetail? = io { library.album(id) }
 
+    fun openPerson(id: Long) {
+        viewModelScope.launch {
+            val page = io {
+                val info = library.artist(id) ?: return@io null
+                // Oldest first reads as a discography, as on the desktop.
+                val albums = library.albumsIn(AlbumScope.Artist(id), AlbumSort.YEAR).reversed()
+                val appearsOn = library.albumsIn(AlbumScope.AppearsOn(id), AlbumSort.YEAR).reversed()
+                val works = if (info.composedTracks > 0u) library.works(id) else emptyList()
+                Page.Person(info, albums, appearsOn, works)
+            }
+            page?.let { push(it) }
+        }
+    }
+
     fun openCategory(s: Shelf, c: Category) {
+        if (s == Shelf.Artists || s == Shelf.Composers) return openPerson(c.id)
         val scope = when (s) {
             Shelf.Composers -> AlbumScope.Composer(c.id)
             Shelf.Genres -> AlbumScope.Genre(c.id)
             Shelf.Tags -> AlbumScope.Tag(c.id)
             else -> AlbumScope.Artist(c.id)
         }
-        // An artist's albums run newest first, as on the desktop's artist page.
-        val sort = if (s == Shelf.Artists || s == Shelf.Composers) AlbumSort.YEAR else AlbumSort.ARTIST
-        viewModelScope.launch { push(Page.Albums(s, c, io { library.albumsIn(scope, sort) })) }
+        viewModelScope.launch { push(Page.Albums(s, c, io { library.albumsIn(scope, AlbumSort.ARTIST) })) }
     }
 
-    /** An artist from search: opens their albums as the Artists chip would. */
-    fun openArtist(id: Long, name: String) {
-        openCategory(Shelf.Artists, Category(id, name, 0u, null))
-    }
+    /** An artist from search: opens their page as the Artists chip would. */
+    fun openArtist(id: Long) = openPerson(id)
 
     fun openPlaylist(id: Long) {
         viewModelScope.launch { io { library.playlist(id) }?.let { push(Page.PlaylistPage(it)) } }

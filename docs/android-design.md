@@ -82,9 +82,14 @@ The rule that keeps this coherent: **the wallpaper's colours are for the app; th
   - Hi-res albums get the desktop's quality pill after the artist's name, with the short form ("24/96", "DSD64") in bold tabular figures. Only hi-res albums get one. TalkBack reads it as "Hi-Res" and the full quality.
   - Albums with several copies get a small "2 copies" line under the artist. It has its own line because a 152 dp tile has no room beside the name and the pill.
 - **Artists, Composers, Genres and Tags** are lists with a thumbnail made from one of their covers: round for people (artists, composers), rounded like every cover for genres and tags. Each row says how many albums.
-  - Tapping one opens a page of its albums, with Back, the name and the count at the top.
-  - An artist's page sorts newest first, as the desktop's does, and shows each album's year instead of the artist's name.
-  - Composers group by work, as the desktop does.
+  - A genre or tag opens a page of its albums, with Back, the name and the count at the top.
+  - An artist or composer opens their page, laid out as the desktop's artist page:
+    - At the top: Back, the name, and *N albums · appears on M · K works*.
+    - **Albums**: their own albums, oldest first, as a discography reads, each tile showing its year.
+    - **Works**, for anyone who composed: each work with its first recording's cover and *N recordings · M movements*. Tapping a work opens the albums that record it (album, *artist · year*); tapping one opens the album. Works stay open while an album is open over the page.
+    - **Appears On**: albums they perform on without being the album artist, each tile naming whose album it is.
+    - A composer with no albums of their own leads with Works.
+    - An artist found in Search opens the same page.
   - With none, the list says where they come from: the Composer or Genre tags, or for personal tags, the desktop once sync arrives.
 - **Tracks** is a long list: title, then *artist · album*, and the length. Tapping a track plays on through the list from it, in the order shown, up to 200 tracks.
 - **Scanning** shows a line under the chips in the desktop's words, "Reading tags · 340 of 1,240", over a progress bar. The other steps ("Finding music", "Updating library", "Caching covers") have no count, so their bar runs without one.
