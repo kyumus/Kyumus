@@ -160,6 +160,64 @@ pub fn work_title(work_tag: Option<&str>, title: &str) -> String {
     strip_version(head).to_owned()
 }
 
+/// How an album's track list groups into works: for each track, the work
+/// it sits under, or `None` to stand alone.
+///
+/// Consecutive tracks of one work form a group when there are at least two
+/// of them. A WORK tag always counts; a title of the form `Work: Movement`
+/// counts only when `titles_name_works` (classical albums), so pop titles
+/// such as `Song: Remix` stay alone.
+pub fn work_groups(tracks: &[crate::TrackRow], titles_name_works: bool) -> Vec<Option<String>> {
+    let named: Vec<Option<String>> = tracks
+        .iter()
+        .map(|t| {
+            let tagged = t.work.as_deref().is_some_and(|w| !w.trim().is_empty());
+            let titled = titles_name_works && t.title.contains(": ");
+            (tagged || titled).then(|| work_title(t.work.as_deref(), &t.title))
+        })
+        .collect();
+    let key = |w: &Option<String>| w.as_deref().map(crate::normalize::key);
+    let mut out = vec![None; tracks.len()];
+    let mut i = 0;
+    while i < named.len() {
+        let mut j = i + 1;
+        while j < named.len() && named[i].is_some() && key(&named[j]) == key(&named[i]) {
+            j += 1;
+        }
+        if j - i >= 2 {
+            for o in &mut out[i..j] {
+                o.clone_from(&named[i]);
+            }
+        }
+        i = j;
+    }
+    out
+}
+
+/// A track's name inside its work's group: its MOVEMENT tag, else the
+/// title after the work's name (`Symphony No. 5: I. Allegro` → `I. Allegro`),
+/// else the whole title.
+pub fn movement_title(t: &crate::TrackRow, work: &str) -> String {
+    if let Some(m) = t
+        .movement
+        .as_deref()
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+    {
+        return m.to_owned();
+    }
+    match t.title.split_once(": ") {
+        Some((head, rest))
+            if !rest.trim().is_empty()
+                && crate::normalize::key(&work_title(None, head))
+                    == crate::normalize::key(work) =>
+        {
+            rest.trim().to_owned()
+        }
+        _ => t.title.clone(),
+    }
+}
+
 /// `Yesterday [Take 1]`, `Imagine (Ultimate Mix)`, `Help! - Remastered 2009`
 /// → the song itself.
 fn strip_version(title: &str) -> &str {
@@ -566,7 +624,59 @@ fn track_list_row(r: &Row) -> rusqlite::Result<TrackListRow> {
 
 #[cfg(test)]
 mod tests {
-    use super::work_title;
+    use super::{movement_title, work_groups, work_title};
+    use crate::{Quality, TrackRow};
+
+    fn row(title: &str, work: Option<&str>) -> TrackRow {
+        TrackRow {
+            id: 0,
+            path: "x".into(),
+            disc: None,
+            track: None,
+            title: title.into(),
+            artist: String::new(),
+            composer: None,
+            duration_ms: 0,
+            quality: Quality::default(),
+            preemphasis: false,
+            work: work.map(Into::into),
+            movement: None,
+        }
+    }
+
+    #[test]
+    fn groups_runs_of_a_work() {
+        let tracks = [
+            row("Symphony No. 5: I. Allegro con brio", None),
+            row("Symphony No. 5: II. Andante con moto", None),
+            row("Overture: Egmont", None),
+            row("Aria", Some("Goldberg Variations")),
+            row("Variatio 1", Some("Goldberg Variations")),
+        ];
+        let g = work_groups(&tracks, true);
+        assert_eq!(
+            g,
+            [
+                Some("Symphony No. 5".into()),
+                Some("Symphony No. 5".into()),
+                None,
+                Some("Goldberg Variations".into()),
+                Some("Goldberg Variations".into()),
+            ]
+        );
+        assert_eq!(
+            movement_title(&tracks[1], "Symphony No. 5"),
+            "II. Andante con moto"
+        );
+        assert_eq!(
+            movement_title(&tracks[4], "Goldberg Variations"),
+            "Variatio 1"
+        );
+        // Off a classical album, only WORK tags group.
+        let g = work_groups(&tracks, false);
+        assert_eq!(g[0], None);
+        assert_eq!(g[3].as_deref(), Some("Goldberg Variations"));
+    }
 
     #[test]
     fn works_from_titles() {

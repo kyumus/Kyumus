@@ -100,7 +100,8 @@ The rule that keeps this coherent: **the wallpaper's colours are for the app; th
 - The playlists, each with a queue icon (a sparkle for smart playlists) and its track count.
 - A playlist page has Back, the name and *tracks · length*, plus "N missing" when entries point at files not in the library.
 - Then Play and Shuffle, and the tracks with their own covers and *artist · album*. Tapping one plays the playlist from it.
-- With none, it says playlists made on the desktop will come over with sync.
+- **Favourites** always leads the list, with a heart, and opens like a playlist, most recent first.
+- With no playlists, it says one can be made from a track's menu, or the desktop's brought over with sync.
 
 **Search**
 - A rounded search field at the top, focused when you arrive with nothing typed, so the keyboard is ready.
@@ -122,9 +123,12 @@ The rule that keeps this coherent: **the wallpaper's colours are for the app; th
    - Each row shows the number, title, then the duration aligned right.
    - Under the title, as on the desktop: the track's artist when it differs from the album's (a guest), and on classical albums the composer.
    - Multi-disc albums get "Disc 1" headers. A track with no disc number goes with disc 1.
-   - On classical albums, works group their movements under the work name.
-   - A track's overflow menu offers **Play next** and **Add to queue**, each confirmed by a snackbar ("Playing next: …"). With nothing playing, either one plays the track.
-   - Add to playlist and Favourite join the menu once playlists can be edited on the phone, which waits for sync (Phase 13).
+   - Movements group under their work's name, with the composer under it once instead of under every movement. Each movement row then shows only the movement ("I. Allegro"). The desktop's album page doesn't do this; the phone does.
+     - Two or more consecutive tracks of one work make a group. A WORK tag always counts. A title like "Symphony No. 5: I. Allegro" counts only on classical albums, so pop titles such as "Song: Remix" stay alone.
+   - A track's overflow menu offers **Play next**, **Add to queue**, **Add to playlist** and **Favourite** (or **Remove from favourites**), each confirmed by a snackbar ("Playing next: …"). With nothing playing, Play next and Add to queue play the track.
+   - Add to playlist opens a sheet: **New playlist** first (a dialog asks the name), then the playlists that take tracks; smart playlists don't.
+   - A favourite shows a small heart before its length.
+   - Favourites are kept as events (track, on or off, when), so sync can send them to the desktop and both sides agree on the latest.
    - The page keeps its scroll position while another destination is shown.
 5. Lyrics and spectrum do not appear here: they belong to now playing.
 

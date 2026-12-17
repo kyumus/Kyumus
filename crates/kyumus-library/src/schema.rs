@@ -190,6 +190,18 @@ CREATE INDEX user_tag_dirs_dir ON user_tag_dirs(dir);
 /// moved outside Kyumus (see `user_tags::rematch`).
 const V7: &str = "ALTER TABLE user_tag_dirs ADD COLUMN fingerprint TEXT;";
 
+/// Favourites, as events (see `favourites`): sync sends them to the desktop,
+/// which adds them up, so nothing is lost when both sides change a track.
+const V8: &str = "
+CREATE TABLE favourite_events (
+    id        INTEGER PRIMARY KEY,
+    path      TEXT NOT NULL,
+    favourite INTEGER NOT NULL,
+    at        INTEGER NOT NULL
+);
+CREATE INDEX favourite_events_path ON favourite_events(path, id);
+";
+
 pub fn migrations() -> Migrations<'static> {
     Migrations::new(vec![
         M::up(V1),
@@ -200,6 +212,7 @@ pub fn migrations() -> Migrations<'static> {
         M::up(V5),
         M::up(V6),
         M::up(V7),
+        M::up(V8),
     ])
 }
 

@@ -89,6 +89,9 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
@@ -275,7 +278,7 @@ private fun Home(d: Dest, model: LibraryModel, player: PlayerModel, modifier: Mo
 @Composable
 private fun PageView(p: Page, model: LibraryModel, player: PlayerModel, modifier: Modifier) {
     when (p) {
-        is Page.AlbumPage -> AlbumPage(p.detail, player, modifier, model::openPerson)
+        is Page.AlbumPage -> AlbumPage(p.detail, model, player, modifier)
         is Page.Albums -> AlbumsPage(p, model, modifier)
         is Page.Person -> PersonPage(p, model, modifier)
         is Page.PlaylistPage -> PlaylistPage(p.detail, model, player, modifier)
@@ -339,7 +342,7 @@ private fun Panes(d: Dest, model: LibraryModel, player: PlayerModel) {
         }
         if (album != null) {
             VerticalDivider()
-            AlbumPage(album.detail, player, Modifier.width(420.dp), model::openPerson)
+            AlbumPage(album.detail, model, player, Modifier.width(420.dp))
         }
     }
 }
@@ -371,7 +374,7 @@ private fun AccessScreen() {
 }
 
 @Composable
-private fun AlbumPage(d: AlbumDetail, player: PlayerModel, modifier: Modifier, onArtist: (Long) -> Unit) {
+private fun AlbumPage(d: AlbumDetail, model: LibraryModel, player: PlayerModel, modifier: Modifier) {
     val playingId = player.current?.mediaId
     val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
@@ -380,9 +383,17 @@ private fun AlbumPage(d: AlbumDetail, player: PlayerModel, modifier: Modifier, o
         mutableIntStateOf(d.copies.indexOfFirst { c -> c.tracks.any { it.id.toString() == playingId } }.coerceAtLeast(0))
     }
     var choosing by remember { mutableStateOf(false) }
+    // The track whose "Add to playlist" sheet is open.
+    var adding by remember { mutableStateOf<Track?>(null) }
     val copy = d.copies.getOrNull(shown)
     CoverTheme(d.album.cover?.accent?.toInt()) {
         if (choosing) CopiesSheet(d.copies, shown, onChoose = { shown = it; choosing = false }) { choosing = false }
+        adding?.let { t ->
+            AddToPlaylistSheet(t, model) { message ->
+                adding = null
+                if (message != null) scope.launch { snackbar?.showSnackbar(message) }
+            }
+        }
         BoxWithConstraints(modifier) {
             // With little height, a full-width cover would push the title
             // and Play off the screen.
@@ -399,7 +410,7 @@ private fun AlbumPage(d: AlbumDetail, player: PlayerModel, modifier: Modifier, o
                     CoverArt(d.album.cover?.path, d.album.cover?.accent?.toInt(), Modifier.widthIn(max = coverMax).fillMaxWidth().sharedCover("cover-${d.album.id}"))
                     Spacer(Modifier.height(16.dp))
                     Text(d.album.title, style = MaterialTheme.typography.headlineMedium)
-                    ArtistLinks(d, onArtist)
+                    ArtistLinks(d, model::openPerson)
                     // With several copies, the quality is on the copies chip.
                     val details = listOfNotNull(
                         d.album.year?.toString(),
@@ -439,7 +450,8 @@ private fun AlbumPage(d: AlbumDetail, player: PlayerModel, modifier: Modifier, o
                 val classical = d.genres.any { g -> g.lowercase().let { "classical" in it || "classique" in it } }
                 tracks.forEachIndexed { i, t ->
                     val disc = t.disc ?: 1u
-                    if (multiDisc && (i == 0 || (tracks[i - 1].disc ?: 1u) != disc)) {
+                    val newDisc = multiDisc && (i == 0 || (tracks[i - 1].disc ?: 1u) != disc)
+                    if (newDisc) {
                         item(key = "disc-$disc") {
                             Text(
                                 "Disc $disc",
@@ -449,17 +461,34 @@ private fun AlbumPage(d: AlbumDetail, player: PlayerModel, modifier: Modifier, o
                             )
                         }
                     }
+                    // A run of movements sits under its work's name, with the
+                    // composer once there instead of under every movement.
+                    val work = t.work
+                    if (work != null && (newDisc || i == 0 || tracks[i - 1].work != work)) {
+                        item(key = "work-$i") {
+                            WorkHeading(work, t.composer?.takeIf { classical }, first = i == 0 || newDisc)
+                        }
+                    }
                     item(key = t.id) {
                         // As on the desktop: a guest artist, and on classical
                         // albums the composer, under the title.
                         val credit = listOfNotNull(
                             t.artist.takeIf { it.isNotBlank() && it != d.album.artist },
-                            t.composer?.takeIf { classical },
+                            t.composer?.takeIf { classical && work == null },
                         ).joinToString(" · ")
+                        val favourite = model.isFavourite(t)
                         TrackRow(
                             t,
                             credit,
                             playing = t.id.toString() == playingId,
+                            favourite = favourite,
+                            onFavourite = {
+                                val now = model.toggleFavourite(t)
+                                scope.launch {
+                                    snackbar?.showSnackbar(if (now) "Added to favourites: ${t.title}" else "Removed from favourites: ${t.title}")
+                                }
+                            },
+                            onAddToPlaylist = { adding = t },
                             onPlayNext = {
                                 player.playNext(t, d.album)
                                 scope.launch { snackbar?.showSnackbar("Playing next: ${t.title}") }
@@ -502,10 +531,26 @@ private fun ArtistLinks(d: AlbumDetail, onArtist: (Long) -> Unit) {
 }
 
 @Composable
+private fun WorkHeading(work: String, composer: String?, first: Boolean) {
+    Column(
+        Modifier.fillMaxWidth().padding(start = 36.dp, end = 4.dp, top = if (first) 4.dp else 16.dp, bottom = 2.dp)
+            .semantics(mergeDescendants = true) { heading() },
+    ) {
+        Text(work, style = MaterialTheme.typography.titleSmall)
+        if (composer != null) {
+            Text(composer, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
 private fun TrackRow(
     t: Track,
     credit: String,
     playing: Boolean,
+    favourite: Boolean,
+    onFavourite: () -> Unit,
+    onAddToPlaylist: () -> Unit,
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
     onClick: () -> Unit,
@@ -524,7 +569,8 @@ private fun TrackRow(
         )
         Column(Modifier.weight(1f)) {
             Text(
-                t.title,
+                // Within a work, the movement; it is the title otherwise.
+                t.movement,
                 color = colour,
                 fontWeight = if (playing) FontWeight.SemiBold else null,
                 maxLines = 1,
@@ -539,6 +585,14 @@ private fun TrackRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+        if (favourite) {
+            Icon(
+                Icons.Rounded.Favorite,
+                "Favourite",
+                Modifier.padding(start = 8.dp).size(16.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
         }
         Text(
             formatDuration(t.durationMs),
@@ -559,8 +613,18 @@ private fun TrackRow(
                 )
                 DropdownMenuItem(
                     text = { Text("Add to queue") },
-                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, null) },
                     onClick = { menu = false; onAddToQueue() },
+                )
+                DropdownMenuItem(
+                    text = { Text("Add to playlist") },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
+                    onClick = { menu = false; onAddToPlaylist() },
+                )
+                DropdownMenuItem(
+                    text = { Text(if (favourite) "Remove from favourites" else "Favourite") },
+                    leadingIcon = { Icon(if (favourite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null) },
+                    onClick = { menu = false; onFavourite() },
                 )
             }
         }

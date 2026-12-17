@@ -110,6 +110,11 @@ pub struct Track {
     pub composer: Option<String>,
     pub duration_ms: u64,
     pub quality: String,
+    /// The work this track is grouped under on the album page, if it is
+    /// one of a run of movements; see `kyumus_library::work_groups`.
+    pub work: Option<String>,
+    /// The name to show within the work: the movement; else the title.
+    pub movement: String,
 }
 
 #[derive(uniffi::Record)]
@@ -520,6 +525,26 @@ impl MusicLibrary {
         }))
     }
 
+    /// Makes an empty playlist; returns its ID.
+    pub fn create_playlist(&self, name: String) -> Result<i64> {
+        Ok(self.lock().create_playlist(&name, None)?)
+    }
+
+    /// Adds tracks to the end of a playlist; returns how many were added.
+    pub fn add_to_playlist(&self, id: i64, track_ids: Vec<i64>) -> Result<u32> {
+        Ok(self.lock().add_to_playlist(id, &track_ids)? as u32)
+    }
+
+    /// Marks the track at `path` a favourite, or not.
+    pub fn set_favourite(&self, path: String, favourite: bool) -> Result<()> {
+        Ok(self.lock().set_favourite(Path::new(&path), favourite)?)
+    }
+
+    /// The favourite tracks' IDs, most recent first.
+    pub fn favourite_ids(&self) -> Result<Vec<i64>> {
+        Ok(self.lock().favourite_track_ids()?)
+    }
+
     /// Artists, albums and tracks matching every word of `query` (as
     /// prefixes), up to `limit` of each.
     pub fn search(&self, query: String, limit: u32) -> Result<Vec<SearchHit>> {
@@ -549,6 +574,10 @@ impl MusicLibrary {
         let Some(d) = lib.album(id)? else {
             return Ok(None);
         };
+        let classical = d.genres.iter().any(|g| {
+            let g = g.to_lowercase();
+            g.contains("classical") || g.contains("classique")
+        });
         Ok(Some(AlbumDetail {
             album: album(d.summary, lib.art_cache()),
             artists: d
@@ -563,7 +592,14 @@ impl MusicLibrary {
                 .map(|v| Copy {
                     dir: v.dir.display().to_string(),
                     quality: v.quality.to_string(),
-                    tracks: v.tracks.into_iter().map(track).collect(),
+                    tracks: {
+                        let works = kyumus_library::work_groups(&v.tracks, classical);
+                        v.tracks
+                            .into_iter()
+                            .zip(works)
+                            .map(|(t, w)| track(t, w))
+                            .collect()
+                    },
                 })
                 .collect(),
         }))
@@ -722,6 +758,8 @@ fn playable(t: kyumus_library::QueueTrack, cache: &kyumus_library::ArtCache) -> 
             path: t.path.display().to_string(),
             disc: t.disc,
             number: t.track,
+            movement: t.title.clone(),
+            work: None,
             title: t.title,
             artist: t.artist,
             composer: t.composer,
@@ -750,8 +788,14 @@ fn album(a: kyumus_library::AlbumSummary, cache: &kyumus_library::ArtCache) -> A
     }
 }
 
-fn track(t: kyumus_library::TrackRow) -> Track {
+fn track(t: kyumus_library::TrackRow, work: Option<String>) -> Track {
+    let movement = match &work {
+        Some(w) => kyumus_library::movement_title(&t, w),
+        None => t.title.clone(),
+    };
     Track {
+        work,
+        movement,
         id: t.id,
         path: t.path.display().to_string(),
         disc: t.disc,

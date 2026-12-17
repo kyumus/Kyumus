@@ -4,6 +4,7 @@
 
 mod art;
 mod browse;
+mod favourites;
 mod folders;
 mod grouping;
 pub mod lyrics;
@@ -23,7 +24,7 @@ use rusqlite::{Connection, OptionalExtension};
 
 pub use browse::{
     AlbumQuery, AlbumScope, ArtistInfo, ArtistRole, ArtistSummary, FormatFilter, GenreSummary,
-    QueueTrack, TrackListRow, Work, WorkRecording, work_title,
+    QueueTrack, TrackListRow, Work, WorkRecording, movement_title, work_groups, work_title,
 };
 pub use folders::{AUDIO_EXTENSIONS, AlbumFolder, album_folders, is_audio};
 pub use grouping::AlbumGroup;

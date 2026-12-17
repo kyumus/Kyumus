@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
@@ -40,11 +41,26 @@ internal fun PlaylistsHome(model: LibraryModel, modifier: Modifier) {
     Column(modifier.statusBarsPadding()) {
         TopTitle("Playlists")
         val lists = model.playlists ?: return@Column
-        if (lists.isEmpty()) {
-            Empty("No playlists yet. Playlists you make on the desktop will come over with sync.")
-            return@Column
-        }
         LazyColumn(Modifier.fillMaxSize(), state = LocalScrolls.current.list("playlists")) {
+            // Favourites always leads, as a playlist of its own.
+            item(key = "favourites") {
+                val n = model.favourites.size
+                ListRow(
+                    {
+                        Box(
+                            Modifier.size(48.dp).clip(CoverShape).background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Icons.Rounded.Favorite, null, tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+                    },
+                    "Favourites",
+                    if (n == 1) "1 track" else "$n tracks",
+                ) { model.openFavourites() }
+            }
+            if (lists.isEmpty()) {
+                item {
+                    Empty("No playlists yet. Add a track to a new one from its menu, or bring the desktop's over with sync.")
+                }
+            }
             items(lists, key = { it.id }) { p ->
                 val count = if (p.count == 1u) "1 track" else "${p.count} tracks"
                 ListRow(

@@ -103,6 +103,9 @@ pub struct TrackRow {
     pub quality: Quality,
     /// Mastered with pre-emphasis (tagged `PREEMPHASIS=1`).
     pub preemphasis: bool,
+    /// The WORK and MOVEMENT tags, as read.
+    pub work: Option<String>,
+    pub movement: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -290,7 +293,7 @@ impl Library {
 
         let mut stmt = self.conn.prepare_cached(
             "SELECT id, path, disc, track, title, artist_display, composer_display, duration_ms,
-                    codec, lossless, sample_rate, bit_depth, preemphasis
+                    codec, lossless, sample_rate, bit_depth, preemphasis, work, movement
                FROM tracks WHERE variant_id = ?1
               ORDER BY COALESCE(disc, 1), track IS NULL, track, path",
         )?;
@@ -313,6 +316,8 @@ impl Library {
                             bit_depth: r.get(11)?,
                         },
                         preemphasis: r.get(12)?,
+                        work: r.get(13)?,
+                        movement: r.get(14)?,
                     })
                 })?
                 .collect::<rusqlite::Result<_>>()?;

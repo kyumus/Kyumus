@@ -28,6 +28,7 @@ import uniffi.kyumus_ffi.Playlist
 import uniffi.kyumus_ffi.PlaylistDetail
 import uniffi.kyumus_ffi.ScanProgress
 import uniffi.kyumus_ffi.SearchHit
+import uniffi.kyumus_ffi.Track
 import java.io.File
 
 /** The navigation bar's (or rail's) destinations. */
@@ -129,6 +130,10 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     var playlists by mutableStateOf<List<Playlist>?>(null)
         private set
 
+    /** The favourite tracks' IDs, most recent first. */
+    var favourites by mutableStateOf(emptyList<Long>())
+        private set
+
     var query by mutableStateOf("")
         private set
     var hits by mutableStateOf(emptyList<SearchHit>())
@@ -162,6 +167,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     /** Reloads what has been shown, after a scan. */
     private suspend fun reload() {
         loadAlbums()
+        favourites = io { library.favouriteIds() }
         categories.keys.toList().forEach { loadShelf(it) }
         if (allTracks != null) allTracks = io { library.tracks() }
         if (playlists != null) playlists = io { library.playlists() }
@@ -299,6 +305,56 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { io { library.playlist(id) }?.let { push(Page.PlaylistPage(it)) } }
     }
 
+    /** The favourites, opened as a playlist. */
+    fun openFavourites() {
+        viewModelScope.launch { push(Page.PlaylistPage(favouritesDetail())) }
+    }
+
+    private suspend fun favouritesDetail(): PlaylistDetail {
+        val tracks = io { library.playable(favourites) }
+        return PlaylistDetail(FAVOURITES, "Favourites", false, tracks, 0u)
+    }
+
+    fun isFavourite(t: Track) = t.id in favourites
+
+    /** Marks [t] a favourite, or not; returns whether it now is one. */
+    fun toggleFavourite(t: Track): Boolean {
+        val now = !isFavourite(t)
+        favourites = if (now) listOf(t.id) + favourites else favourites - t.id
+        viewModelScope.launch {
+            io { library.setFavourite(t.path, now) }
+            refreshPlaylistPage(FAVOURITES)
+        }
+        return now
+    }
+
+    /** The playlists a track can be added to: not smart ones. */
+    suspend fun editablePlaylists(): List<Playlist> =
+        (playlists ?: io { library.playlists() }.also { playlists = it }).filterNot { it.smart }
+
+    /** Adds [t] to the playlist [id]. */
+    suspend fun addToPlaylist(id: Long, t: Track) {
+        io { library.addToPlaylist(id, listOf(t.id)) }
+        playlists = io { library.playlists() }
+        refreshPlaylistPage(id)
+    }
+
+    /** Makes a playlist called [name] holding [t]. */
+    suspend fun newPlaylist(name: String, t: Track) {
+        val id = io { library.createPlaylist(name) }
+        addToPlaylist(id, t)
+    }
+
+    /** Brings an open page for playlist [id] up to date. */
+    private suspend fun refreshPlaylistPage(id: Long) {
+        val key = "playlist-$id"
+        if (stacks.values.none { s -> s.any { it.key == key } }) return
+        val fresh = if (id == FAVOURITES) favouritesDetail() else io { library.playlist(id) } ?: return
+        for ((d, s) in stacks.toList()) {
+            stacks[d] = s.map { if (it.key == key) Page.PlaylistPage(fresh) else it }
+        }
+    }
+
     /** Up to [count] tracks of the Tracks list from [start], ready to play. */
     suspend fun playableFrom(start: Int, count: Int = 200): List<PlayableTrack> {
         val ids = tracks.orEmpty().drop(start).take(count).map { it.id }
@@ -323,6 +379,11 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
             }
             searched = q
         }
+    }
+
+    private companion object {
+        /** The favourites' page key; no playlist has a negative ID. */
+        const val FAVOURITES = -1L
     }
 
     private suspend fun <T> io(f: () -> T): T = withContext(Dispatchers.IO) { f() }
