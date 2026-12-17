@@ -92,7 +92,7 @@ internal fun Explanation(text: String) {
 
 /** A switch row: the whole row toggles. */
 @Composable
-private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth()
             .toggleable(checked, role = Role.Switch, onValueChange = onChange)

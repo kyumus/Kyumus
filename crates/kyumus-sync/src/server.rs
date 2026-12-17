@@ -395,7 +395,10 @@ fn wait<S: Read + Write>(
         phone: phone.clone(),
         waiting: true,
     });
-    let r = (|| {
+    // Until something changes. A phone that goes away while waiting
+    // (Kyumus closed, out of range) hasn't failed anything: its ping fails,
+    // and that's all.
+    let _ = (|| {
         let mut phones = s.phones.lock().unwrap_or_else(|e| e.into_inner());
         loop {
             if s.stop.load(Ordering::SeqCst) {
@@ -422,5 +425,5 @@ fn wait<S: Read + Write>(
         phone: phone.clone(),
         waiting: false,
     });
-    r
+    Ok(())
 }

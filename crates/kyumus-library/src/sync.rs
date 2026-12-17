@@ -105,6 +105,26 @@ pub struct SyncFile {
     pub copies: Copies,
 }
 
+/// A file sent with the music: an album's cover or a track's lyrics.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncExtra {
+    pub sync_id: String,
+    pub source: PathBuf,
+    pub size: u64,
+    pub mtime: i64,
+    /// Cached, when the file is as it was when hashed.
+    pub hash: Option<String>,
+}
+
+/// What goes with a sent track.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SyncExtras {
+    /// Its folder's image (`cover.jpg`, `folder.png`…), if it has one.
+    pub cover: Option<SyncExtra>,
+    /// The `.lrc` file beside it.
+    pub lyrics: Option<SyncExtra>,
+}
+
 /// A copy made for sending, as cached.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyncCopy {
@@ -509,6 +529,52 @@ impl Library {
             params![sync_id, kind],
         )?;
         Ok(())
+    }
+
+    /// The cover and lyrics files that go with `file`, each with a sync
+    /// ID of its own.
+    pub fn sync_extras(&self, file: &SyncFile) -> Result<SyncExtras> {
+        let cover = file
+            .source
+            .parent()
+            .and_then(kyumus_art::folder_image)
+            .map(|p| self.sync_extra(p))
+            .transpose()?
+            .flatten();
+        let lyrics = crate::lyrics::sidecar(&file.source)
+            .map(|p| self.sync_extra(p))
+            .transpose()?
+            .flatten();
+        Ok(SyncExtras { cover, lyrics })
+    }
+
+    fn sync_extra(&self, path: PathBuf) -> Result<Option<SyncExtra>> {
+        let Ok(meta) = std::fs::metadata(&path) else {
+            return Ok(None);
+        };
+        let mtime = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_secs() as i64);
+        let size = meta.len();
+        let sync_id = self.sync_id_for(&path)?;
+        let hash: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT hash FROM sync_files WHERE sync_id = ?1 AND size = ?2 AND mtime = ?3",
+                params![sync_id, size as i64, mtime],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
+        Ok(Some(SyncExtra {
+            sync_id,
+            source: path,
+            size,
+            mtime,
+            hash,
+        }))
     }
 
     /// Caches a file's hash, for its size and time.

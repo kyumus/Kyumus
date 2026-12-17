@@ -89,6 +89,7 @@ fn smaller_copies_replace_the_originals() {
     let two = music.join("Artist/Album/02.wav");
     track(&one, "Album", "Artist", "One", "1");
     track(&two, "Album", "Artist", "Two", "2");
+    fs::write(music.join("Artist/Album/01.lrc"), "[00:01.00]One").unwrap();
     let mut desk = Library::open(
         &tmp.path().join("desktop/l.db"),
         &tmp.path().join("desktop/c"),
@@ -125,6 +126,7 @@ fn smaller_copies_replace_the_originals() {
         .unwrap();
     sync(&desk, &copies, &mut ph, &folder);
     assert!(at("01.wav").exists() && at("02.wav").exists());
+    assert!(at("01.lrc").exists());
     assert_eq!(copies.left(), 2);
 
     // Made: the copies replace them.
@@ -134,7 +136,7 @@ fn smaller_copies_replace_the_originals() {
     assert!(!at("01.wav").exists() && !at("02.wav").exists());
     let got = fs::read_to_string(at("01.opus")).unwrap();
     assert!(got.starts_with("Opus { kbps: 160 } of "), "{got}");
-    assert!(at("02.opus").exists());
+    assert!(at("02.opus").exists() && at("01.lrc").exists());
     assert_eq!(fs::read_dir(&cache).unwrap().count(), 2);
 
     // An album of its own setting wins over the phone's.

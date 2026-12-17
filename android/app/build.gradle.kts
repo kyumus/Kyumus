@@ -104,4 +104,6 @@ dependencies {
     implementation("net.java.dev.jna:jna:5.19.1@aar")
     // Scanning the desktop's pairing code; no Google Play services needed.
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    // Syncing with the computer now and then while Kyumus is closed.
+    implementation("androidx.work:work-runtime-ktx:2.11.0")
 }

@@ -46,6 +46,7 @@ internal fun ComputerSection(model: io.github.kyumus.LibraryModel) {
     val computer by syncer.computer.collectAsState()
     val status by syncer.status.collectAsState()
     val lastSynced by syncer.lastSynced.collectAsState()
+    val background by syncer.background.collectAsState()
     var notACode by remember { mutableStateOf(false) }
     var forgetting by remember { mutableStateOf(false) }
 
@@ -123,6 +124,14 @@ internal fun ComputerSection(model: io.github.kyumus.LibraryModel) {
             ) { Text("Sync Now") }
             TextButton(onClick = { forgetting = true }) { Text("Forget") }
         }
+        SwitchRow("Sync in the background", background) { syncer.setBackground(it) }
+        Explanation(
+            if (background) {
+                "While music plays, music sent arrives within moments. Otherwise, Kyumus syncs every so often on Wi-Fi."
+            } else {
+                "Kyumus syncs only while it's open."
+            },
+        )
         Explanation("Music from ${c.name} goes in ${syncer.folder.path.substringAfterLast("/0/")}.")
     }
 

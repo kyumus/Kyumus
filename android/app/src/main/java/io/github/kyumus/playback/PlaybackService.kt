@@ -165,6 +165,8 @@ class PlaybackService : MediaSessionService() {
             .build()
         audio.registerAudioDeviceCallback(devices, Handler(Looper.getMainLooper()))
         refreshDevice()
+        // Kyumus stays running while it plays: sync meanwhile.
+        (application as io.github.kyumus.KyumusApp).syncer.playing(true)
     }
 
     override fun onGetSession(controller: MediaSession.ControllerInfo) = session
@@ -176,6 +178,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        (application as io.github.kyumus.KyumusApp).syncer.playing(false)
         main.removeCallbacks(keepPlace)
         main.removeCallbacks(countPlays)
         plays.close()

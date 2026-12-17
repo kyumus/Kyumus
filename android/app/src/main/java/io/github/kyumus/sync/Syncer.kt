@@ -8,10 +8,13 @@ import android.os.Build
 import android.os.Environment
 import android.os.StatFs
 import android.provider.Settings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +24,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import uniffi.kyumus_ffi.KyumusException
 import uniffi.kyumus_ffi.MusicLibrary
 import uniffi.kyumus_ffi.PairedComputer
@@ -43,9 +48,11 @@ sealed interface SyncStatus {
 }
 
 /**
- * Syncs with the paired computer while Kyumus is open: a sync, then a wait
- * on the same connection until the computer has more, then again. Music
- * arrives in Music/Kyumus; [arrived] says when to rescan.
+ * Syncs with the paired computer while Kyumus is open, or (with [background]
+ * on) while music plays: a sync, then a wait on the same connection until
+ * the computer has more, then again. Otherwise, with [background] on,
+ * [SyncWorker] syncs once every so often on Wi-Fi. Music arrives in
+ * Music/Kyumus; [arrived] says when to rescan.
  */
 class Syncer(private val context: Context, private val library: () -> MusicLibrary) {
     /** Where music from the computer goes. */
@@ -67,15 +74,35 @@ class Syncer(private val context: Context, private val library: () -> MusicLibra
     private val _arrived = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val arrived: SharedFlow<Unit> = _arrived
 
-    private val _lastSynced = MutableStateFlow(0L)
+    private val prefs = context.getSharedPreferences("sync", Context.MODE_PRIVATE)
+
+    private val _lastSynced = MutableStateFlow(prefs.getLong("last-synced", 0L))
     val lastSynced: StateFlow<Long> = _lastSynced
+
+    /** Whether to sync while music plays, and now and then on Wi-Fi. */
+    private val _background = MutableStateFlow(prefs.getBoolean("background", true))
+    val background: StateFlow<Boolean> = _background
+
+    /** One sync at a time: the live loop's or [syncOnce]'s. */
+    private val syncing = Mutex()
 
     init {
         scope.launch {
             _computer.value = sync.computer()
-            if (_computer.value == null) _status.value = SyncStatus.NotPaired else if (wanted) start()
+            if (_computer.value == null) _status.value = SyncStatus.NotPaired else if (wanted()) start()
+            schedule()
         }
     }
+
+    fun setBackground(on: Boolean) {
+        prefs.edit().putBoolean("background", on).apply()
+        _background.value = on
+        schedule()
+        if (!on) hold(PLAYING, false)
+    }
+
+    private fun schedule() =
+        SyncWorker.schedule(context, _background.value && _computer.value != null)
 
     private fun deviceName(): String =
         Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() }
@@ -92,6 +119,7 @@ class Syncer(private val context: Context, private val library: () -> MusicLibra
                 val c = withMulticast { sync.pair(code) }
                 _computer.value = c
                 _status.value = SyncStatus.Idle
+                schedule()
                 start()
             } catch (e: KyumusException) {
                 _status.value = SyncStatus.Failed(e.message ?: "Pairing failed")
@@ -105,15 +133,69 @@ class Syncer(private val context: Context, private val library: () -> MusicLibra
             sync.forget()
             _computer.value = null
             _status.value = SyncStatus.NotPaired
+            schedule()
         }
     }
 
-    /** Whether Kyumus is on screen (and so syncing). */
-    @Volatile private var wanted = false
+    /** What keeps the live loop going: Kyumus on screen, music playing. */
+    private val holders = mutableSetOf<String>()
 
-    fun foreground(on: Boolean) {
-        wanted = on
-        if (on) start() else stop()
+    private fun wanted() = synchronized(holders) { holders.isNotEmpty() }
+
+    private fun hold(who: String, on: Boolean) {
+        val any = synchronized(holders) {
+            if (on) holders.add(who) else holders.remove(who)
+            holders.isNotEmpty()
+        }
+        if (any) start() else stop()
+    }
+
+    /** Kyumus is on screen, or not. */
+    fun foreground(on: Boolean) = hold(SCREEN, on)
+
+    /** The playback service runs, or not: with [background] on, sync meanwhile. */
+    fun playing(on: Boolean) = hold(PLAYING, on && _background.value)
+
+    /**
+     * One sync, from [SyncWorker], unless the live loop is running. Breaking
+     * it off (the worker stopped) breaks the connection; what arrived stays,
+     * and a part-received file resumes next time.
+     */
+    suspend fun syncOnce() {
+        if (_computer.value == null) _computer.value = sync.computer()
+        if (loop?.isActive == true || _computer.value == null ||
+            !Environment.isExternalStorageManager() || !onLocalNetwork()
+        ) {
+            return
+        }
+        syncing.withLock {
+            try {
+                coroutineScope {
+                    val job = async(Dispatchers.IO) { withMulticast { syncBlocking() } }
+                    try {
+                        job.await()
+                    } catch (e: CancellationException) {
+                        sync.cancel()
+                        throw e
+                    }
+                }
+                if (_status.value !is SyncStatus.Failed) _status.value = SyncStatus.Idle
+            } catch (e: KyumusException) {
+                _status.value = SyncStatus.Failed(e.message ?: "Sync failed")
+            } finally {
+                // No wait: the connection goes.
+                sync.cancel()
+            }
+        }
+    }
+
+    /** A sync, noting when it ended and whether music came or went. */
+    private fun syncBlocking() {
+        val result = sync.sync(library(), StatFs(folder.parentFile!!.path).availableBytes.toULong(), Listener())
+        val now = System.currentTimeMillis()
+        _lastSynced.value = now
+        prefs.edit().putLong("last-synced", now).apply()
+        if (result.added > 0u || result.removed > 0u) _arrived.tryEmit(Unit)
     }
 
     /** While Kyumus is on screen: sync, and keep listening for more. */
@@ -161,11 +243,7 @@ class Syncer(private val context: Context, private val library: () -> MusicLibra
             }
             _status.value = SyncStatus.Connecting
             try {
-                val result = withMulticast {
-                    sync.sync(library(), StatFs(folder.parentFile!!.path).availableBytes.toULong(), Listener())
-                }
-                _lastSynced.value = System.currentTimeMillis()
-                if (result.added > 0u || result.removed > 0u) _arrived.tryEmit(Unit)
+                syncing.withLock { withMulticast { syncBlocking() } }
                 pause = 15_000L
                 _status.value = SyncStatus.UpToDate
                 // Until the computer has more (true), or the connection ends.
@@ -182,6 +260,11 @@ class Syncer(private val context: Context, private val library: () -> MusicLibra
                 pause = (pause * 2).coerceAtMost(120_000L)
             }
         }
+    }
+
+    private companion object {
+        const val SCREEN = "screen"
+        const val PLAYING = "playing"
     }
 
     private inner class Listener : SyncListener {

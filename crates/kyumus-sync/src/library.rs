@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use kyumus_library::{Library, SyncPlaylist};
+use kyumus_library::{Library, SyncExtra, SyncPlaylist};
 
 use crate::copies::{Copy, CopyMaker, Target};
 use crate::folder::{Folder, hash_file};
@@ -91,6 +91,39 @@ impl LibraryDesktop {
         self
     }
 
+    /// Adds a cover or lyrics file at `path`, unless something is there.
+    fn extra(
+        &mut self,
+        e: SyncExtra,
+        path: String,
+        taken: &mut HashSet<String>,
+        out: &mut Vec<SendFile>,
+    ) -> Result<()> {
+        if out.iter().any(|w| w.sync_id == e.sync_id) || !taken.insert(path.to_lowercase()) {
+            return Ok(());
+        }
+        let hash = match e.hash {
+            Some(h) => h,
+            None => {
+                let Ok(h) = hash_file(&e.source) else {
+                    return Ok(());
+                };
+                self.lock()
+                    .set_sync_hash(&e.sync_id, e.size, e.mtime, &h)
+                    .map_err(lib_err)?;
+                h
+            }
+        };
+        self.sources.insert(e.sync_id.clone(), e.source);
+        out.push(SendFile {
+            sync_id: e.sync_id,
+            path,
+            size: e.size,
+            hash,
+        });
+        Ok(())
+    }
+
     /// Calls `f` as a sync goes.
     pub fn on_progress(mut self, f: impl FnMut(&DeviceId, &Progress) + Send + 'static) -> Self {
         self.progress = Some(Box::new(f));
@@ -123,12 +156,20 @@ impl Desktop for LibraryDesktop {
         let mut out = Vec::with_capacity(files.len());
         self.sources.clear();
         self.making.clear();
+        // Album folders on the phone that have their cover.
+        let mut covered = HashSet::new();
         for f in files {
+            let extras = self.lock().sync_extras(&f).map_err(lib_err)?;
             let made = match (Target::for_file(&f), &self.copies) {
                 (Some(t), Some(c)) => match c.get(&f, t) {
                     Copy::Ready(path, copy) => Some((t, path, copy)),
                     Copy::Making => {
+                        // It, and what goes with it, stay as they are.
                         self.making.push(f.sync_id.clone());
+                        self.making
+                            .extend(extras.lyrics.into_iter().map(|e| e.sync_id));
+                        self.making
+                            .extend(extras.cover.into_iter().map(|e| e.sync_id));
                         continue;
                     }
                     Copy::Failed => None,
@@ -163,12 +204,30 @@ impl Desktop for LibraryDesktop {
                 path = renamed(&f.album_artist, &f.album, &file_name, n);
                 n += 1;
             }
+            let dir = path.rsplit_once('/').map_or("", |(d, _)| d).to_owned();
+            let stem = path
+                .rsplit_once('.')
+                .map_or(path.as_str(), |(s, _)| s)
+                .to_owned();
             out.push(SendFile {
                 sync_id: f.sync_id,
                 path,
                 size,
                 hash,
             });
+            if let Some(l) = extras.lyrics {
+                self.extra(l, format!("{stem}.lrc"), &mut taken, &mut out)?;
+            }
+            if let Some(c) = extras.cover
+                && covered.insert(dir.to_lowercase())
+            {
+                let ext = c
+                    .source
+                    .extension()
+                    .map(|e| e.to_string_lossy().to_lowercase())
+                    .unwrap_or_else(|| "jpg".into());
+                self.extra(c, format!("{dir}/cover.{ext}"), &mut taken, &mut out)?;
+            }
         }
         Ok(out)
     }

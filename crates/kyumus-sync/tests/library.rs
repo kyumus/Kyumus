@@ -1,6 +1,7 @@
 //! Library to library: a desktop library sends an album and a playlist to
 //! a phone's, plays and a favourite come back, a playlist made on the
 //! phone comes across, and unsending an album takes it off the phone.
+//! Covers and lyrics files go with the music.
 
 #![cfg(feature = "library")]
 
@@ -61,6 +62,8 @@ fn library_to_library() {
     track(&one, "Album", "Artist", "One", "1");
     track(&two, "Album", "Artist", "Two", "2");
     track(&other, "Thing", "Other", "Else", "3");
+    fs::write(music.join("Artist/Album/Folder.JPG"), b"a cover").unwrap();
+    fs::write(music.join("Artist/Album/01.lrc"), "[00:01.00]One").unwrap();
 
     let mut desk = Library::open(
         &tmp.path().join("desktop/l.db"),
@@ -100,6 +103,11 @@ fn library_to_library() {
         assert!(p.exists(), "{p:?}");
     }
     assert_eq!(fs::read(&p_two).unwrap(), fs::read(&two).unwrap());
+    let p_cover = folder.join("Artist/Album/cover.jpg");
+    let p_lyrics = folder.join("Artist/Album/01.lrc");
+    assert_eq!(fs::read(&p_cover).unwrap(), b"a cover");
+    assert_eq!(fs::read_to_string(&p_lyrics).unwrap(), "[00:01.00]One");
+    assert!(!folder.join("Other/Thing/cover.jpg").exists());
     let ph_mix = playlist_named(&phone, "Mix").expect("the playlist arrived");
     assert_eq!(
         phone.playlist_paths(ph_mix).unwrap(),
@@ -152,8 +160,9 @@ fn library_to_library() {
         d.set_playlist_paths(bus, &[]).unwrap();
     }
     sync(&desk, &mut phone, &folder, &phone_music);
-    assert!(!p_one.exists(), "unsent");
+    assert!(!p_one.exists() && !p_lyrics.exists(), "unsent");
     assert!(p_two.exists() && p_other.exists());
+    assert!(p_cover.exists(), "track two is still there");
     let ph_bus = playlist_named(&phone, "On the bus").unwrap();
     assert!(phone.playlist_paths(ph_bus).unwrap().is_empty());
 }

@@ -2,7 +2,7 @@
 
 How the Kyumus desktop and a phone sync, as built in `crates/kyumus-sync`. The plan this follows is in [v2-plan.md](v2-plan.md#sync-design); the code's module docs give the detail.
 
-Status: the protocol, pairing, manifest, merge rules and the phone's folder are built and tested end to end (`cargo test -p kyumus-sync --features library`, no phone needed). With the `library` feature, both ends run over the Kyumus library: the desktop's sync entries, sync IDs and per-phone playlist base (schema V10), and the phone's outbox of plays and favourites. The desktop's server (feature `server`) and its screens are built: pairing in Preferences → Phones, "Keep on <phone>" in album and playlist menus, and the Phone page. The phone's side is in `kyumus-ffi` (`PhoneSync`), with Settings → Computer in the app. A phone pairs by scanning the code in Kyumus, or with its camera app, which opens the `kyumus://pair` link in Kyumus (it asks first). While Kyumus is open on Wi-Fi it syncs, then waits on the connection; a play or favourite syncs again half a minute later. `cargo run -p kyumus-sync --features server --example serve -- DATA_DIR MUSIC` serves a phone without the desktop app.
+Status: the protocol, pairing, manifest, merge rules and the phone's folder are built and tested end to end (`cargo test -p kyumus-sync --features library`, no phone needed). With the `library` feature, both ends run over the Kyumus library: the desktop's sync entries, sync IDs and per-phone playlist base (schema V10), and the phone's outbox of plays and favourites. The desktop's server (feature `server`) and its screens are built: pairing in Preferences → Phones, "Keep on <phone>" in album, track and playlist menus, and the Phone page with each phone's copies setting. The phone's side is in `kyumus-ffi` (`PhoneSync`), with Settings → Computer in the app. A phone pairs by scanning the code in Kyumus, or with its camera app, which opens the `kyumus://pair` link in Kyumus (it asks first). While Kyumus is open on Wi-Fi it syncs, then waits on the connection; a play or favourite syncs again half a minute later. With "Sync in the background" on (the default) it does the same while music plays, and otherwise syncs once every 15 minutes or so on Wi-Fi (WorkManager, with the battery not low). `cargo run -p kyumus-sync --features server --example serve -- DATA_DIR MUSIC` serves a phone without the desktop app.
 
 ## Who is who
 
@@ -70,6 +70,11 @@ If the connection breaks anywhere, the next sync carries on:
 - A file whose contents changed is sent again.
 - A missing file is sent.
 - A file that changed after it was listed fails its hash check on arrival and is sent next time.
+
+**Covers and lyrics** go with the music. Each has a sync ID of its own, so they follow the same rules as the music.
+- An album folder's image (`cover.*`, `folder.*`, `front.*`…) goes as `cover.<ext>` in the album's folder on the phone. The phone's library finds it as it would on the desktop.
+- A track's `.lrc` file goes beside it, named after the phone's copy of the track (so `01.lrc` stays beside `01.opus`).
+- Lyrics found on LRCLIB are not sent: the phone looks them up itself.
 
 **Smaller copies** follow a setting per phone, which an album, track or playlist sent can override:
 - *As they are*: every file is sent unchanged.
