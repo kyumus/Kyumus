@@ -1960,6 +1960,7 @@ dependencies = [
  "gstreamer-app",
  "gstreamer-audio",
  "kyumus-dsp",
+ "lofty",
  "rayon",
  "serde",
  "tempfile",

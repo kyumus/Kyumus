@@ -43,7 +43,9 @@ pub use query::{
     VariantDetail,
 };
 pub use scan::{Phase, Progress, ScanReport};
-pub use sync::{OutboxEvent, SyncEntry, SyncFile, SyncItem, SyncPhone, SyncPlaylist};
+pub use sync::{
+    Copies, OutboxEvent, SyncCopy, SyncEntry, SyncFile, SyncItem, SyncPhone, SyncPlaylist,
+};
 pub use tags::{ScannedTrack, StreamInfo, read_path};
 pub use user_tags::{TagSummary, UserTag};
 pub use watch::Watcher;

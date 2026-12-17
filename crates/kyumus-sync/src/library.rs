@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use kyumus_library::{Library, SyncPlaylist};
 
+use crate::copies::{Copy, CopyMaker, Target};
 use crate::folder::{Folder, hash_file};
 use crate::merge::Merged;
 use crate::paths;
@@ -21,6 +22,21 @@ use crate::{DeviceId, Error, Result};
 /// Told how a sync goes, with the phone it's for.
 type DesktopProgress = Box<dyn FnMut(&DeviceId, &Progress) + Send>;
 type PhoneProgress<'a> = Box<dyn FnMut(&Progress) + 'a>;
+
+/// `<album artist>/<album>/<stem> (n).<ext>`, for a second file that
+/// would land in one place.
+fn renamed(album_artist: &str, album: &str, file_name: &str, n: u32) -> String {
+    let name = Path::new(file_name);
+    let stem = name
+        .file_stem()
+        .map(|s| s.to_string_lossy())
+        .unwrap_or_default();
+    let ext = name
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    paths::phone_path(&[album_artist, album, &format!("{stem} ({n}){ext}")])
+}
 
 fn lib_err(e: kyumus_library::Error) -> Error {
     Error::Protocol(format!("library: {e}"))
@@ -48,6 +64,12 @@ pub struct LibraryDesktop {
     lib: Arc<Mutex<Library>>,
     name: String,
     progress: Option<DesktopProgress>,
+    copies: Option<Arc<CopyMaker>>,
+    /// What each wanted file is sent from, when it isn't the library's
+    /// file (a copy).
+    sources: HashMap<String, PathBuf>,
+    /// Files whose copies are being made.
+    making: Vec<String>,
 }
 
 impl LibraryDesktop {
@@ -56,7 +78,17 @@ impl LibraryDesktop {
             lib,
             name: name.to_owned(),
             progress: None,
+            copies: None,
+            sources: HashMap::new(),
+            making: Vec::new(),
         }
+    }
+
+    /// Makes smaller copies where a phone's setting asks, with `copies`;
+    /// without, files go as they are.
+    pub fn with_copies(mut self, copies: Option<Arc<CopyMaker>>) -> Self {
+        self.copies = copies;
+        self
     }
 
     /// Calls `f` as a sync goes.
@@ -82,50 +114,73 @@ impl Desktop for LibraryDesktop {
     /// Each file at `<album artist>/<album>/<file name>`; two that would
     /// land in one place get " (2)", " (3)"… before the extension. Hashes
     /// are made for files new or changed since last time (this reads them).
+    /// Where the phone's setting asks for smaller copies, the copy is sent,
+    /// named for its format; one still being made is left out for now
+    /// (see [`Desktop::making`]).
     fn wanted(&mut self, phone: &DeviceId) -> Result<Vec<SendFile>> {
         let files = self.lock().sync_files(phone.as_str()).map_err(lib_err)?;
         let mut taken = HashSet::new();
         let mut out = Vec::with_capacity(files.len());
+        self.sources.clear();
+        self.making.clear();
         for f in files {
-            let hash = match f.hash {
-                Some(h) => h,
+            let made = match (Target::for_file(&f), &self.copies) {
+                (Some(t), Some(c)) => match c.get(&f, t) {
+                    Copy::Ready(path, copy) => Some((t, path, copy)),
+                    Copy::Making => {
+                        self.making.push(f.sync_id.clone());
+                        continue;
+                    }
+                    Copy::Failed => None,
+                },
+                _ => None,
+            };
+            let (file_name, size, hash) = match made {
+                Some((t, path, copy)) => {
+                    self.sources.insert(f.sync_id.clone(), path);
+                    let name = Path::new(&f.file_name).with_extension(t.extension());
+                    (name.to_string_lossy().into_owned(), copy.size, copy.hash)
+                }
                 None => {
-                    let Ok(h) = hash_file(&f.source) else {
-                        continue; // Unreadable now: left out this time.
+                    let hash = match f.hash {
+                        Some(h) => h,
+                        None => {
+                            let Ok(h) = hash_file(&f.source) else {
+                                continue; // Unreadable now: left out this time.
+                            };
+                            self.lock()
+                                .set_sync_hash(&f.sync_id, f.size, f.mtime, &h)
+                                .map_err(lib_err)?;
+                            h
+                        }
                     };
-                    self.lock()
-                        .set_sync_hash(&f.sync_id, f.size, f.mtime, &h)
-                        .map_err(lib_err)?;
-                    h
+                    (f.file_name, f.size, hash)
                 }
             };
-            let mut path = paths::phone_path(&[&f.album_artist, &f.album, &f.file_name]);
+            let mut path = paths::phone_path(&[&f.album_artist, &f.album, &file_name]);
             let mut n = 2;
             while !taken.insert(path.to_lowercase()) {
-                let name = Path::new(&f.file_name);
-                let stem = name
-                    .file_stem()
-                    .map(|s| s.to_string_lossy())
-                    .unwrap_or_default();
-                let ext = name
-                    .extension()
-                    .map(|e| format!(".{}", e.to_string_lossy()))
-                    .unwrap_or_default();
-                path =
-                    paths::phone_path(&[&f.album_artist, &f.album, &format!("{stem} ({n}){ext}")]);
+                path = renamed(&f.album_artist, &f.album, &file_name, n);
                 n += 1;
             }
             out.push(SendFile {
                 sync_id: f.sync_id,
                 path,
-                size: f.size,
+                size,
                 hash,
             });
         }
         Ok(out)
     }
 
+    fn making(&mut self, _: &DeviceId) -> Vec<String> {
+        self.making.clone()
+    }
+
     fn open(&mut self, _: &DeviceId, sync_id: &str) -> Result<Box<dyn ReadSeek>> {
+        if let Some(p) = self.sources.get(sync_id) {
+            return Ok(Box::new(std::fs::File::open(p)?));
+        }
         let path = self
             .lock()
             .path_for_sync_id(sync_id)

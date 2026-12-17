@@ -28,6 +28,41 @@ pub struct SyncPhone {
     pub name: String,
     pub paired_at: i64,
     pub last_sync_at: Option<i64>,
+    /// How its copies are made, unless an entry says otherwise.
+    pub copies: Copies,
+}
+
+/// How the files sent to a phone are made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Copies {
+    /// The files as they are.
+    #[default]
+    Original,
+    /// Hi-res made CD quality: 16-bit FLAC at 44.1 or 48 kHz.
+    CdQuality,
+    /// Lossless made Opus; lossy files as they are.
+    Smaller,
+}
+
+impl Copies {
+    pub const ALL: [Copies; 3] = [Copies::Original, Copies::CdQuality, Copies::Smaller];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Copies::Original => "original",
+            Copies::CdQuality => "cd",
+            Copies::Smaller => "small",
+        }
+    }
+
+    /// Unknown values read as [`Copies::Original`].
+    pub fn parse(s: &str) -> Copies {
+        match s {
+            "cd" => Copies::CdQuality,
+            "small" => Copies::Smaller,
+            _ => Copies::Original,
+        }
+    }
 }
 
 /// Something sent to a phone.
@@ -45,6 +80,8 @@ pub struct SyncEntry {
     pub item: SyncItem,
     pub title: String,
     pub added_at: i64,
+    /// Its own copies setting; `None` follows the phone's.
+    pub copies: Option<Copies>,
 }
 
 /// A file a phone should have.
@@ -60,6 +97,19 @@ pub struct SyncFile {
     pub mtime: i64,
     /// Cached, when the file is as it was when hashed.
     pub hash: Option<String>,
+    pub codec: String,
+    pub lossless: bool,
+    pub sample_rate: Option<u32>,
+    pub bit_depth: Option<u32>,
+    /// How it is to be sent: its entry's setting, or the phone's.
+    pub copies: Copies,
+}
+
+/// A copy made for sending, as cached.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncCopy {
+    pub size: u64,
+    pub hash: String,
 }
 
 /// A playlist as sync sees it: entries are file sync IDs.
@@ -98,7 +148,7 @@ impl Library {
 
     pub fn phones(&self) -> Result<Vec<SyncPhone>> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT id, name, paired_at, last_sync_at FROM sync_phones ORDER BY paired_at",
+            "SELECT id, name, paired_at, last_sync_at, copies FROM sync_phones ORDER BY paired_at",
         )?;
         let rows = stmt.query_map([], |r| {
             Ok(SyncPhone {
@@ -106,6 +156,7 @@ impl Library {
                 name: r.get(1)?,
                 paired_at: r.get(2)?,
                 last_sync_at: r.get(3)?,
+                copies: Copies::parse(&r.get::<_, String>(4)?),
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -126,6 +177,28 @@ impl Library {
         self.conn
             .execute("DELETE FROM sync_phones WHERE id = ?1", [phone])?;
         Ok(())
+    }
+
+    /// How `phone`'s copies are made, for entries without their own.
+    pub fn set_phone_copies(&self, phone: &str, copies: Copies) -> Result<()> {
+        self.conn.execute(
+            "UPDATE sync_phones SET copies = ?2 WHERE id = ?1",
+            params![phone, copies.as_str()],
+        )?;
+        Ok(())
+    }
+
+    fn phone_copies(&self, phone: &str) -> Result<Copies> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT copies FROM sync_phones WHERE id = ?1",
+                [phone],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()?
+            .map(|c| Copies::parse(&c))
+            .unwrap_or_default())
     }
 
     pub fn mark_synced(&self, phone: &str) -> Result<()> {
@@ -173,6 +246,22 @@ impl Library {
         Ok(())
     }
 
+    /// Gives an entry its own copies setting, or (`None`) the phone's.
+    pub fn set_entry_copies(
+        &self,
+        phone: &str,
+        item: &SyncItem,
+        copies: Option<Copies>,
+    ) -> Result<()> {
+        if let Some((kind, r)) = self.entry_key(item)? {
+            self.conn.execute(
+                "UPDATE sync_entries SET copies = ?4 WHERE phone_id = ?1 AND kind = ?2 AND ref = ?3",
+                params![phone, kind, r, copies.map(Copies::as_str)],
+            )?;
+        }
+        Ok(())
+    }
+
     pub fn is_sent(&self, phone: &str, item: &SyncItem) -> Result<bool> {
         let Some((kind, r)) = self.entry_key(item)? else {
             return Ok(false);
@@ -196,7 +285,7 @@ impl Library {
             "SELECT e.kind, e.added_at,
                     a.id, a.title || ' · ' || a.artist_display,
                     t.path, t.title,
-                    p.id, p.name
+                    p.id, p.name, e.copies
                FROM sync_entries e
                LEFT JOIN albums a ON e.kind = 'album' AND a.key = e.ref
                LEFT JOIN tracks t ON e.kind = 'track' AND t.path = e.ref
@@ -218,11 +307,13 @@ impl Library {
                     .get::<_, Option<i64>>(6)?
                     .map(|id| (SyncItem::Playlist(id), r.get(7))),
             };
+            let copies: Option<String> = r.get(8)?;
             Ok(match entry {
                 Some((item, title)) => Some(SyncEntry {
                     item,
                     title: title?,
                     added_at,
+                    copies: copies.as_deref().map(Copies::parse),
                 }),
                 None => None,
             })
@@ -274,8 +365,11 @@ impl Library {
 
     /// The files `phone` should have, each once, in a steady order.
     pub fn sync_files(&self, phone: &str) -> Result<Vec<SyncFile>> {
-        let mut ids: Vec<i64> = Vec::new();
+        let default = self.phone_copies(phone)?;
+        // Each with its entry's setting; a file in two takes the newer's.
+        let mut ids: Vec<(i64, Copies)> = Vec::new();
         for e in self.sync_entries(phone)? {
+            let copies = e.copies.unwrap_or(default);
             match e.item {
                 SyncItem::Album(id) => {
                     let mut stmt = self.conn.prepare_cached(
@@ -285,30 +379,46 @@ impl Library {
                     let v = stmt
                         .query_map([id], |r| r.get(0))?
                         .collect::<rusqlite::Result<Vec<i64>>>()?;
-                    ids.extend(v);
+                    ids.extend(v.into_iter().map(|id| (id, copies)));
                 }
                 SyncItem::Track(p) => {
                     if let Some(Some(id)) = self.track_ids_for_paths(&[p])?.first() {
-                        ids.push(*id);
+                        ids.push((*id, copies));
                     }
                 }
-                SyncItem::Playlist(id) => ids.extend(self.playlist_track_ids(id)?),
+                SyncItem::Playlist(id) => ids.extend(
+                    self.playlist_track_ids(id)?
+                        .into_iter()
+                        .map(|id| (id, copies)),
+                ),
             }
         }
         let mut seen = HashSet::new();
-        ids.retain(|id| seen.insert(*id));
+        ids.retain(|(id, _)| seen.insert(*id));
         let mut stmt = self.conn.prepare_cached(
-            "SELECT t.path, t.size, t.mtime, a.artist_display, a.title
+            "SELECT t.path, t.size, t.mtime, a.artist_display, a.title,
+                    t.codec, t.lossless, t.sample_rate, t.bit_depth
                FROM tracks t JOIN variants v ON v.id = t.variant_id
                JOIN albums a ON a.id = v.album_id
               WHERE t.id = ?1",
         )?;
         let mut out = Vec::with_capacity(ids.len());
-        for id in ids {
-            let (path, size, mtime, album_artist, album): (String, i64, i64, String, String) = stmt
-                .query_row([id], |r| {
-                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
-                })?;
+        for (id, copies) in ids {
+            let row = stmt.query_row([id], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, bool>(6)?,
+                    r.get::<_, Option<u32>>(7)?,
+                    r.get::<_, Option<u32>>(8)?,
+                ))
+            })?;
+            let (path, size, mtime, album_artist, album, codec, lossless, sample_rate, bit_depth) =
+                row;
             let source = PathBuf::from(&path);
             let sync_id = self.sync_id_for(&source)?;
             let hash: Option<String> = self
@@ -332,9 +442,73 @@ impl Library {
                 size: size as u64,
                 mtime,
                 hash,
+                codec,
+                lossless,
+                sample_rate,
+                bit_depth,
+                copies,
             });
         }
         Ok(out)
+    }
+
+    /// A copy of `sync_id` made as `kind`, if one was made from the file
+    /// as it is now (its size and time).
+    pub fn sync_copy(
+        &self,
+        sync_id: &str,
+        kind: &str,
+        src_size: u64,
+        src_mtime: i64,
+    ) -> Result<Option<SyncCopy>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT size, hash FROM sync_copies
+                  WHERE sync_id = ?1 AND kind = ?2 AND src_size = ?3 AND src_mtime = ?4",
+                params![sync_id, kind, src_size as i64, src_mtime],
+                |r| {
+                    Ok(SyncCopy {
+                        size: r.get::<_, i64>(0)? as u64,
+                        hash: r.get(1)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// Records a copy made of `sync_id` as `kind`, from the file at that
+    /// size and time.
+    pub fn set_sync_copy(
+        &self,
+        sync_id: &str,
+        kind: &str,
+        src_size: u64,
+        src_mtime: i64,
+        copy: &SyncCopy,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO sync_copies (sync_id, kind, src_size, src_mtime, size, hash)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                sync_id,
+                kind,
+                src_size as i64,
+                src_mtime,
+                copy.size as i64,
+                copy.hash
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Forgets a copy, as one whose file is gone.
+    pub fn remove_sync_copy(&self, sync_id: &str, kind: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM sync_copies WHERE sync_id = ?1 AND kind = ?2",
+            params![sync_id, kind],
+        )?;
+        Ok(())
     }
 
     /// Caches a file's hash, for its size and time.

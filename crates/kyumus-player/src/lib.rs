@@ -9,6 +9,7 @@
 
 pub mod alsa;
 mod analog;
+pub mod convert;
 mod deemphasis;
 mod engine;
 mod equalizer;

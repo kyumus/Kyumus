@@ -9,13 +9,15 @@
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kyumus_library::Library;
 
+use crate::copies::{Converter, CopyMaker};
 use crate::library::LibraryDesktop;
 use crate::network::{self, Announcement};
 use crate::pairing::{PairingCode, PairingOffer};
@@ -56,6 +58,10 @@ pub enum Event {
         phone: Option<DeviceId>,
         error: String,
     },
+    /// Smaller copies still to make, after each is made.
+    Copying {
+        left: usize,
+    },
 }
 
 type Events = Arc<dyn Fn(Event) + Send + Sync>;
@@ -70,6 +76,19 @@ struct Shared {
     /// Per phone: syncing now, and how many changes it has been told of.
     phones: Mutex<HashMap<DeviceId, PhoneState>>,
     changed: Condvar,
+    copies: Mutex<Option<Arc<CopyMaker>>>,
+}
+
+impl Shared {
+    fn changed(&self, phone: Option<&DeviceId>) {
+        let mut phones = self.phones.lock().unwrap_or_else(|e| e.into_inner());
+        for (id, st) in phones.iter_mut() {
+            if phone.is_none_or(|p| p == id) {
+                st.generation += 1;
+            }
+        }
+        self.changed.notify_all();
+    }
 }
 
 #[derive(Default)]
@@ -128,6 +147,7 @@ impl Server {
             events: Arc::new(events),
             phones: Mutex::new(HashMap::new()),
             changed: Condvar::new(),
+            copies: Mutex::new(None),
         });
         let s = shared.clone();
         let accept = std::thread::Builder::new()
@@ -180,13 +200,37 @@ impl Server {
     /// What `phone` should have changed (something sent or unsent): a
     /// phone waiting on its connection syncs now. `None`: every phone.
     pub fn changed(&self, phone: Option<&DeviceId>) {
-        let mut phones = self.shared.phones.lock().unwrap_or_else(|e| e.into_inner());
-        for (id, st) in phones.iter_mut() {
-            if phone.is_none_or(|p| p == id) {
-                st.generation += 1;
+        self.shared.changed(phone);
+    }
+
+    /// Makes smaller copies, where a phone's setting asks for them, with
+    /// `converter`, kept in `dir`. Until this is called files go as they
+    /// are. Copies no phone needs any more are removed from `dir`.
+    pub fn make_copies(&self, converter: Arc<dyn Converter>, dir: impl Into<PathBuf>) {
+        let maker = CopyMaker::new(dir, self.shared.lib.clone(), converter);
+        let weak: Weak<Shared> = Arc::downgrade(&self.shared);
+        maker.on_made(move |left, sync| {
+            let Some(s) = weak.upgrade() else { return };
+            (s.events)(Event::Copying { left });
+            if sync {
+                s.changed(None);
             }
-        }
-        self.shared.changed.notify_all();
+        });
+        let m = maker.clone();
+        let _ = std::thread::Builder::new()
+            .name("kyumus-copies-prune".into())
+            .spawn(move || m.prune());
+        *self.shared.copies.lock().unwrap_or_else(|e| e.into_inner()) = Some(maker);
+    }
+
+    /// Smaller copies still to make.
+    pub fn copies_left(&self) -> usize {
+        self.shared
+            .copies
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map_or(0, |c| c.left())
     }
 
     /// Whether `phone` is connected now (syncing or waiting).
@@ -275,12 +319,15 @@ fn serve_phone<S: Read + Write>(s: &Arc<Shared>, stream: &mut S, phone: &DeviceI
         phone: phone.clone(),
     };
     let events = s.events.clone();
-    let mut desk = LibraryDesktop::new(s.lib.clone(), &s.name).on_progress(move |p, progress| {
-        events(Event::Progress {
-            phone: p.clone(),
-            progress: progress.clone(),
+    let copies = s.copies.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let mut desk = LibraryDesktop::new(s.lib.clone(), &s.name)
+        .with_copies(copies)
+        .on_progress(move |p, progress| {
+            events(Event::Progress {
+                phone: p.clone(),
+                progress: progress.clone(),
+            });
         });
-    });
     let mut pairing = |phone: &DeviceId, proof: &str| {
         s.offer
             .lock()

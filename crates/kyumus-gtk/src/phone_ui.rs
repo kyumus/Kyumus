@@ -1,16 +1,21 @@
 //! Syncing with phones: the sync server, pairing (Preferences → Phones),
-//! "Keep on <phone>" in album and playlist menus, and the Phone page.
+//! "Keep on <phone>" in album, track and playlist menus, and the Phone
+//! page (with each phone's copies setting: smaller copies are made here,
+//! with GStreamer, and cached).
 //!
 //! The server runs only while a phone is paired or a pairing code is on
 //! show, so nothing listens on the network for people who don't sync.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::path::Path;
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
 
 use adw::prelude::*;
 use adw::{gio, glib};
-use kyumus_library::{SyncEntry, SyncItem, SyncPhone};
+use kyumus_library::{Copies, SyncEntry, SyncItem, SyncPhone};
+use kyumus_sync::copies::{Converter, Target};
 use kyumus_sync::server::{Event, Server};
 use kyumus_sync::session::Progress;
 use kyumus_sync::{DeviceId, Identity};
@@ -40,6 +45,8 @@ pub struct Phones {
     listeners: RefCell<Vec<Box<dyn Fn() -> bool>>>,
     /// The pairing dialog, told when a phone pairs.
     on_paired: RefCell<Option<OnPaired>>,
+    /// Smaller copies still to make.
+    copying: Cell<usize>,
 }
 
 impl Phones {
@@ -91,6 +98,10 @@ fn ensure_server(ctx: &Ctx) -> bool {
         let _ = tx.send_blocking(e);
     }) {
         Ok(server) => {
+            server.make_copies(
+                Arc::new(GstConverter),
+                glib::user_cache_dir().join("kyumus/copies"),
+            );
             *ctx.phones.server.borrow_mut() = Some(server);
         }
         Err(e) => {
@@ -106,6 +117,20 @@ fn ensure_server(ctx: &Ctx) -> bool {
         }
     });
     true
+}
+
+/// Smaller copies, made with GStreamer.
+struct GstConverter;
+
+impl Converter for GstConverter {
+    fn convert(&self, src: &Path, target: Target, dst: &Path) -> Result<(), String> {
+        use kyumus_player::convert::{Copy, convert};
+        let copy = match target {
+            Target::Flac16 { rate } => Copy::Flac16 { rate },
+            Target::Opus { kbps } => Copy::Opus { kbps },
+        };
+        convert(src, copy, dst).map_err(|e| e.to_string())
+    }
 }
 
 fn stop_server_if_unused(ctx: &Ctx) {
@@ -163,6 +188,7 @@ fn handle(ctx: &Ctx, e: Event) {
                     s.error = Some(error.clone());
                 }
             }
+            Event::Copying { left } => phones.copying.set(*left),
         }
     }
     if finished {
@@ -171,6 +197,38 @@ fn handle(ctx: &Ctx, e: Event) {
         ctx.playlists_changed();
     }
     phones.changed();
+}
+
+/// Tells a phone waiting on its connection that what it should have
+/// changed.
+fn tell(ctx: &Ctx, phone: &str) {
+    if let Some(s) = ctx.phones.server.borrow().as_ref()
+        && let Ok(d) = phone.parse::<DeviceId>()
+    {
+        s.changed(Some(&d));
+    }
+}
+
+/// Sets how copies are made for `phone` (`item: None`), or for one of
+/// its entries (`copies: None` there follows the phone).
+fn set_copies(ctx: &Ctx, phone: &str, item: Option<SyncItem>, copies: Option<Copies>) {
+    let (ctx, phone) = (ctx.clone(), phone.to_owned());
+    glib::spawn_future_local(async move {
+        let id = phone.clone();
+        let r = ctx
+            .db
+            .query(move |l| match item {
+                None => l.set_phone_copies(&id, copies.unwrap_or_default()),
+                Some(item) => l.set_entry_copies(&id, &item, copies),
+            })
+            .await;
+        if let Err(e) = r {
+            ctx.error("Could not change the copies setting", &e);
+            return;
+        }
+        tell(&ctx, &phone);
+        ctx.phones.changed();
+    });
 }
 
 /// Sends `item` to `phone`, or stops sending it.
@@ -193,11 +251,7 @@ pub fn keep(ctx: &Ctx, phone: &SyncPhone, item: SyncItem, on: bool) {
             return;
         }
         let connected = ctx.phones.status(&id).connected;
-        if let Some(s) = ctx.phones.server.borrow().as_ref()
-            && let Ok(d) = id.parse::<DeviceId>()
-        {
-            s.changed(Some(&d));
-        }
+        tell(&ctx, &id);
         if !connected {
             ctx.toasts.add_toast(adw::Toast::new(&if on {
                 trf("It goes to {0} when it next connects", &[("0", &name)])
@@ -623,6 +677,96 @@ fn forget_phone(ctx: &Ctx, p: &SyncPhone, parent: &impl IsA<gtk::Widget>) {
     dialog.present(Some(parent));
 }
 
+// ---------------------------------------------------------------- copies
+
+fn copies_name(c: Copies) -> String {
+    match c {
+        Copies::Original => tr("As They Are"),
+        Copies::CdQuality => tr("CD Quality"),
+        Copies::Smaller => tr("Smaller"),
+    }
+}
+
+fn copies_explained(c: Copies) -> String {
+    match c {
+        Copies::Original => tr("Files go to the phone as they are."),
+        Copies::CdQuality => {
+            tr("Hi-res files go as 16-bit FLAC at 44.1 or 48 kHz. The rest go as they are.")
+        }
+        Copies::Smaller => tr(
+            "Lossless files go as Opus at 160 kbit/s, about a fifth the size of CD-quality FLAC. Lossy files go as they are.",
+        ),
+    }
+}
+
+/// The phone's copies setting.
+fn copies_row(ctx: &Ctx, phone: &SyncPhone) -> adw::ComboRow {
+    let names: Vec<String> = Copies::ALL.iter().map(|c| copies_name(*c)).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let row = adw::ComboRow::builder()
+        .title(tr("Copies"))
+        .subtitle(copies_explained(phone.copies))
+        .model(&gtk::StringList::new(&names))
+        .selected(
+            Copies::ALL
+                .iter()
+                .position(|c| *c == phone.copies)
+                .unwrap_or(0) as u32,
+        )
+        .build();
+    let (ctx, id) = (ctx.clone(), phone.id.clone());
+    row.connect_selected_notify(move |r| {
+        if let Some(c) = Copies::ALL.get(r.selected() as usize) {
+            r.set_subtitle(&copies_explained(*c));
+            set_copies(&ctx, &id, None, Some(*c));
+        }
+    });
+    row
+}
+
+/// A menu for an entry's own copies setting, or the phone's.
+fn entry_copies(ctx: &Ctx, phone: &SyncPhone, e: &SyncEntry) -> gtk::MenuButton {
+    const FOLLOW: &str = "phone";
+    let state = e.copies.map_or(FOLLOW, Copies::as_str);
+    let group = gio::SimpleActionGroup::new();
+    let action = gio::SimpleAction::new_stateful(
+        "copies",
+        Some(glib::VariantTy::STRING),
+        &state.to_variant(),
+    );
+    let (c, id, item) = (ctx.clone(), phone.id.clone(), e.item.clone());
+    action.connect_change_state(move |a, v| {
+        let Some(v) = v.and_then(|v| v.get::<String>()) else {
+            return;
+        };
+        a.set_state(&v.to_variant());
+        let copies = (v != FOLLOW).then(|| Copies::parse(&v));
+        set_copies(&c, &id, Some(item.clone()), copies);
+    });
+    group.add_action(&action);
+    let menu = gio::Menu::new();
+    let section = gio::Menu::new();
+    let add = |label: &str, value: &str| {
+        let i = gio::MenuItem::new(Some(label), None);
+        i.set_action_and_target_value(Some("entry.copies"), Some(&value.to_variant()));
+        section.append_item(&i);
+    };
+    add(&trf("As Set for {0}", &[("0", &phone.name)]), FOLLOW);
+    for c in Copies::ALL {
+        add(&copies_name(c), c.as_str());
+    }
+    menu.append_section(Some(&tr("Copies")), &section);
+    let b = gtk::MenuButton::builder()
+        .icon_name("view-more-symbolic")
+        .menu_model(&menu)
+        .valign(gtk::Align::Center)
+        .tooltip_text(trf("Copies of {0}", &[("0", &e.title)]))
+        .css_classes(["flat"])
+        .build();
+    b.insert_action_group("entry", Some(&group));
+    b
+}
+
 // ---------------------------------------------------------------- the Phone page
 
 /// The Phone page: per phone, how it's doing and what's sent to it.
@@ -649,7 +793,17 @@ pub fn page(ctx: &Ctx) -> adw::NavigationPage {
                         let mut v = Vec::new();
                         for p in l.phones()? {
                             let entries = l.sync_entries(&p.id)?;
-                            let size: u64 = l.sync_files(&p.id)?.iter().map(|f| f.size).sum();
+                            // A copy's size where it's made; else the file's.
+                            let mut size = 0;
+                            for f in l.sync_files(&p.id)? {
+                                let copy = match Target::for_file(&f) {
+                                    Some(t) => {
+                                        l.sync_copy(&f.sync_id, &t.kind(), f.size, f.mtime)?
+                                    }
+                                    None => None,
+                                };
+                                size += copy.map_or(f.size, |c| c.size);
+                            }
                             v.push((p, entries, size));
                         }
                         Ok(v)
@@ -689,9 +843,15 @@ fn phone_group(
     size: u64,
 ) -> adw::PreferencesGroup {
     let st = ctx.phones.status(&phone.id);
+    let mut description = status_text(phone, &st);
+    let copying = ctx.phones.copying.get();
+    if copying > 0 {
+        description.push('\n');
+        description.push_str(&trf("Making smaller copies · {0} left", &[("0", &copying)]));
+    }
     let g = adw::PreferencesGroup::builder()
         .title(glib::markup_escape_text(&phone.name))
-        .description(status_text(phone, &st))
+        .description(glib::markup_escape_text(&description))
         .build();
     if let Some(p) = st.progress.as_ref().filter(|_| st.syncing)
         && p.bytes_total > 0
@@ -703,12 +863,13 @@ fn phone_group(
         bar.update_property(&[gtk::accessible::Property::Label(&tr("Sync progress"))]);
         g.add(&bar);
     }
+    g.add(&copies_row(ctx, phone));
     if entries.is_empty() {
         g.add(
             &adw::ActionRow::builder()
                 .title(tr("Nothing sent yet"))
                 .subtitle(trf(
-                    "Choose Keep on {0} in an album's or playlist's menu.",
+                    "Choose Keep on {0} in the menu of an album, a track or a playlist.",
                     &[("0", &phone.name)],
                 ))
                 .css_classes(["dim-label"])
@@ -730,9 +891,13 @@ fn phone_group(
             SyncItem::Playlist(_) => ("view-list-bullet-symbolic", tr("Playlist")),
         };
         let open = !matches!(e.item, SyncItem::Track(_));
+        let subtitle = match e.copies {
+            Some(c) => format!("{kind} · {}", copies_name(c)),
+            None => kind,
+        };
         let row = adw::ActionRow::builder()
             .title(glib::markup_escape_text(&e.title))
-            .subtitle(kind)
+            .subtitle(subtitle)
             .activatable(open)
             .build();
         row.add_prefix(&gtk::Image::from_icon_name(icon));
@@ -754,6 +919,7 @@ fn phone_group(
             let (ctx, phone, item) = (ctx.clone(), phone.clone(), e.item.clone());
             remove.connect_clicked(move |_| keep(&ctx, &phone, item.clone(), false));
         }
+        row.add_suffix(&entry_copies(ctx, phone, e));
         row.add_suffix(&remove);
         g.add(&row);
     }

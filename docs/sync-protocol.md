@@ -71,6 +71,13 @@ If the connection breaks anywhere, the next sync carries on:
 - A missing file is sent.
 - A file that changed after it was listed fails its hash check on arrival and is sent next time.
 
+**Smaller copies** follow a setting per phone, which an album, track or playlist sent can override:
+- *As they are*: every file is sent unchanged.
+- *CD quality*: hi-res lossless files go as 16-bit FLAC (dithered), at 44.1 kHz for rates of that family and 48 kHz otherwise. CD-quality and lossy files go as they are.
+- *Smaller*: lossless files go as Opus at 160 kbit/s. Lossy files go as they are.
+
+The desktop makes the copies with GStreamer, one at a time in the background. Each copy carries the original's tags and pictures. Copies are cached in Kyumus's cache folder, by the original's size and time, and the cache keeps only copies some phone still needs. A copy has the same sync ID as its original, but a different hash and file extension, so a changed setting replaces the file on the phone. While a copy is being made, the phone keeps whatever it already has of that file. Once the queue is done (or every minute on a long one), waiting phones are told to sync again. A file that can't be converted is sent as it is.
+
 **The phone's folder** is `Music/Kyumus`.
 - Files arrive in `.kyumus-partial/`, with a `.nomedia` so Android's media scanner skips it, and are moved into place once their hash checks out.
 - `.kyumus-sync.json` lists what the desktop sent.

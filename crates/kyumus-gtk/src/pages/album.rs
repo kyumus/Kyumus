@@ -178,7 +178,10 @@ pub fn page(ctx: &Ctx, d: AlbumDetail) -> adw::NavigationPage {
     let rows: Rc<RefCell<Vec<(i64, gtk::ListBoxRow)>>> = Rc::default();
     let hearts: Hearts = Rc::default();
     for (i, v) in d.variants.iter().enumerate() {
-        tracks.add_named(&track_list(&d, v, &rows, &hearts), Some(&i.to_string()));
+        tracks.add_named(
+            &track_list(ctx, &d, v, &rows, &hearts),
+            Some(&i.to_string()),
+        );
     }
     if d.variants.len() > 1 {
         let group = adw::ToggleGroup::builder()
@@ -766,6 +769,7 @@ fn show_favourites(ctx: &Ctx, page: &adw::NavigationPage, hearts: Hearts) {
 }
 
 fn track_list(
+    ctx: &Ctx,
     d: &AlbumDetail,
     v: &VariantDetail,
     rows: &RefCell<Vec<(i64, gtk::ListBoxRow)>>,
@@ -921,6 +925,7 @@ fn track_list(
                 let r = r.downgrade();
                 let heart = heart.clone();
                 let id = t.id;
+                let (ctx, path) = (ctx.clone(), t.path.clone());
                 move |x: f64, y: f64| {
                     let Some(r) = r.upgrade() else { return };
                     let menu = queue_menu("album.play-next", "album.add", &id.to_variant());
@@ -943,7 +948,20 @@ fn track_list(
                         Some(&id.to_variant()),
                     );
                     menu.append_item(&item);
+                    // "Keep on <phone>", in the popover's own group, so it
+                    // goes when the popover does.
+                    let group = gio::SimpleActionGroup::new();
+                    menu.append_section(
+                        None,
+                        &crate::phone_ui::menu_section(
+                            &ctx,
+                            &group,
+                            "track",
+                            kyumus_library::SyncItem::Track(path.clone()),
+                        ),
+                    );
                     let popover = gtk::PopoverMenu::from_model(Some(&menu));
+                    popover.insert_action_group("track", Some(&group));
                     popover.set_parent(&r);
                     popover.set_has_arrow(false);
                     popover

@@ -57,6 +57,11 @@ pub trait Desktop {
 
     /// A wanted file's contents.
     fn open(&mut self, phone: &DeviceId, sync_id: &str) -> Result<Box<dyn ReadSeek>>;
+    /// Files left out of [`Desktop::wanted`] for now (a copy of each is
+    /// being made): the phone keeps what it has of them.
+    fn making(&mut self, _phone: &DeviceId) -> Vec<String> {
+        Vec::new()
+    }
 
     /// Keeps the phone's plays and favourites. The same event may come
     /// again (if a connection broke before it was acknowledged): keep it
@@ -207,7 +212,25 @@ fn sync_desktop<S: Read + Write>(
     desktop.record_events(phone, &report.events)?;
     let events_ack = report.events.iter().map(|e| e.seq).max();
 
-    let wanted = desktop.wanted(phone)?;
+    let mut wanted = desktop.wanted(phone)?;
+    let making: HashSet<String> = desktop.making(phone).into_iter().collect();
+    if !making.is_empty() {
+        let mut paths: HashSet<String> = wanted.iter().map(|w| w.path.to_lowercase()).collect();
+        let mut kept: HashSet<&str> = HashSet::new();
+        for h in &report.files {
+            if making.contains(&h.sync_id)
+                && kept.insert(&h.sync_id)
+                && paths.insert(h.path.to_lowercase())
+            {
+                wanted.push(SendFile {
+                    sync_id: h.sync_id.clone(),
+                    path: h.path.clone(),
+                    size: h.size,
+                    hash: h.hash.clone(),
+                });
+            }
+        }
+    }
     let files = match manifest::plan(&wanted, &report.files, &report.partial) {
         Ok(f) => f,
         Err(e) => return Err(wire::refuse(stream, &e.to_string())),

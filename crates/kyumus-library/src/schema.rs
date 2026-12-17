@@ -270,6 +270,22 @@ BEGIN
 END;
 ";
 
+/// Smaller copies: a setting per phone, an override per entry, and the
+/// copies made, by the source's size and time.
+const V11: &str = "
+ALTER TABLE sync_phones ADD COLUMN copies TEXT NOT NULL DEFAULT 'original';
+ALTER TABLE sync_entries ADD COLUMN copies TEXT;   -- NULL: the phone's
+CREATE TABLE sync_copies (
+    sync_id   TEXT NOT NULL,
+    kind      TEXT NOT NULL,         -- what it was made as, e.g. 'flac-16-44100'
+    src_size  INTEGER NOT NULL,
+    src_mtime INTEGER NOT NULL,
+    size      INTEGER NOT NULL,
+    hash      TEXT NOT NULL,
+    PRIMARY KEY (sync_id, kind)
+);
+";
+
 pub fn migrations() -> Migrations<'static> {
     Migrations::new(vec![
         M::up(V1),
@@ -283,6 +299,7 @@ pub fn migrations() -> Migrations<'static> {
         M::up(V8),
         M::up(V9),
         M::up(V10),
+        M::up(V11),
     ])
 }
 
