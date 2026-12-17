@@ -668,53 +668,60 @@ mod tests {
         }
     }
 
-    /// Push F64 stereo through a probe and return what reached the sink.
     /// Fixed test signals through every character, rate and drive, against
-    /// fingerprints of the output recorded from the desktop's processor
-    /// before it moved here: the move changed nothing, to the bit.
+    /// weighted sums of the output recorded after the move (which matched
+    /// the desktop's processor to the bit on the machine it was made on).
+    /// Compared within a tolerance, as the maths library differs between
+    /// machines in the last bit. Set `KYUMUS_PRINT_GOLDEN` to print them.
     #[test]
-    fn output_matches_the_desktop_before_the_move() {
-        let expected: &[(Character, u32, f64, u64)] = &[
-            (Character::Tape, 44_100, 0.5, 0x912e8a797cf16258),
-            (Character::Tape, 44_100, 1.0, 0x16d5e6d9b82b3a78),
-            (Character::Tape, 96_000, 0.0, 0x79dae4de5b9fd999),
-            (Character::Tape, 96_000, 0.5, 0x15cc051f125d4e94),
-            (Character::Tape, 96_000, 1.0, 0xfb7470d99b1af8a6),
-            (Character::Tape, 192_000, 0.0, 0x78e3ab8cd6c61a9b),
-            (Character::Tape, 192_000, 0.5, 0x5797f8166040e2a3),
-            (Character::Tape, 192_000, 1.0, 0xfb948e7b9de5b714),
-            (Character::Vinyl, 44_100, 0.0, 0x5404837cd901bacb),
-            (Character::Vinyl, 44_100, 0.5, 0xe0900cf9bf857e1a),
-            (Character::Vinyl, 44_100, 1.0, 0x9f2594a7b911ce83),
-            (Character::Vinyl, 96_000, 0.0, 0xb47f141ea3fd92c8),
-            (Character::Vinyl, 96_000, 0.5, 0xe827c5f0b3fdc910),
-            (Character::Vinyl, 96_000, 1.0, 0x079e60aecdd42111),
-            (Character::Vinyl, 192_000, 0.0, 0x28996a0abda124ad),
-            (Character::Vinyl, 192_000, 0.5, 0x68c44030edbdfa43),
-            (Character::Vinyl, 192_000, 1.0, 0xa6ff5c8a0eb7ac8e),
-            (Character::Tube, 44_100, 0.0, 0x515ac9563abdd818),
-            (Character::Tube, 44_100, 0.5, 0xc283b9303c2a964f),
-            (Character::Tube, 44_100, 1.0, 0xb9dc8f94f04176bd),
-            (Character::Tube, 96_000, 0.0, 0x8c076d93067ab059),
-            (Character::Tube, 96_000, 0.5, 0xa60996591b7fa8f4),
-            (Character::Tube, 96_000, 1.0, 0xe4c04882261c03b7),
-            (Character::Tube, 192_000, 0.0, 0x4f08492859df79c5),
-            (Character::Tube, 192_000, 0.5, 0x7458392335551c81),
-            (Character::Tube, 192_000, 1.0, 0x5b6da320be0b365f),
+    fn output_matches_the_recorded_sums() {
+        let print = std::env::var_os("KYUMUS_PRINT_GOLDEN").is_some();
+        let expected: &[(Character, u32, f64, f64)] = &[
+            (Character::Tape, 44_100, 0.0, 5.391365007765383e1),
+            (Character::Tape, 44_100, 0.5, 4.229407279069113e1),
+            (Character::Tape, 44_100, 1.0, 2.6211001848952904e1),
+            (Character::Tape, 96_000, 0.0, -1.4820515342594705e1),
+            (Character::Tape, 96_000, 0.5, -1.3302979743642481e1),
+            (Character::Tape, 96_000, 1.0, -1.0286847826283413e1),
+            (Character::Tape, 192_000, 0.0, 5.308225410483148e1),
+            (Character::Tape, 192_000, 0.5, 5.489993855946015e1),
+            (Character::Tape, 192_000, 1.0, 4.579438160082846e1),
+            (Character::Vinyl, 44_100, 0.0, -4.479579530577538e1),
+            (Character::Vinyl, 44_100, 0.5, -4.349153351881877e1),
+            (Character::Vinyl, 44_100, 1.0, -4.013336735053831e1),
+            (Character::Vinyl, 96_000, 0.0, 2.306566774153116e1),
+            (Character::Vinyl, 96_000, 0.5, 2.2015349570941602e1),
+            (Character::Vinyl, 96_000, 1.0, 1.9148012674859828e1),
+            (Character::Vinyl, 192_000, 0.0, 6.663572756354931e1),
+            (Character::Vinyl, 192_000, 0.5, 6.3283642188054e1),
+            (Character::Vinyl, 192_000, 1.0, 5.6987369447339496e1),
+            (Character::Tube, 44_100, 0.0, 5.2470418157450496e1),
+            (Character::Tube, 44_100, 0.5, 4.824038432745702e1),
+            (Character::Tube, 44_100, 1.0, 3.7184036841000164e1),
+            (Character::Tube, 96_000, 0.0, 2.500577675018725e1),
+            (Character::Tube, 96_000, 0.5, 2.3943784879714265e1),
+            (Character::Tube, 96_000, 1.0, 2.1614511995051657e1),
+            (Character::Tube, 192_000, 0.0, 3.8975643687276886e1),
+            (Character::Tube, 192_000, 0.5, 3.8139911304892024e1),
+            (Character::Tube, 192_000, 1.0, 4.318848474516102e1),
         ];
-        for &(c, rate, drive, hash) in expected {
+        for &(c, rate, drive, sum) in expected {
             let mut p = Processor::new(c, rate, 2);
             p.set_drive(drive);
-            let mut out = Vec::new();
-            for mut f in crate::golden::signal(rate, rate as usize / 2) {
-                p.process_frame(&mut f);
-                out.extend(f[0].to_le_bytes());
-                out.extend(f[1].to_le_bytes());
+            let out = crate::golden::signal(rate, rate as usize / 2)
+                .into_iter()
+                .flat_map(|mut f| {
+                    p.process_frame(&mut f);
+                    f
+                });
+            let got = crate::golden::weighted(out);
+            if print {
+                println!("            (Character::{c:?}, {rate}, {drive:.1}, {got:e}),");
+                continue;
             }
-            assert_eq!(
-                crate::golden::fnv(out),
-                hash,
-                "{c:?} at {rate} Hz, drive {drive}"
+            assert!(
+                (got - sum).abs() < 1e-9,
+                "{c:?} at {rate} Hz, drive {drive}: {got:e}, recorded {sum:e}"
             );
         }
     }

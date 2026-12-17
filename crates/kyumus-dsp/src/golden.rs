@@ -28,3 +28,20 @@ pub fn fnv(bytes: impl IntoIterator<Item = u8>) -> u64 {
         (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
     })
 }
+
+/// A pseudo-randomly weighted sum of `samples`: changing any sample by
+/// more than rounding moves it, but the last-bit differences between maths
+/// libraries (`tanh`, `exp` and so on differ by an ulp between C libraries)
+/// move it by far less than the tolerance it is compared with.
+pub fn weighted(samples: impl IntoIterator<Item = f64>) -> f64 {
+    let mut seed: u64 = 0x0fed_cba9_8765_4321;
+    samples
+        .into_iter()
+        .map(|v| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            v * ((seed >> 11) as f64 / (1u64 << 52) as f64 - 1.0)
+        })
+        .sum()
+}
