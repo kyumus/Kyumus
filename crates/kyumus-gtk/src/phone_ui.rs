@@ -1,5 +1,5 @@
 //! Syncing with phones: the sync server, pairing (Preferences → Phones),
-//! "Keep on <phone>" in album, track and playlist menus, and the Phone
+//! "Send to <phone>" in album, track and playlist menus, and the Phone
 //! page (with each phone's copies setting: smaller copies are made here,
 //! with GStreamer, and cached).
 //!
@@ -286,7 +286,7 @@ pub fn keep(ctx: &Ctx, phone: &SyncPhone, item: SyncItem, on: bool) {
 
 // ---------------------------------------------------------------- menus
 
-/// A menu section with a "Keep on <phone>" check item per paired phone,
+/// A menu section with a "Send to <phone>" check item per paired phone,
 /// for `item`; its actions go in `group` (as `keep-phone-<n>`). It follows
 /// phones pairing and going, and what is sent.
 pub fn menu_section(
@@ -378,7 +378,7 @@ impl Refresher {
                 });
                 group.add_action(&a);
                 this.section.append(
-                    Some(&trf("Keep on {0}", &[("0", &phone.name)])),
+                    Some(&trf("Send to {0}", &[("0", &phone.name)])),
                     Some(&format!("{}.{name}", this.prefix)),
                 );
             }
@@ -898,7 +898,7 @@ fn phone_group(
             &adw::ActionRow::builder()
                 .title(tr("Nothing sent yet"))
                 .subtitle(trf(
-                    "Choose Keep on {0} in the menu of an album, a track or a playlist.",
+                    "Choose Send to {0} in the menu of an album, a track or a playlist.",
                     &[("0", &phone.name)],
                 ))
                 .css_classes(["dim-label"])

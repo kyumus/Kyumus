@@ -948,7 +948,7 @@ fn track_list(
                         Some(&id.to_variant()),
                     );
                     menu.append_item(&item);
-                    // "Keep on <phone>", in the popover's own group, so it
+                    // "Send to <phone>", in the popover's own group, so it
                     // goes when the popover does.
                     let group = gio::SimpleActionGroup::new();
                     menu.append_section(
