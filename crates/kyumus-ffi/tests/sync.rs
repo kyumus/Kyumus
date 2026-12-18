@@ -281,4 +281,35 @@ fn syncs_by_cable() {
             .as_deref(),
         Some("SERIAL")
     );
+
+    // A favourite while waiting: a cable wait can't be broken off, so it
+    // goes at the next ping instead of a pong.
+    server.ping_every(Duration::from_millis(200));
+    let c2 = cable.clone();
+    let waiter = std::thread::spawn(move || c2.wait_for_changes());
+    let arrived = fs::read_dir(folder.join("A"))
+        .unwrap()
+        .flat_map(|d| fs::read_dir(d.unwrap().path()).unwrap())
+        .map(|f| f.unwrap().path())
+        .find(|p| p.extension().is_some_and(|e| e == "wav"))
+        .unwrap();
+    lib.set_favourite(arrived.display().to_string(), true)
+        .unwrap();
+    cable.sync_again();
+    assert!(waiter.join().unwrap(), "woken at the next ping");
+    cable
+        .sync_by_cable(
+            lib.clone(),
+            u64::MAX,
+            Box::new(Count(Arc::default())),
+            link(),
+        )
+        .unwrap();
+    assert!(
+        desk.lock()
+            .unwrap()
+            .is_favourite(&music.join("A/Album/01.wav"))
+            .unwrap(),
+        "the favourite came back by cable"
+    );
 }

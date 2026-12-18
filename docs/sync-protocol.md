@@ -59,7 +59,7 @@ The desktop watches for phones plugged in by USB (once a second, from the device
 
 Steps 5 and 6 repeat for each file.
 
-After `finished`, the phone may send `wait` to stay connected. The desktop then sends `ping` every 30 seconds, which the phone answers with `pong`, and `changed` when something is sent to that phone or taken off it. Anything but a `pong` ends the wait: over a cable, that is how the desktop learns that Kyumus on the phone started over. The phone then syncs again on a new connection. A connection silent for two minutes is closed.
+After `finished`, the phone may send `wait` to stay connected. The desktop then sends `ping` every 30 seconds, which the phone answers with `pong`, and `changed` when something is sent to that phone or taken off it. Anything but a `pong` ends the wait: over a cable, that is how the desktop learns that Kyumus on the phone started over. The phone then syncs again on a new connection. On a network the phone breaks off a wait itself when it has plays or favourites to send (half a minute after the first, so a few go together). A cable wait can't be broken off from the phone, so instead it doesn't answer the next `ping` and starts a new session, whose hello the desktop reads in place of the `pong`. A connection silent for two minutes is closed.
 
 A phone syncs once at a time: a second connection from it while it syncs is refused.
 

@@ -8,6 +8,7 @@
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -160,6 +161,8 @@ pub struct PhoneSync {
     kept: Mutex<Option<ClientStream<Link>>>,
     /// Its socket, to break off a wait from another thread.
     socket: Mutex<Option<TcpStream>>,
+    /// Sync again at the next ping ([`Self::sync_again`]).
+    again: AtomicBool,
 }
 
 impl PhoneSync {
@@ -276,6 +279,7 @@ impl PhoneSync {
             name,
             kept: Mutex::new(None),
             socket: Mutex::new(None),
+            again: AtomicBool::new(false),
         }))
     }
 
@@ -378,7 +382,14 @@ impl PhoneSync {
         let Some(mut stream) = self.kept.lock().unwrap_or_else(|e| e.into_inner()).take() else {
             return false;
         };
-        session::wait(&mut stream).is_ok()
+        session::wait_until(&mut stream, || self.again.swap(false, Ordering::SeqCst)).is_ok()
+    }
+
+    /// Something to send back (plays, favourites) while waiting by cable,
+    /// where a wait can't be broken off: at the computer's next ping (every
+    /// 30 s), [`Self::wait_for_changes`] returns true instead, to sync.
+    pub fn sync_again(&self) {
+        self.again.store(true, Ordering::SeqCst);
     }
 
     /// Breaks off a wait or a sync in progress.

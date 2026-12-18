@@ -336,9 +336,14 @@ class Syncer(private val context: Context, private val library: () -> MusicLibra
     /**
      * Something to send back (a play, a favourite): sync in half a minute,
      * so a few go together. Only while connected and waiting; otherwise
-     * they go with the next sync anyway.
+     * they go with the next sync anyway. By cable, which can't be broken
+     * off, they go at the computer's next ping (every 30 s).
      */
     fun soon() {
+        if (_byCable.value) {
+            cableSync.syncAgain()
+            return
+        }
         if (soonJob?.isActive == true) return
         soonJob = scope.launch {
             delay(30_000)

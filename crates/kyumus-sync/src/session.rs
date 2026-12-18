@@ -445,9 +445,18 @@ pub fn sync<S: Read + Write>(
 /// The phone, after a sync: waits on the same connection until the desktop
 /// has something new (`Ok(())`: sync again), or the connection ends.
 pub fn wait<S: Read + Write>(stream: &mut S) -> Result<()> {
+    wait_until(stream, || false)
+}
+
+/// [`wait`], but at each ping, if `again()` (the phone has plays or
+/// favourites to send), it returns `Ok(())` without answering, to sync
+/// again. The desktop takes what comes instead of a pong as a new session
+/// starting: on a cable, where the phone can't interrupt a wait otherwise.
+pub fn wait_until<S: Read + Write>(stream: &mut S, again: impl Fn() -> bool) -> Result<()> {
     wire::send(stream, &Message::Wait)?;
     loop {
         match wire::receive(stream)? {
+            Message::Ping if again() => return Ok(()),
             Message::Ping => wire::send(stream, &Message::Pong)?,
             Message::Changed => return Ok(()),
             other => return Err(Error::Protocol(format!("unexpected {other:?}"))),
