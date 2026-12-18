@@ -170,7 +170,7 @@ One line in Body Small with tabular figures. Examples:
 
 - `FLAC 24/96 · Android mixer 48 kHz · Speaker`
 - `FLAC 16/44.1 · Bluetooth LDAC 96 kHz` (Android reports the codec)
-- `FLAC 24/96 · Cast to Smart TV Pro`
+- `FLAC 24/96 · Cast to Smart TV Pro` (casting: the TV fetches the file from the phone and decodes it, so the sheet says Kyumus's levelling and effects are off)
 - `FLAC 24/96 · Android mixer 96 kHz · USB: SMSL USB AUDIO` (a USB DAC at the track's own rate)
 
 **USB DACs: native rate, not bit-perfect.** On Android 14 and later, with a USB DAC attached, Kyumus asks Android to run the DAC's output at each track's own rate, 32-bit (preferred mixer attributes, which need the ordinary `MODIFY_AUDIO_SETTINGS` permission).

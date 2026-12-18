@@ -28,6 +28,11 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.session.MediaSession
+import androidx.media3.cast.Cast
+import androidx.media3.cast.CastPlayer
+import androidx.media3.cast.RemoteCastPlayer
+import com.google.android.gms.cast.framework.CastSession
+import com.google.android.gms.cast.framework.SessionManagerListener
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaConstants
 import androidx.media3.session.MediaLibraryService
@@ -63,6 +68,8 @@ data class OutputInfo(
     val effects: List<Pair<String, String>> = emptyList(),
     /** Where Android sends it: "Speaker", "Bluetooth: WH-1000XM5" … */
     val device: String? = null,
+    /** The TV (or speaker) being cast to; then it decodes, not Kyumus. */
+    val castTo: String? = null,
 )
 
 /** Shared between the service and the screens (one process). */
@@ -118,7 +125,19 @@ class PlaybackService : MediaLibraryService() {
         super.onCreate()
         audio = getSystemService(AudioManager::class.java)
         native = NativeRate(this)
-        val player = buildPlayer(this) { rate -> Output.update { it.copy(nativeRate = native.prepare(rate) > 0) } }
+        val local = buildPlayer(this) { rate -> Output.update { it.copy(nativeRate = native.prepare(rate) > 0) } }
+        // Casting hands the queue to the TV and back; without Google Play
+        // services, playback simply stays on the phone.
+        val player: Player = runCatching {
+            Cast.getSingletonInstance(this).run {
+                if (needsInitialization()) initialize()
+                addSessionManagerListener(casting)
+            }
+            CastPlayer.Builder(this)
+                .setLocalPlayer(local)
+                .setRemotePlayer(RemoteCastPlayer.Builder(this).setMediaItemConverter(CastItems(castServer)).build())
+                .build()
+        }.getOrElse { local }
         store = QueueStore(this)
         // Carry on where you left off: the queue, paused at its place.
         store.load()?.let { q ->
@@ -145,7 +164,7 @@ class PlaybackService : MediaLibraryService() {
         })
         main.postDelayed(keepPlace, 5_000)
         main.postDelayed(countPlays, 1_000)
-        player.addAnalyticsListener(object : AnalyticsListener {
+        local.addAnalyticsListener(object : AnalyticsListener {
             override fun onAudioDecoderInitialized(t: AnalyticsListener.EventTime, name: String, a: Long, b: Long) =
                 Output.update { it.copy(decoder = name) }
 
@@ -301,7 +320,29 @@ class PlaybackService : MediaLibraryService() {
         refreshDevice()
     }
 
+    private val castServer by lazy { CastServer(this) }
+
+    /** Which TV is being cast to, for the signal path; the server only while casting. */
+    private val casting = object : SessionManagerListener<CastSession> {
+        private fun on(s: CastSession) = Output.update { it.copy(castTo = s.castDevice?.friendlyName ?: "TV") }
+        private fun off() {
+            Output.update { it.copy(castTo = null) }
+            castServer.stop()
+        }
+        override fun onSessionStarted(s: CastSession, id: String) = on(s)
+        override fun onSessionResumed(s: CastSession, wasSuspended: Boolean) = on(s)
+        override fun onSessionEnded(s: CastSession, error: Int) = off()
+        override fun onSessionStartFailed(s: CastSession, error: Int) = off()
+        override fun onSessionSuspended(s: CastSession, reason: Int) {}
+        override fun onSessionStarting(s: CastSession) {}
+        override fun onSessionEnding(s: CastSession) {}
+        override fun onSessionResuming(s: CastSession, id: String) {}
+        override fun onSessionResumeFailed(s: CastSession, error: Int) = off()
+    }
+
     override fun onDestroy() {
+        runCatching { Cast.getSingletonInstance(this).removeSessionManagerListener(casting) }
+        castServer.stop()
         scope.cancel()
         (application as io.github.kyumus.KyumusApp).syncer.playing(false)
         main.removeCallbacks(keepPlace)

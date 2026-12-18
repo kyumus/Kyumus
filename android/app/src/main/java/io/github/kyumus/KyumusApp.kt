@@ -8,6 +8,8 @@ class KyumusApp : Application() {
     override fun onCreate() {
         super.onCreate()
         io.github.kyumus.playback.PlaybackSettings.load(this)
+        // Google Cast, for the cast button; absent without Google Play services.
+        runCatching { androidx.media3.cast.Cast.getSingletonInstance(this).initialize() }
     }
 
     /** Syncing with the computer. */

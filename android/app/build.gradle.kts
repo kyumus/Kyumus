@@ -96,6 +96,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-session:1.11.1")
+    // Google Cast to the TV (needs Google Play services; an F-Droid build would leave it out).
+    implementation("androidx.media3:media3-cast:1.11.1")
     // Material colour schemes from a cover's accent colour.
     implementation("com.materialkolor:material-kolor:5.0.1")
     // Drag to reorder the queue.

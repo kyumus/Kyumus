@@ -180,6 +180,8 @@ fun MiniPlayer(
 fun NowPlaying(player: PlayerModel, modifier: Modifier = Modifier, coverShared: Boolean = true) {
     val item = player.current ?: return
     var queueOpen by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val castReady = remember { runCatching { !androidx.media3.cast.Cast.getSingletonInstance(context).needsInitialization() }.getOrDefault(false) }
     // On a tablet the queue is part of now playing (unless hidden), not a sheet.
     var queueShown by rememberSaveable { mutableStateOf(true) }
     CoverTheme(item.accent) {
@@ -200,6 +202,8 @@ fun NowPlaying(player: PlayerModel, modifier: Modifier = Modifier, coverShared: 
                             Icon(Icons.Rounded.KeyboardArrowDown, "Close now playing")
                         }
                         Views(player, Modifier.weight(1f).padding(horizontal = 4.dp))
+                        // Cast to the TV (with Google Play services; else nothing shows).
+                        if (castReady) androidx.media3.cast.MediaRouteButton(Modifier)
                         if (inline) {
                             IconToggleButton(queueShown, onCheckedChange = { queueShown = it }) {
                                 Icon(Icons.AutoMirrored.Rounded.QueueMusic, if (queueShown) "Hide queue" else "Show queue")
@@ -473,7 +477,9 @@ private fun khz(rate: Int): String {
     return if (rate % 1000 == 0) "${rate / 1000} kHz" else "%.1f kHz".format(k)
 }
 
-private fun signalPath(quality: String?, o: OutputInfo): String = listOfNotNull(
+private fun signalPath(quality: String?, o: OutputInfo): String = if (o.castTo != null) {
+    listOfNotNull(quality, "Cast to ${o.castTo}").joinToString(" · ")
+} else listOfNotNull(
     quality,
     // One decimal: the line is short of room; the sheet has the full value.
     o.levelledDb?.let { "Levelled ${io.github.kyumus.playback.formatDb(it, 1)}" },
@@ -482,6 +488,16 @@ private fun signalPath(quality: String?, o: OutputInfo): String = listOfNotNull(
 ).joinToString(" · ")
 
 private fun pathSteps(quality: String?, o: OutputInfo): List<Pair<String, String>> {
+    // Casting: the TV fetches the file and decodes it; Kyumus's levelling
+    // and effects don't apply.
+    if (o.castTo != null) {
+        return listOf(
+            "File" to (quality ?: "Unknown"),
+            "Sent" to "Unchanged, over the home network",
+            "Decoder" to "The TV's own; Kyumus's levelling and effects are off",
+            "Output" to "Cast to ${o.castTo}",
+        )
+    }
     val decoder = when {
         o.decoder == null -> "Starting"
         o.decoder.startsWith("symphonia") -> "Kyumus (Symphonia), exact"
