@@ -34,7 +34,6 @@ android {
         versionName = kyumusVersion
         // Where the update check looks: kyumus.app's note of the newest APK.
         buildConfigField("String", "UPDATE_FEED", "\"https://kyumus.app/android/latest.json\"")
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
     // Release signing comes from the environment, so the key never enters
@@ -55,10 +54,18 @@ android {
     buildTypes {
         getByName("release") {
             signingConfig = signingConfigs.findByName("release")
+            // R8: unused code, icons and resources out; the rest shrunk.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Phones only: every phone Kyumus is for is 64-bit ARM.
+            ndk { abiFilters += listOf("arm64-v8a") }
         }
         // A test feed for debug builds (-Pkyumus.updateFeed=http://127.0.0.1:8765/latest.json
         // with adb reverse; debug builds allow plain HTTP to the phone itself).
         getByName("debug") {
+            // The emulator too.
+            ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
             (findProperty("kyumus.updateFeed") as String?)?.let {
                 buildConfigField("String", "UPDATE_FEED", "\"$it\"")
             }
@@ -87,7 +94,7 @@ val cargoNdk by tasks.registering(Exec::class) {
     doFirst { environment("ANDROID_NDK_HOME", ndk.get().asFile.path) }
     commandLine(
         "cargo", "ndk", "-t", "arm64-v8a", "-t", "x86_64", "-P", "30",
-        "-o", rustLibs.get().asFile.path, "build", "--release", "-p", "kyumus-ffi",
+        "-o", rustLibs.get().asFile.path, "build", "--profile", "android", "-p", "kyumus-ffi",
     )
 }
 

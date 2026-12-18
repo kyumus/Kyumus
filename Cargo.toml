@@ -13,3 +13,11 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+
+# The phone's library (kyumus-ffi, built by the Android app's Gradle
+# build): whole-program optimisation for a smaller, faster library.
+# The desktop keeps the plain release profile.
+[profile.android]
+inherits = "release"
+lto = true
+codegen-units = 1
