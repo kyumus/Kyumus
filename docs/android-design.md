@@ -148,7 +148,7 @@ The rule that keeps this coherent: **the wallpaper's colours are for the app; th
   - **Cover**: as large as fits, with 8 dp corners.
   - **Lyrics**: synced lines over the cover backdrop. Tapping a line seeks to it.
     - Lyrics come from the track's tags or an .lrc beside it, else from an earlier online lookup, kept in the app's cache, one answer per track. The desktop keeps them the same way, and both share the LRCLIB code in kyumus-library.
-    - With none, it says "No lyrics for this track", with a tonal **Search online** button. A note under it says what is sent: the artist, title, album and length, to lrclib.net. Nothing is looked up until it is tapped.
+    - With none, it says "No lyrics for this track", with a tonal **Search online** button. A note under it says what is sent: the artist, title, album and length of the album's tracks, to lrclib.net. Nothing is looked up until it is tapped. Tapping it also looks up the album's other tracks in the background, one at a time, skipping any with lyrics of their own or an answer already cached, and stopping if LRCLIB can't be reached; so the next tracks are ready, on the phone and on a TV being cast to.
     - While asking: "Searching LRCLIB…" with a spinner. Then the lyrics, ending with a small "Lyrics from LRCLIB"; or "LRCLIB has no lyrics for this track" with **Search again**; "Instrumental"; or "Couldn't reach LRCLIB" with **Try again**.
     - A "not found" answer is asked again by itself after two weeks, as on the desktop.
   - **Spectrum**: the desktop's sideways spectrum, 20 Hz to 20 kHz, frequency rising up the screen and scrolling in from the right, in the cover's colours.
@@ -170,7 +170,7 @@ One line in Body Small with tabular figures. Examples:
 
 - `FLAC 24/96 · Android mixer 48 kHz · Speaker`
 - `FLAC 16/44.1 · Bluetooth LDAC 96 kHz` (Android reports the codec)
-- `FLAC 24/96 · Cast to Smart TV Pro` (casting: the TV fetches the file from the phone and decodes it, so the sheet says Kyumus's levelling and effects are off)
+- `FLAC 24/96 · Cast to Smart TV Pro` (casting to Kyumus's own receiver, a page at kyumus.app/cast/ that shows the cover large over a blurred, accent-tinted backdrop of it, the title, progress and the lyrics, which the phone sends for each track, and again when it finds them later; the album folder's full-size cover is sent, as the TCL draws the page at 2560×1440; the TV fetches the file from the phone and decodes it, so the sheet says Kyumus's levelling and effects are off)
 - `FLAC 24/96 · Android mixer 96 kHz · USB: SMSL USB AUDIO` (a USB DAC at the track's own rate)
 
 **USB DACs: native rate, not bit-perfect.** On Android 14 and later, with a USB DAC attached, Kyumus asks Android to run the DAC's output at each track's own rate, 32-bit (preferred mixer attributes, which need the ordinary `MODIFY_AUDIO_SETTINGS` permission).

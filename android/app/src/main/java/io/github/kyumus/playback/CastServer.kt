@@ -147,6 +147,7 @@ class CastServer(private val context: Context) {
             "wav" -> "audio/wav"
             "jpg", "jpeg" -> "image/jpeg"
             "png" -> "image/png"
+            "webp" -> "image/webp"
             else -> "application/octet-stream"
         }
     }

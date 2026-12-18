@@ -351,6 +351,11 @@ private fun LyricsView(item: MediaItem, position: Long, seek: (Long) -> Unit) {
         } else {
             state = LyricsState.Searching
             state = withContext(Dispatchers.IO) { findOnlineLyrics(query, cacheDir) }.state()
+            if (state is LyricsState.Shown) path?.let { io.github.kyumus.playback.LyricsFound.paths.tryEmit(it) }
+            // The rest of the album too, so its next tracks are ready.
+            item.mediaMetadata.extras?.takeIf { it.containsKey(Extra.ALBUM_ID) }?.getLong(Extra.ALBUM_ID)?.let {
+                io.github.kyumus.playback.AlbumLyrics.fetch(context, it, path)
+            }
         }
     }
     when (val st = state) {
@@ -359,7 +364,8 @@ private fun LyricsView(item: MediaItem, position: Long, seek: (Long) -> Unit) {
         LyricsState.Searching -> LyricsMessage("Searching LRCLIB…") { CircularProgressIndicator(Modifier.size(32.dp)) }
         LyricsState.Missing -> LyricsMessage(
             "No lyrics for this track",
-            note = "Search online sends the artist, title, album and length to lrclib.net.",
+            note = "Search online sends the artist, title, album and length of this album's tracks to lrclib.net, " +
+                "so the next ones are ready too.",
         ) { FilledTonalButton(onClick = { asks++ }) { Text("Search online") } }
         LyricsState.NotFound -> LyricsMessage("LRCLIB has no lyrics for this track") {
             TextButton(onClick = { asks++ }) { Text("Search again") }

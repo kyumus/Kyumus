@@ -72,6 +72,14 @@ data class OutputInfo(
     val castTo: String? = null,
 )
 
+/**
+ * Lyrics just found for a track (its file path), so a TV being cast to
+ * gets them at once rather than at the track's next start.
+ */
+object LyricsFound {
+    val paths = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 8)
+}
+
 /** Shared between the service and the screens (one process). */
 object Output {
     private val mutable = MutableStateFlow(OutputInfo())
@@ -97,7 +105,7 @@ class PlaybackService : MediaLibraryService() {
     /** Saves the place every few seconds while playing. */
     private val keepPlace = object : Runnable {
         override fun run() {
-            session?.player?.let { if (it.isPlaying) store.save(it) }
+            session?.player?.let { if (it.isPlaying && Output.state.value.castTo == null) store.save(it) }
             main.postDelayed(this, 5_000)
         }
     }
@@ -135,7 +143,8 @@ class PlaybackService : MediaLibraryService() {
             }
             CastPlayer.Builder(this)
                 .setLocalPlayer(local)
-                .setRemotePlayer(RemoteCastPlayer.Builder(this).setMediaItemConverter(CastItems(castServer)).build())
+                .setRemotePlayer(RemoteCastPlayer.Builder(this).setMediaItemConverter(castItems).build())
+                .setTransferCallback(KeepQueue())
                 .build()
         }.getOrElse { local }
         store = QueueStore(this)
@@ -157,7 +166,9 @@ class PlaybackService : MediaLibraryService() {
                         Player.EVENT_REPEAT_MODE_CHANGED,
                     )
                 ) {
-                    store.save(p)
+                    // The TV knows only the tracks near the one playing; the
+                    // phone's own queue (saved before casting) is the one to keep.
+                    if (Output.state.value.castTo == null) store.save(p)
                 }
                 if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) plays.check(p)
             }
@@ -178,6 +189,18 @@ class PlaybackService : MediaLibraryService() {
         refreshDevice()
         // Kyumus stays running while it plays: sync meanwhile.
         (application as io.github.kyumus.KyumusApp).syncer.playing(true)
+        // Lyrics found on the phone while casting: to the TV straight away.
+        scope.launch {
+            LyricsFound.paths.collect { path ->
+                if (Output.state.value.castTo == null) return@collect
+                val url = castServer.url(java.io.File(path)) ?: return@collect
+                val item = castItems.original(url) ?: return@collect
+                reads.execute {
+                    val reply = trackForTv(url, item)
+                    main.post { runCatching { Cast.getSingletonInstance(this@PlaybackService).currentCastSession?.sendMessage(KyumusCastOptions.NAMESPACE, reply) } }
+                }
+            }
+        }
         // Music removed (on the phone, or by the computer): out of the queue.
         scope.launch {
             (application as io.github.kyumus.KyumusApp).syncer.arrived.collect { session?.player?.let(::dropMissing) }
@@ -321,10 +344,58 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private val castServer by lazy { CastServer(this) }
+    private val castItems by lazy { CastItems(castServer) }
+
+    /**
+     * The TV's Kyumus screen asks for each track it plays ("want": its
+     * URL); the answer is the track's cover colour and its lyrics, from the
+     * file or an earlier LRCLIB answer (the phone looks nothing up for it).
+     */
+    private val tvAsks = com.google.android.gms.cast.Cast.MessageReceivedCallback { _, _, message ->
+        val json = runCatching { org.json.JSONObject(message) }.getOrNull() ?: return@MessageReceivedCallback
+        val url = json.optString("want").takeIf { it.isNotEmpty() } ?: return@MessageReceivedCallback
+        val item = castItems.original(url) ?: return@MessageReceivedCallback
+        reads.execute {
+            val reply = trackForTv(url, item)
+            main.post {
+                runCatching { Cast.getSingletonInstance(this).currentCastSession?.sendMessage(KyumusCastOptions.NAMESPACE, reply) }
+            }
+        }
+    }
+
+    private fun trackForTv(url: String, item: MediaItem): String {
+        val m = item.mediaMetadata
+        val path = item.mediaMetadata.extras?.getString(io.github.kyumus.Extra.PATH)
+        val query = uniffi.kyumus_ffi.LyricsQuery(
+            artist = m.artist?.toString().orEmpty(),
+            title = m.title?.toString().orEmpty(),
+            album = m.albumTitle?.toString().orEmpty(),
+            durationMs = (m.durationMs ?: 0L).toULong(),
+        )
+        val lyrics = runCatching {
+            path?.let { uniffi.kyumus_ffi.localLyrics(it) }?.takeIf { it.lines.isNotEmpty() }
+                ?: (uniffi.kyumus_ffi.cachedOnlineLyrics(query, java.io.File(cacheDir, "lyrics").path) as? uniffi.kyumus_ffi.OnlineLyrics.Found)?.lyrics
+        }.getOrNull()?.takeIf { it.lines.isNotEmpty() }
+        return org.json.JSONObject().apply {
+            put("url", url)
+            m.extras?.takeIf { it.containsKey(io.github.kyumus.Extra.ACCENT) }?.getInt(io.github.kyumus.Extra.ACCENT)?.let {
+                put("accent", "#%06x".format(it and 0xffffff))
+            }
+            if (lyrics != null) {
+                put("synced", lyrics.synced)
+                put("lines", org.json.JSONArray(lyrics.lines.map { l ->
+                    org.json.JSONObject().put("text", l.text).apply { l.atMs?.let { put("at", it.toLong()) } }
+                }))
+            }
+        }.toString()
+    }
 
     /** Which TV is being cast to, for the signal path; the server only while casting. */
     private val casting = object : SessionManagerListener<CastSession> {
-        private fun on(s: CastSession) = Output.update { it.copy(castTo = s.castDevice?.friendlyName ?: "TV") }
+        private fun on(s: CastSession) {
+            Output.update { it.copy(castTo = s.castDevice?.friendlyName ?: "TV") }
+            runCatching { s.setMessageReceivedCallbacks(KyumusCastOptions.NAMESPACE, tvAsks) }
+        }
         private fun off() {
             Output.update { it.copy(castTo = null) }
             castServer.stop()

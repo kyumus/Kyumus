@@ -24,7 +24,9 @@ class CastItems(private val server: CastServer) : MediaItemConverter {
     override fun toMediaQueueItem(item: MediaItem): MediaQueueItem {
         val file = (item.localConfiguration?.uri ?: item.requestMetadata.mediaUri)?.path?.let(::File)
         val url = file?.let(server::url) ?: return default.toMediaQueueItem(item)
-        val cover = item.mediaMetadata.extras?.getString(Extra.COVER)?.let { server.url(File(it)) }
+        // The TV shows the cover large: the album folder's own image, at
+        // full size, rather than the phone's 512-pixel copy, when there is one.
+        val cover = (folderImage(file) ?: item.mediaMetadata.extras?.getString(Extra.COVER)?.let(::File))?.let(server::url)
         originals[url] = item
         val remote = item.buildUpon()
             .setUri(url)
@@ -33,6 +35,19 @@ class CastItems(private val server: CastServer) : MediaItemConverter {
             .build()
         return default.toMediaQueueItem(remote)
     }
+
+    /** An album folder's cover image (cover.*, folder.*, front.*), as the library finds it. */
+    private fun folderImage(track: File): File? {
+        val images = track.parentFile?.listFiles { f ->
+            f.isFile && f.extension.lowercase() in setOf("jpg", "jpeg", "png", "webp")
+        }.orEmpty()
+        return listOf("cover", "folder", "front").firstNotNullOfOrNull { name ->
+            images.firstOrNull { it.nameWithoutExtension.equals(name, ignoreCase = true) }
+        }
+    }
+
+    /** The phone's own item behind a URL the TV plays. */
+    fun original(url: String): MediaItem? = originals[url]
 
     override fun toMediaItem(q: MediaQueueItem): MediaItem {
         val info = q.media
