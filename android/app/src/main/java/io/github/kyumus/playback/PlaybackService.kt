@@ -2,6 +2,8 @@
 
 package io.github.kyumus.playback
 
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import android.content.Context
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
@@ -167,6 +169,20 @@ class PlaybackService : MediaSessionService() {
         refreshDevice()
         // Kyumus stays running while it plays: sync meanwhile.
         (application as io.github.kyumus.KyumusApp).syncer.playing(true)
+        // Music removed (on the phone, or by the computer): out of the queue.
+        scope.launch {
+            (application as io.github.kyumus.KyumusApp).syncer.arrived.collect { session?.player?.let(::dropMissing) }
+        }
+    }
+
+    private val scope = kotlinx.coroutines.MainScope()
+
+    /** Takes out of the queue the items whose files are gone. */
+    private fun dropMissing(player: Player) {
+        for (i in player.mediaItemCount - 1 downTo 0) {
+            val path = player.getMediaItemAt(i).localConfiguration?.uri?.path ?: continue
+            if (!java.io.File(path).exists()) player.removeMediaItem(i)
+        }
     }
 
     override fun onGetSession(controller: MediaSession.ControllerInfo) = session
@@ -178,6 +194,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        scope.cancel()
         (application as io.github.kyumus.KyumusApp).syncer.playing(false)
         main.removeCallbacks(keepPlace)
         main.removeCallbacks(countPlays)
