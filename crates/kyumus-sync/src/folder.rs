@@ -9,6 +9,7 @@
 //! media scanner skips it), is checked against its hash, then moved into
 //! place. An interrupted one stays there, to resume.
 
+use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -27,6 +28,10 @@ const PARTIAL: &str = ".kyumus-partial";
 #[derive(Default, Serialize, Deserialize)]
 struct State {
     files: Vec<HaveFile>,
+    /// Sync IDs of files removed here (not by the desktop), until the
+    /// desktop has heard.
+    #[serde(default)]
+    removed: Vec<String>,
 }
 
 pub struct Folder {
@@ -175,6 +180,56 @@ impl Folder {
             self.prune(dir);
         }
         Ok(true)
+    }
+
+    /// Removes synced files on the phone's own say-so (to make room): those
+    /// at `paths` (absolute), with the other synced files in their folders
+    /// (the album's cover and lyrics). They are reported as removed until
+    /// [`Folder::heard`]. Returns the paths that went (relative to the
+    /// folder) and the bytes freed.
+    pub fn remove(&mut self, paths: &[PathBuf]) -> Result<(Vec<String>, u64)> {
+        let dirs: HashSet<PathBuf> = paths
+            .iter()
+            .filter(|p| self.sync_id_of(p).is_some())
+            .filter_map(|p| p.parent().map(Path::to_path_buf))
+            .collect();
+        let going: Vec<HaveFile> = self
+            .state
+            .files
+            .iter()
+            .filter(|f| {
+                paths::resolve(&self.root, &f.path)
+                    .is_ok_and(|p| p.parent().is_some_and(|d| dirs.contains(d)))
+            })
+            .cloned()
+            .collect();
+        let mut gone = Vec::new();
+        let mut freed = 0;
+        for f in going {
+            if self.delete(&f.path)? {
+                freed += f.size;
+                self.state.removed.push(f.sync_id);
+                gone.push(f.path);
+            }
+        }
+        self.save()?;
+        Ok((gone, freed))
+    }
+
+    /// Synced files removed here that the desktop hasn't heard of yet.
+    pub fn removed(&self) -> &[String] {
+        &self.state.removed
+    }
+
+    /// The desktop has heard of these removals.
+    pub fn heard(&mut self, removed: &[String]) -> Result<()> {
+        self.state.removed.retain(|id| !removed.contains(id));
+        self.save()
+    }
+
+    /// The bytes of synced music here.
+    pub fn bytes(&self) -> u64 {
+        self.state.files.iter().map(|f| f.size).sum()
     }
 
     /// Moves synced files, in two steps (each to a holding name, then to

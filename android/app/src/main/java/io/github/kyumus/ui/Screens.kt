@@ -47,6 +47,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import android.text.format.Formatter
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.kyumus.LibraryModel
@@ -88,10 +91,12 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
@@ -443,6 +448,8 @@ private fun AlbumPage(d: AlbumDetail, model: LibraryModel, player: PlayerModel, 
                             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                             Text("Shuffle")
                         }
+                        Spacer(Modifier.weight(1f))
+                        AlbumMenu(d, model)
                     }
                 }
                 val tracks = copy?.tracks ?: emptyList()
@@ -504,6 +511,64 @@ private fun AlbumPage(d: AlbumDetail, model: LibraryModel, player: PlayerModel, 
                 }
             }
         }
+    }
+}
+
+/**
+ * An album's menu: for music from the computer, Remove from Phone (after
+ * asking), which frees its space and stops the computer sending it.
+ */
+@Composable
+private fun AlbumMenu(d: AlbumDetail, model: LibraryModel) {
+    val context = LocalContext.current
+    val syncer = remember { (context.applicationContext as io.github.kyumus.KyumusApp).syncer }
+    val synced = remember(d) { d.copies.flatMap { it.tracks }.map { it.path }.filter(syncer::isSynced) }
+    if (synced.isEmpty()) return
+    val computer by syncer.computer.collectAsState()
+    val snackbar = LocalSnackbar.current
+    val scope = rememberCoroutineScope()
+    var menu by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { menu = true }) {
+            Icon(Icons.Rounded.MoreVert, "More for ${d.album.title}")
+        }
+        DropdownMenu(menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = { Text("Remove from Phone") },
+                leadingIcon = { Icon(Icons.Rounded.Delete, null) },
+                onClick = { menu = false; asking = true },
+            )
+        }
+    }
+    if (asking) {
+        // Its tracks; the cover and lyrics with them are a little more.
+        val bytes = remember(synced) { synced.sumOf { java.io.File(it).length() } }
+        val from = computer?.name ?: "the computer"
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text("Remove ${d.album.title} from This Phone?") },
+            text = {
+                Text(
+                    "This frees ${Formatter.formatShortFileSize(context, bytes)}. " +
+                        "$from stops sending the album; send it again from there to have it back. " +
+                        "If one of its tracks is in a playlist sent from $from, that track comes back with the playlist.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    asking = false
+                    scope.launch {
+                        val freed = syncer.remove(synced)
+                        model.back()
+                        snackbar?.showSnackbar(
+                            "Removed ${d.album.title} · ${Formatter.formatShortFileSize(context, freed)} freed",
+                        )
+                    }
+                }) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
+        )
     }
 }
 

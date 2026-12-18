@@ -14,7 +14,9 @@ use kyumus_library::{Library, Progress, SyncItem};
 use kyumus_sync::DeviceId;
 use kyumus_sync::folder::Folder;
 use kyumus_sync::library::{LibraryDesktop, LibraryPhone};
-use kyumus_sync::session::{self, Served};
+use kyumus_sync::manifest::RESERVE;
+use kyumus_sync::session::{self, DesktopSummary, PhoneSummary, Served};
+use kyumus_sync::wire::Waiting;
 
 mod common;
 use common::track;
@@ -26,6 +28,17 @@ fn phone_id() -> DeviceId {
 }
 
 fn sync(desktop: &Arc<Mutex<Library>>, phone: &mut Library, folder: &Path, phone_music: &Path) {
+    sync_with(desktop, phone, folder, phone_music, None);
+}
+
+/// A sync with the phone saying how much room it has.
+fn sync_with(
+    desktop: &Arc<Mutex<Library>>,
+    phone: &mut Library,
+    folder: &Path,
+    phone_music: &Path,
+    free: Option<u64>,
+) -> (DesktopSummary, PhoneSummary) {
     let (mut d, mut p) = UnixStream::pair().unwrap();
     let lib = desktop.clone();
     let server = std::thread::spawn(move || {
@@ -33,15 +46,18 @@ fn sync(desktop: &Arc<Mutex<Library>>, phone: &mut Library, folder: &Path, phone
         session::serve(&mut d, &phone_id(), &mut desk, None, 0)
     });
     let mut f = Folder::open(folder).unwrap();
-    {
+    let ps = {
         let mut side = LibraryPhone::new(phone).unwrap();
-        session::sync(&mut p, "Phone", &mut f, &mut side, None).unwrap();
-    }
+        session::sync(&mut p, "Phone", &mut f, &mut side, free).unwrap()
+    };
     drop(p);
-    assert!(matches!(server.join().unwrap().unwrap(), Served::Synced(_)));
+    let Served::Synced(ds) = server.join().unwrap().unwrap() else {
+        panic!("not a sync")
+    };
     // The phone's library finds what arrived.
     phone.add_root(phone_music).unwrap();
     phone.scan(&quiet).unwrap();
+    (ds, ps)
 }
 
 fn playlist_named(lib: &Library, name: &str) -> Option<i64> {
@@ -172,4 +188,100 @@ fn library_to_library() {
     assert!(p_cover.exists(), "track two is still there");
     let ph_bus = playlist_named(&phone, "On the bus").unwrap();
     assert!(phone.playlist_paths(ph_bus).unwrap().is_empty());
+}
+
+/// Removed on the phone to make room: gone at once, and not sent again,
+/// while what else was sent stays. Then, with little room, an album waits.
+#[test]
+fn removed_on_the_phone_and_waiting_for_room() {
+    let tmp = tempfile::tempdir().unwrap();
+    let music = tmp.path().join("desktop/Music");
+    let one = music.join("Artist/Album/01.wav");
+    track(&one, "Album", "Artist", "One", "1");
+    track(
+        &music.join("Artist/Album/02.wav"),
+        "Album",
+        "Artist",
+        "Two",
+        "2",
+    );
+    track(
+        &music.join("Other/Thing/01.wav"),
+        "Thing",
+        "Other",
+        "Else",
+        "3",
+    );
+    track(
+        &music.join("Third/Later/01.wav"),
+        "Later",
+        "Third",
+        "Late",
+        "4",
+    );
+    fs::write(music.join("Artist/Album/Folder.jpg"), b"a cover").unwrap();
+
+    let mut desk = Library::open(
+        &tmp.path().join("desktop/l.db"),
+        &tmp.path().join("desktop/c"),
+    )
+    .unwrap();
+    desk.add_root(&music).unwrap();
+    desk.scan(&quiet).unwrap();
+    desk.add_phone(phone_id().as_str(), "Phone").unwrap();
+    let albums = desk
+        .albums(kyumus_library::AlbumSort::Title, 10, 0)
+        .unwrap();
+    let id = |t: &str| albums.iter().find(|a| a.title == t).unwrap().id;
+    for a in ["Album", "Thing"] {
+        desk.send_to_phone(phone_id().as_str(), &SyncItem::Album(id(a)))
+            .unwrap();
+    }
+    let desk = Arc::new(Mutex::new(desk));
+    let phone_music = tmp.path().join("phone/Music");
+    let folder = phone_music.join("Kyumus");
+    let mut phone =
+        Library::open(&tmp.path().join("phone/l.db"), &tmp.path().join("phone/c")).unwrap();
+    sync(&desk, &mut phone, &folder, &phone_music);
+    let p_one = folder.join("Artist/Album/01.wav");
+    let p_cover = folder.join("Artist/Album/cover.jpg");
+    assert!(p_one.exists() && p_cover.exists());
+
+    // Removed on the phone (one track named: its album folder goes).
+    let (gone, freed) = Folder::open(&folder)
+        .unwrap()
+        .remove(std::slice::from_ref(&p_one))
+        .unwrap();
+    assert_eq!(gone.len(), 3, "both tracks and the cover: {gone:?}");
+    assert!(freed > 0);
+    assert!(!p_one.exists() && !p_cover.exists());
+    assert!(!folder.join("Artist").exists(), "empty folders go");
+    assert_eq!(Folder::open(&folder).unwrap().removed().len(), 3);
+
+    sync(&desk, &mut phone, &folder, &phone_music);
+    assert!(!p_one.exists(), "not sent again");
+    assert!(folder.join("Other/Thing/01.wav").exists());
+    assert!(Folder::open(&folder).unwrap().removed().is_empty(), "heard");
+    let entries = desk
+        .lock()
+        .unwrap()
+        .sync_entries(phone_id().as_str())
+        .unwrap();
+    assert_eq!(entries.len(), 1, "only Thing is still sent");
+    assert_eq!(entries[0].item, SyncItem::Album(id("Thing")));
+
+    // No room for another album: it waits, and goes once there is.
+    desk.lock()
+        .unwrap()
+        .send_to_phone(phone_id().as_str(), &SyncItem::Album(id("Later")))
+        .unwrap();
+    let (ds, ps) = sync_with(&desk, &mut phone, &folder, &phone_music, Some(RESERVE));
+    let late = folder.join("Third/Later/01.wav");
+    assert!(!late.exists());
+    assert_eq!(ds.waiting.albums, 1);
+    assert_eq!(ps.waiting, ds.waiting);
+    assert_eq!(ds.free_bytes, Some(RESERVE));
+    let (ds, _) = sync_with(&desk, &mut phone, &folder, &phone_music, Some(RESERVE * 2));
+    assert!(late.exists());
+    assert_eq!(ds.waiting, Waiting::default());
 }

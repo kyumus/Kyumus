@@ -700,11 +700,16 @@ fn serve_phone<L: Link>(
             Ok(Vec::new())
         }
         Served::Synced(summary) => {
-            let _ = s
-                .lib
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .mark_synced(phone.as_str());
+            {
+                let lib = s.lib.lock().unwrap_or_else(|e| e.into_inner());
+                let _ = lib.mark_synced(phone.as_str());
+                let _ = lib.set_phone_space(
+                    phone.as_str(),
+                    summary.free_bytes,
+                    summary.waiting.albums,
+                    summary.waiting.bytes,
+                );
+            }
             (s.events)(Event::Synced {
                 phone: phone.clone(),
                 summary,
@@ -792,6 +797,9 @@ mod tests {
             last_sync_at: None,
             copies: Copies::Original,
             usb_serial: serial.map(Into::into),
+            free_bytes: None,
+            waiting_albums: 0,
+            waiting_bytes: 0,
         }
     }
 

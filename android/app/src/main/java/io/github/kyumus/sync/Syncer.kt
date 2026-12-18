@@ -25,6 +25,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import uniffi.kyumus_ffi.KyumusException
@@ -96,6 +97,16 @@ class Syncer(private val context: Context, private val library: () -> MusicLibra
 
     private val _lastSynced = MutableStateFlow(prefs.getLong("last-synced", 0L))
     val lastSynced: StateFlow<Long> = _lastSynced
+
+    /** Held back on the computer at the last sync: no room here. */
+    private val _waiting = MutableStateFlow(
+        Waiting(prefs.getInt("waiting-albums", 0), prefs.getLong("waiting-bytes", 0L)),
+    )
+    val waiting: StateFlow<Waiting> = _waiting
+
+    /** Rises when music from the computer comes or goes: space to read again. */
+    private val _changes = MutableStateFlow(0)
+    val changes: StateFlow<Int> = _changes
 
     /** Whether to sync while music plays, and now and then on Wi-Fi. */
     private val _background = MutableStateFlow(prefs.getBoolean("background", true))
@@ -257,9 +268,40 @@ class Syncer(private val context: Context, private val library: () -> MusicLibra
     private fun synced(result: SyncResult) {
         val now = System.currentTimeMillis()
         _lastSynced.value = now
-        prefs.edit().putLong("last-synced", now).apply()
-        if (result.added > 0u || result.removed > 0u) _arrived.tryEmit(Unit)
+        val waiting = Waiting(result.waitingAlbums.toInt(), result.waitingBytes.toLong())
+        _waiting.value = waiting
+        prefs.edit().putLong("last-synced", now)
+            .putInt("waiting-albums", waiting.albums).putLong("waiting-bytes", waiting.bytes).apply()
+        if (result.added > 0u || result.removed > 0u) {
+            _changes.value++
+            _arrived.tryEmit(Unit)
+        }
     }
+
+    /** Whether the file at [path] is music from the computer. */
+    fun isSynced(path: String) = path.startsWith(folder.path + "/")
+
+    /**
+     * Removes music from the computer, to make room: the tracks at [paths]
+     * and their album's cover and lyrics. The computer stops sending it at
+     * the next sync (soon, if connected). Returns the bytes freed.
+     */
+    suspend fun remove(paths: List<String>): Long {
+        val r = withContext(Dispatchers.IO) { sync.remove(paths) }
+        _changes.value++
+        _arrived.tryEmit(Unit)
+        soon()
+        return r.freedBytes.toLong()
+    }
+
+    /** Music from the computer here, and the room left, in bytes. */
+    suspend fun space(): Space = withContext(Dispatchers.IO) {
+        Space(sync.syncedBytes().toLong(), freeBytes().toLong())
+    }
+
+    data class Waiting(val albums: Int, val bytes: Long)
+
+    data class Space(val synced: Long, val free: Long)
 
     /**
      * Plugged into the paired computer: syncs by cable until it is

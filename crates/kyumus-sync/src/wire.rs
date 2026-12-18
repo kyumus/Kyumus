@@ -76,6 +76,11 @@ pub struct Report {
     pub playlists: Vec<Playlist>,
     /// Free space where the files go.
     pub free_bytes: Option<u64>,
+    /// Synced files removed on the phone itself, to make room: the desktop
+    /// stops sending what they came with. (Newer than protocol 1's first
+    /// release; an older desktop ignores it.)
+    #[serde(default)]
+    pub removed: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,6 +142,19 @@ pub struct Plan {
     pub playlists: Vec<Playlist>,
     /// Events up to and including this `seq` are kept; forget them.
     pub events_ack: Option<u64>,
+    /// Sent to the phone but held back for now: no room for them (whole
+    /// albums, by folder). (Newer than protocol 1's first release.)
+    #[serde(default)]
+    pub waiting: Waiting,
+}
+
+/// What is held back for want of space on the phone.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Waiting {
+    /// Album folders.
+    pub albums: u32,
+    pub files: u32,
+    pub bytes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

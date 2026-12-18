@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -186,7 +187,26 @@ internal fun ComputerSection(model: io.github.kyumus.LibraryModel) {
             "Plugged into ${c.name} with a USB cable, Kyumus syncs by cable: faster, and without Wi-Fi. " +
                 "The first time, Android asks whether to open Kyumus: make it the default, then OK.",
         )
-        Explanation("Music from ${c.name} goes in ${syncer.folder.path.substringAfterLast("/0/")}.")
+        val waiting by syncer.waiting.collectAsState()
+        val changes by syncer.changes.collectAsState()
+        val space by produceState<io.github.kyumus.sync.Syncer.Space?>(null, changes, lastSynced) {
+            value = syncer.space()
+        }
+        val where = syncer.folder.path.substringAfterLast("/0/")
+        Explanation(
+            space?.let {
+                "Music from ${c.name} goes in $where: ${Formatter.formatShortFileSize(context, it.synced)} of it, " +
+                    "with ${Formatter.formatShortFileSize(context, it.free)} free on this phone. " +
+                    "To make room, remove an album from its menu, here or on ${c.name}."
+            } ?: "Music from ${c.name} goes in $where.",
+        )
+        if (waiting.albums > 0) {
+            Explanation(
+                "No room for " + (if (waiting.albums == 1) "1 album" else "${waiting.albums} albums") +
+                    " (${Formatter.formatShortFileSize(context, waiting.bytes)}) from ${c.name}: " +
+                    "they come once there is. Kyumus keeps 256 MB free.",
+            )
+        }
     }
 
     model.pairingOffer?.let { uri ->

@@ -62,7 +62,22 @@ pub struct SyncResult {
     pub added: u64,
     pub removed: u64,
     pub failed: u64,
+    /// Held back on the computer: no room here.
+    pub waiting_albums: u32,
+    pub waiting_bytes: u64,
 }
+
+/// What [`PhoneSync::remove`] removed.
+#[derive(uniffi::Record)]
+pub struct Removed {
+    /// Absolute paths, for the library to scan.
+    pub paths: Vec<String>,
+    pub freed_bytes: u64,
+}
+
+/// The sync folder's list is read and written by a sync, or a removal,
+/// one at a time (the network's and the cable's `PhoneSync` share it).
+static FOLDER: Mutex<()> = Mutex::new(());
 
 #[uniffi::export(callback_interface)]
 pub trait SyncListener: Send + Sync {
@@ -231,6 +246,7 @@ impl PhoneSync {
     ) -> Result<SyncResult> {
         // A connection of its own, as a scan has: browsing carries on.
         let mut lib = kyumus_library::Library::open(&library.db, &library.covers)?;
+        let _only = FOLDER.lock().unwrap_or_else(|e| e.into_inner());
         let mut folder = Folder::open(&self.folder)?;
         let summary = {
             let mut phone = LibraryPhone::new(&mut lib)?.on_progress(|p| {
@@ -260,6 +276,8 @@ impl PhoneSync {
             added: summary.added.len() as u64,
             removed: summary.removed.len() as u64,
             failed: summary.failed.len() as u64,
+            waiting_albums: summary.waiting.albums,
+            waiting_bytes: summary.waiting.bytes,
         })
     }
 }
@@ -390,6 +408,35 @@ impl PhoneSync {
     /// 30 s), [`Self::wait_for_changes`] returns true instead, to sync.
     pub fn sync_again(&self) {
         self.again.store(true, Ordering::SeqCst);
+    }
+
+    /// Removes music the computer sent, to make room: the files of the
+    /// tracks at `paths` (absolute), and the other synced files in their
+    /// folders (cover, lyrics). The computer stops sending them at the next
+    /// sync. Waits for a sync in progress to finish. Rescan after.
+    pub fn remove(&self, paths: Vec<String>) -> Result<Removed> {
+        let _only = FOLDER.lock().unwrap_or_else(|e| e.into_inner());
+        let mut folder = Folder::open(&self.folder)?;
+        let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+        let (gone, freed) = folder.remove(&paths)?;
+        Ok(Removed {
+            paths: gone
+                .iter()
+                .map(|p| self.folder.join(p).display().to_string())
+                .collect(),
+            freed_bytes: freed,
+        })
+    }
+
+    /// Whether the file at `path` (absolute) came from the computer.
+    pub fn is_synced(&self, path: String) -> bool {
+        Folder::open(&self.folder)
+            .is_ok_and(|f| f.sync_id_of(std::path::Path::new(&path)).is_some())
+    }
+
+    /// The bytes of music from the computer here.
+    pub fn synced_bytes(&self) -> u64 {
+        Folder::open(&self.folder).map_or(0, |f| f.bytes())
     }
 
     /// Breaks off a wait or a sync in progress.

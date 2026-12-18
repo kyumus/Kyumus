@@ -292,6 +292,14 @@ const V12: &str = "
 ALTER TABLE sync_phones ADD COLUMN usb_serial TEXT;
 ";
 
+/// Space on each phone: free at its last sync, and what is waiting for
+/// room there (albums, bytes).
+const V13: &str = "
+ALTER TABLE sync_phones ADD COLUMN free_bytes INTEGER;
+ALTER TABLE sync_phones ADD COLUMN waiting_albums INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE sync_phones ADD COLUMN waiting_bytes INTEGER NOT NULL DEFAULT 0;
+";
+
 pub fn migrations() -> Migrations<'static> {
     Migrations::new(vec![
         M::up(V1),
@@ -307,6 +315,7 @@ pub fn migrations() -> Migrations<'static> {
         M::up(V10),
         M::up(V11),
         M::up(V12),
+        M::up(V13),
     ])
 }
 

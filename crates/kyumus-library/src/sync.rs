@@ -32,6 +32,11 @@ pub struct SyncPhone {
     pub copies: Copies,
     /// Its USB serial number, once it has synced by cable.
     pub usb_serial: Option<String>,
+    /// Free space where its music goes, after its last sync.
+    pub free_bytes: Option<u64>,
+    /// Albums sent to it but held back at its last sync: no room for them.
+    pub waiting_albums: u32,
+    pub waiting_bytes: u64,
 }
 
 /// How the files sent to a phone are made.
@@ -181,7 +186,8 @@ impl Library {
 
     pub fn phones(&self) -> Result<Vec<SyncPhone>> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT id, name, paired_at, last_sync_at, copies, usb_serial
+            "SELECT id, name, paired_at, last_sync_at, copies, usb_serial,
+                    free_bytes, waiting_albums, waiting_bytes
              FROM sync_phones ORDER BY paired_at",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -192,6 +198,9 @@ impl Library {
                 last_sync_at: r.get(3)?,
                 copies: Copies::parse(&r.get::<_, String>(4)?),
                 usb_serial: r.get(5)?,
+                free_bytes: r.get::<_, Option<i64>>(6)?.map(|b| b.max(0) as u64),
+                waiting_albums: r.get(7)?,
+                waiting_bytes: r.get::<_, i64>(8)?.max(0) as u64,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -258,6 +267,28 @@ impl Library {
         Ok(())
     }
 
+    /// Notes the space on `phone` after a sync: free (if it said), and what
+    /// is waiting for room.
+    pub fn set_phone_space(
+        &self,
+        phone: &str,
+        free_bytes: Option<u64>,
+        waiting_albums: u32,
+        waiting_bytes: u64,
+    ) -> Result<()> {
+        self.conn.execute(
+            "UPDATE sync_phones SET free_bytes = ?2, waiting_albums = ?3, waiting_bytes = ?4
+              WHERE id = ?1",
+            params![
+                phone,
+                free_bytes.map(|b| b.min(i64::MAX as u64) as i64),
+                waiting_albums,
+                waiting_bytes.min(i64::MAX as u64) as i64
+            ],
+        )?;
+        Ok(())
+    }
+
     // ------------------------------------------------------------ entries
 
     fn entry_key(&self, item: &SyncItem) -> Result<Option<(&'static str, String)>> {
@@ -293,6 +324,26 @@ impl Library {
             )?;
         }
         Ok(())
+    }
+
+    /// Tracks removed on `phone` itself (by Kyumus there, to make room): it
+    /// no longer gets them as single tracks, nor the albums they are on.
+    /// Playlists stay. Returns how many entries went.
+    pub fn removed_on_phone(&self, phone: &str, tracks: &[PathBuf]) -> Result<usize> {
+        let mut gone = 0;
+        for t in tracks {
+            gone += self.conn.execute(
+                "DELETE FROM sync_entries WHERE phone_id = ?1 AND kind = 'track' AND ref = ?2",
+                params![phone, text(t)],
+            )?;
+            gone += self.conn.execute(
+                "DELETE FROM sync_entries WHERE phone_id = ?1 AND kind = 'album' AND ref IN
+                   (SELECT a.key FROM tracks t JOIN variants v ON v.id = t.variant_id
+                      JOIN albums a ON a.id = v.album_id WHERE t.path = ?2)",
+                params![phone, text(t)],
+            )?;
+        }
+        Ok(gone)
     }
 
     /// Gives an entry its own copies setting, or (`None`) the phone's.

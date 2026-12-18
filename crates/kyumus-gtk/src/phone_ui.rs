@@ -64,6 +64,8 @@ pub struct Phones {
     sending: RefCell<HashMap<String, Progress>>,
     /// When progress was last shown: it comes with every block sent.
     shown: Cell<Option<Instant>>,
+    /// Albums waiting for room on each phone, as last told.
+    waiting: RefCell<HashMap<String, u32>>,
 }
 
 /// How often progress is shown while files are on their way.
@@ -249,7 +251,14 @@ fn handle(ctx: &Ctx, e: Event) {
                 finished = summary.events > 0 || summary.sent > 0 || summary.deleted > 0;
                 let id = phone.as_str();
                 let was_sending = phones.sending.borrow_mut().remove(id).is_some();
-                if was_sending || summary.deleted > 0 {
+                // Albums waiting: told when that changes, not every sync.
+                let told = phones
+                    .waiting
+                    .borrow_mut()
+                    .insert(id.to_owned(), summary.waiting.albums);
+                let new_waiting =
+                    summary.waiting.albums > 0 && told.is_none_or(|n| n != summary.waiting.albums);
+                if was_sending || summary.deleted > 0 || new_waiting {
                     notices.push((
                         id.to_owned(),
                         Notice::Finished {
@@ -257,6 +266,7 @@ fn handle(ctx: &Ctx, e: Event) {
                             bytes: summary.bytes,
                             failed: summary.failed.len(),
                             deleted: summary.deleted,
+                            waiting: summary.waiting,
                         },
                     ));
                 }
@@ -311,6 +321,7 @@ enum Notice {
         bytes: u64,
         failed: usize,
         deleted: usize,
+        waiting: kyumus_sync::wire::Waiting,
     },
     Stopped(String),
 }
@@ -335,6 +346,7 @@ fn notice(ctx: &Ctx, phone: &str, what: Notice) {
             bytes,
             failed,
             deleted,
+            waiting,
         } => {
             let mut parts = Vec::new();
             if *sent > 0 {
@@ -351,6 +363,17 @@ fn notice(ctx: &Ctx, phone: &str, what: Notice) {
                     *deleted as u32,
                 ));
             }
+            if waiting.albums > 0 {
+                parts.push(format!(
+                    "{} ({})",
+                    ntr(
+                        "no room for {n} album",
+                        "no room for {n} albums",
+                        waiting.albums
+                    ),
+                    glib::format_size(waiting.bytes)
+                ));
+            }
             if *failed > 0 {
                 parts.push(ntr(
                     "{n} to send again",
@@ -358,7 +381,12 @@ fn notice(ctx: &Ctx, phone: &str, what: Notice) {
                     *failed as u32,
                 ));
             }
-            (trf("{0} is up to date", &[("0", &name)]), parts.join(" · "))
+            let title = if waiting.albums > 0 {
+                trf("Not enough room on {0}", &[("0", &name)])
+            } else {
+                trf("{0} is up to date", &[("0", &name)])
+            };
+            (title, parts.join(" · "))
         }
         Notice::Stopped(e) => (
             trf("Sending to {0} stopped", &[("0", &name)]),
@@ -1160,6 +1188,24 @@ fn phone_group(
 ) -> adw::PreferencesGroup {
     let st = ctx.phones.status(&phone.id);
     let mut description = status_text(phone, &st);
+    if let Some(free) = phone.free_bytes {
+        description.push('\n');
+        description.push_str(&trf(
+            "{0} free on the phone",
+            &[("0", &glib::format_size(free))],
+        ));
+    }
+    if phone.waiting_albums > 0 {
+        description.push('\n');
+        description.push_str(
+            &crate::i18n::ntr(
+                "No room for {n} album ({0}): it goes once there is. Remove something here, or on the phone from the album's menu.",
+                "No room for {n} albums ({0}): they go once there is. Remove something here, or on the phone from the album's menu.",
+                phone.waiting_albums,
+            )
+            .replace("{0}", &glib::format_size(phone.waiting_bytes)),
+        );
+    }
     let copying = ctx.phones.copying.get();
     if copying > 0 {
         description.push('\n');

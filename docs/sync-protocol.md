@@ -51,8 +51,8 @@ The desktop watches for phones plugged in by USB (once a second, from the device
 |---|---|---|---|
 | 1 | phone | `hello` | protocol version, phone's name |
 | 2 | desktop | `welcome`, or `refused` with a reason | not paired, or a version mismatch |
-| 3 | phone | `report` | synced files (sync ID, path, size, hash), part-received files, unacknowledged events, playlists of synced tracks, free space |
-| 4 | desktop | `plan` | deletions, moves, files to send, the playlists as they now are, and "events up to *n* are kept" |
+| 3 | phone | `report` | synced files (sync ID, path, size, hash), part-received files, unacknowledged events, playlists of synced tracks, free space, files removed on the phone |
+| 4 | desktop | `plan` | deletions, moves, files to send, the playlists as they now are, "events up to *n* are kept", and what is waiting for room |
 | 5 | desktop | `file-start`, data, `file-end` | one file, from an offset if part of it arrived before |
 | 6 | phone | `file-done` | whether the hash checked out |
 | 7 | desktop | `finished` | |
@@ -88,6 +88,10 @@ If the connection breaks anywhere, the next sync carries on:
 - An album folder's image (`cover.*`, `folder.*`, `front.*`…) goes as `cover.<ext>` in the album's folder on the phone. The phone's library finds it as it would on the desktop.
 - A track's `.lrc` file goes beside it, named after the phone's copy of the track (so `01.lrc` stays beside `01.opus`).
 - Lyrics found on LRCLIB are not sent: the phone looks them up itself.
+
+**Removing on the phone.** An album that came from the computer has Remove from Phone in its menu on the phone. Its files go at once, with the cover and lyrics in its folder, so the space is free even with the computer off. The phone lists their sync IDs in its next `report` (until a `plan` comes back, which shows the desktop took the report). The desktop then stops sending what brought them: the album, or the track sent on its own. A track that is also in a playlist sent to the phone comes back with the playlist; the phone says so before removing. On the desktop, the Phone page's remove button, or unticking "Send to <phone>", does the same from the other side. (`removed` in the report and `waiting` in the plan came after protocol 1's first release. Both default to empty, so an older app on either side ignores them.)
+
+**Room on the phone.** The phone's report says how much space is free. The desktop sends only what fits in that space plus what the plan's deletions free, keeping 256 MB spare. It goes a whole album folder at a time and in order, so a smaller album may still go after one that didn't fit. The rest waits, and the `plan` says how much (albums, files, bytes). Playlists sent to the phone leave out tracks that are waiting, until they arrive. Both apps show the free space and anything waiting: the desktop on the Phone page (and in its notice when that changes), the phone in Settings → Computer.
 
 **Smaller copies** follow a setting per phone, which an album, track or playlist sent can override:
 - *As they are*: every file is sent unchanged.

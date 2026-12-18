@@ -285,6 +285,20 @@ impl Desktop for LibraryDesktop {
             .map_err(lib_err)
     }
 
+    fn removed_on_phone(&mut self, phone: &DeviceId, removed: &[String]) -> Result<()> {
+        let lib = self.lock();
+        // Tracks only: covers and lyrics go with their tracks.
+        let mut tracks = Vec::new();
+        for id in removed {
+            if let Some(p) = lib.path_for_sync_id(id).map_err(lib_err)? {
+                tracks.push(p);
+            }
+        }
+        lib.removed_on_phone(phone.as_str(), &tracks)
+            .map_err(lib_err)?;
+        Ok(())
+    }
+
     fn progress(&mut self, phone: &DeviceId, p: &Progress) {
         if let Some(f) = &mut self.progress {
             f(phone, p);

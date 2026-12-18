@@ -28,7 +28,7 @@ use crate::manifest;
 use crate::merge::{self, Merged};
 use crate::pairing::{PairingCode, PairingOffer};
 use crate::wire::{
-    self, CHUNK, Frame, Message, PROTOCOL, PhoneEvent, Plan, Playlist, Report, SendFile,
+    self, CHUNK, Frame, Message, PROTOCOL, PhoneEvent, Plan, Playlist, Report, SendFile, Waiting,
 };
 use crate::{DeviceId, Error, Result};
 
@@ -77,6 +77,12 @@ pub trait Desktop {
     /// base.
     fn store_playlists(&mut self, phone: &DeviceId, merged: &Merged) -> Result<()>;
 
+    /// Files removed on the phone itself, by sync ID: stop sending what
+    /// brought them.
+    fn removed_on_phone(&mut self, _phone: &DeviceId, _removed: &[String]) -> Result<()> {
+        Ok(())
+    }
+
     fn progress(&mut self, _phone: &DeviceId, _p: &Progress) {}
 }
 
@@ -120,6 +126,11 @@ pub struct DesktopSummary {
     pub deleted: usize,
     pub moved: usize,
     pub events: usize,
+    /// Held back: no room on the phone.
+    pub waiting: Waiting,
+    /// Free on the phone after this sync (as it said before, less what was
+    /// sent, plus what was deleted), if it said.
+    pub free_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -129,6 +140,8 @@ pub struct PhoneSummary {
     pub added: Vec<String>,
     pub removed: Vec<String>,
     pub failed: Vec<String>,
+    /// Held back on the desktop: no room here.
+    pub waiting: Waiting,
 }
 
 /// The desktop's side of a connection from `phone` (its ID from the TLS
@@ -211,6 +224,10 @@ fn sync_desktop<S: Read + Write>(
     };
     desktop.record_events(phone, &report.events)?;
     let events_ack = report.events.iter().map(|e| e.seq).max();
+    // Removed on the phone: not sent again (before what it wants is read).
+    if !report.removed.is_empty() {
+        desktop.removed_on_phone(phone, &report.removed)?;
+    }
 
     let mut wanted = desktop.wanted(phone)?;
     let making: HashSet<String> = desktop.making(phone).into_iter().collect();
@@ -231,11 +248,27 @@ fn sync_desktop<S: Read + Write>(
             }
         }
     }
-    let files = match manifest::plan(&wanted, &report.files, &report.partial) {
+    let mut files = match manifest::plan(&wanted, &report.files, &report.partial) {
         Ok(f) => f,
         Err(e) => return Err(wire::refuse(stream, &e.to_string())),
     };
-    let ids: HashSet<&str> = wanted.iter().map(|w| w.sync_id.as_str()).collect();
+    let unsent: HashSet<String> = files.send.iter().map(|(f, _)| f.sync_id.clone()).collect();
+    let waiting = match report.free_bytes {
+        Some(free) => manifest::fit(&mut files, &report.files, free),
+        None => Waiting::default(),
+    };
+    // Held back for want of room: not in playlists yet either, or the
+    // phone's playlists, lacking them, would seem to have dropped them.
+    let held: HashSet<&str> = unsent
+        .iter()
+        .map(String::as_str)
+        .filter(|id| !files.send.iter().any(|(f, _)| f.sync_id == *id))
+        .collect();
+    let ids: HashSet<&str> = wanted
+        .iter()
+        .map(|w| w.sync_id.as_str())
+        .filter(|id| !held.contains(id))
+        .collect();
     let (base, now) = desktop.playlists(phone)?;
     let mut merged = merge::playlists(&base, &now, &report.playlists);
     // Only tracks the phone will have.
@@ -250,6 +283,16 @@ fn sync_desktop<S: Read + Write>(
 
     summary.deleted = files.delete.len();
     summary.moved = files.moves.len();
+    summary.waiting = waiting;
+    summary.free_bytes = report.free_bytes.map(|free| {
+        let freed: u64 = report
+            .files
+            .iter()
+            .filter(|h| files.delete.contains(&h.path))
+            .map(|h| h.size)
+            .sum();
+        (free + freed).saturating_sub(files.bytes())
+    });
     wire::send(
         stream,
         &Message::Plan(Plan {
@@ -258,6 +301,7 @@ fn sync_desktop<S: Read + Write>(
             send: files.send.iter().map(|(f, _)| f.clone()).collect(),
             playlists: merged.to_phone.clone(),
             events_ack,
+            waiting,
         }),
     )?;
 
@@ -366,12 +410,19 @@ pub fn sync<S: Read + Write>(
             events: library.events(folder)?,
             playlists: library.playlists(folder)?,
             free_bytes,
+            removed: folder.removed().to_vec(),
         }),
     )?;
+    let removed = folder.removed().to_vec();
     let Message::Plan(plan) = wire::receive(stream)? else {
         return Err(Error::Protocol("expected a plan".into()));
     };
-    let mut summary = PhoneSummary::default();
+    // The plan comes after the desktop has taken the report.
+    folder.heard(&removed)?;
+    let mut summary = PhoneSummary {
+        waiting: plan.waiting,
+        ..PhoneSummary::default()
+    };
     for path in &plan.delete {
         if folder.delete(path)? {
             summary.removed.push(path.clone());

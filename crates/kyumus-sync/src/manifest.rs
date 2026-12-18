@@ -14,7 +14,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::paths;
-use crate::wire::{HaveFile, Move, PartialFile, SendFile};
+use crate::wire::{HaveFile, Move, PartialFile, SendFile, Waiting};
 use crate::{Error, Result};
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -87,6 +87,55 @@ pub fn plan(wanted: &[SendFile], have: &[HaveFile], partial: &[PartialFile]) -> 
     Ok(plan)
 }
 
+/// Room kept free on the phone: a full phone misbehaves.
+pub const RESERVE: u64 = 256 << 20;
+
+/// Fits `plan`'s files into the phone's `free` space (plus what its
+/// deletions free, less [`RESERVE`]), a whole album folder at a time, in
+/// order: what doesn't fit is held back, and an album that does may still
+/// go after one that didn't. Returns what was held back.
+pub fn fit(plan: &mut FilePlan, have: &[HaveFile], free: u64) -> Waiting {
+    let freed: u64 = have
+        .iter()
+        .filter(|h| plan.delete.contains(&h.path))
+        .map(|h| h.size)
+        .sum();
+    let mut room = (free + freed).saturating_sub(RESERVE);
+    let dir = |p: &str| p.rsplit_once('/').map_or("", |(d, _)| d).to_lowercase();
+    // Folders in the order their first file comes, with their bytes.
+    let mut order: Vec<String> = Vec::new();
+    let mut need: HashMap<String, u64> = HashMap::new();
+    for (f, from) in &plan.send {
+        let d = dir(&f.path);
+        if !need.contains_key(&d) {
+            order.push(d.clone());
+        }
+        *need.entry(d).or_default() += f.size - from;
+    }
+    let mut held = HashSet::new();
+    for d in order {
+        let n = need[&d];
+        if n <= room {
+            room -= n;
+        } else {
+            held.insert(d);
+        }
+    }
+    let mut waiting = Waiting {
+        albums: held.len() as u32,
+        ..Waiting::default()
+    };
+    plan.send.retain(|(f, from)| {
+        let keep = !held.contains(&dir(&f.path));
+        if !keep {
+            waiting.files += 1;
+            waiting.bytes += f.size - from;
+        }
+        keep
+    });
+    waiting
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,6 +147,66 @@ mod tests {
             size: 100,
             hash: hash.into(),
         }
+    }
+
+    fn big(id: &str, path: &str, mb: u64) -> (SendFile, u64) {
+        let f = SendFile {
+            sync_id: id.into(),
+            path: path.into(),
+            size: mb << 20,
+            hash: "h".into(),
+        };
+        (f, 0)
+    }
+
+    #[test]
+    fn fits_whole_albums_into_the_room() {
+        let mut p = FilePlan {
+            send: vec![
+                big("1", "A/One/1.flac", 300),
+                big("2", "A/One/2.flac", 300),
+                big("3", "B/Two/1.flac", 900),
+                big("4", "C/Three/1.flac", 100),
+            ],
+            ..FilePlan::default()
+        };
+        // 1 GB free plus the reserve: One (600 MB) fits, Two (900) then
+        // doesn't, Three (100) still does.
+        let w = fit(&mut p, &[], (1024 << 20) + RESERVE);
+        let ids: Vec<&str> = p.send.iter().map(|(f, _)| f.sync_id.as_str()).collect();
+        assert_eq!(ids, ["1", "2", "4"]);
+        assert_eq!(
+            w,
+            Waiting {
+                albums: 1,
+                files: 1,
+                bytes: 900 << 20
+            }
+        );
+    }
+
+    #[test]
+    fn deletions_make_room_first() {
+        let mut p = FilePlan {
+            delete: vec!["Old/Album/1.flac".into()],
+            send: vec![big("1", "A/One/1.flac", 500)],
+            ..FilePlan::default()
+        };
+        let gone = HaveFile {
+            sync_id: "9".into(),
+            path: "Old/Album/1.flac".into(),
+            size: 400 << 20,
+            hash: "h".into(),
+        };
+        let w = fit(&mut p, &[gone], (200 << 20) + RESERVE);
+        assert_eq!(p.send.len(), 1);
+        assert_eq!(w, Waiting::default());
+        // Less than the reserve: nothing goes.
+        let mut p = FilePlan {
+            send: vec![big("1", "A/One/1.flac", 1)],
+            ..FilePlan::default()
+        };
+        assert_eq!(fit(&mut p, &[], RESERVE / 2).albums, 1);
     }
 
     fn have(id: &str, path: &str, hash: &str) -> HaveFile {
