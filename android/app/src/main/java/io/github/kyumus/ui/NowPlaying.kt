@@ -180,8 +180,6 @@ fun MiniPlayer(
 fun NowPlaying(player: PlayerModel, modifier: Modifier = Modifier, coverShared: Boolean = true) {
     val item = player.current ?: return
     var queueOpen by remember { mutableStateOf(false) }
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val castReady = remember { runCatching { !androidx.media3.cast.Cast.getSingletonInstance(context).needsInitialization() }.getOrDefault(false) }
     // On a tablet the queue is part of now playing (unless hidden), not a sheet.
     var queueShown by rememberSaveable { mutableStateOf(true) }
     CoverTheme(item.accent) {
@@ -203,7 +201,7 @@ fun NowPlaying(player: PlayerModel, modifier: Modifier = Modifier, coverShared: 
                         }
                         Views(player, Modifier.weight(1f).padding(horizontal = 4.dp))
                         // Cast to the TV (with Google Play services; else nothing shows).
-                        if (castReady) androidx.media3.cast.MediaRouteButton(Modifier)
+                        CastButton()
                         if (inline) {
                             IconToggleButton(queueShown, onCheckedChange = { queueShown = it }) {
                                 Icon(Icons.AutoMirrored.Rounded.QueueMusic, if (queueShown) "Hide queue" else "Show queue")

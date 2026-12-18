@@ -141,7 +141,7 @@ The rule that keeps this coherent: **the wallpaper's colours are for the app; th
 **Now playing** is full screen and opens by growing from the mini player.
 - The top bar holds:
   - collapse (a down chevron, plus Back),
-  - the cast button,
+  - the cast button. It opens a sheet: "Cast to" with the TVs and speakers found (a spinner and "Looking for TVs and speakers on this network…" until one is), and a note that the TV fetches the music from the phone and that levelling and the equaliser don't apply. While casting, the button shows as connected and the sheet shows "Casting to <TV>", the TV's volume and Stop Casting.
   - the overflow menu (Sleep timer, Go to album, Go to artist, Equaliser and sound).
 - The centre holds three views, switched by swiping or by a small three-segment control under the top bar: **Cover · Lyrics · Spectrum**.
   - Cover is the default. The app remembers the last choice per session.
