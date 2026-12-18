@@ -183,7 +183,7 @@ As Phase 0 did for the desktop, the risky parts go first, each answered with a s
 
 ### Phase 14: Tablet, Android Auto and casting *(3 weeks)*
 
-- Tablet layouts finished: library and album side by side, now playing with lyrics and queue together.
+- Tablet layouts finished: library and album side by side, now playing with lyrics and queue together. *Done 2026-12-18 and checked on the Tab S9, both ways round: the rail and two panes were already in place; the queue now sits in now playing beside the view (landscape) or under the controls (portrait).*
 - Android Auto: browse the library, playlists and recently played in the car.
 - Casting audio to the TV with Google Cast, then the Kyumus screen on the TV (a Cast receiver page on kyumus.app).
 

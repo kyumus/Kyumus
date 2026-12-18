@@ -215,7 +215,8 @@ Kyumus saves the queue, the track and the place in it. When it is opened again, 
 
 - A **navigation rail** on the left with the same three destinations, from 600 dp wide. The library chips stay at the top of the content.
 - **Two panes** from 840 dp: lists and pages (an artist's albums, a playlist, search results) on the left, and the open album on the right at about 420 dp. Nothing open shows the left pane only, full width.
-- **Now playing** opens as a large panel over the right side, taking at least half the screen and the full height. The library stays visible and usable beside it. The panel has the same three views. On a wide tablet, the controls sit below the view.
+- **Now playing** opens as a large panel over the right side, taking at least half the screen and the full height (about two thirds from 1100 dp wide). The library stays visible and usable beside it. The panel has the same three views, with the controls below the view.
+- **The queue is part of now playing** on a tablet rather than a sheet: beside the view in landscape (a 360 dp column, from 720 dp wide), and under the controls in portrait (from 1000 dp tall). So lyrics and the queue show together. The queue button hides and shows it; the view then takes the room. A phone keeps the queue in a sheet.
 - Medium width (600–840 dp, a tablet in portrait or split-screen) uses the rail with one pane; albums open over the grid as on the phone.
 - A phone in landscape has little height, so now playing becomes the cover or view on the left with the controls on the right.
 

@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.kyumus.Extra
 import io.github.kyumus.PlayerModel
@@ -51,12 +52,23 @@ import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
 /**
- * The queue, in the order it will play. Tap to play from there; drag the
- * handle to reorder (not while shuffling, when the order is random); swipe
- * left to remove.
+ * The queue, in the order it will play, in a sheet over now playing (on a
+ * phone). Tap to play from there; drag the handle to reorder (not while
+ * shuffling, when the order is random); swipe left to remove.
  */
 @Composable
 fun QueueSheet(player: PlayerModel, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState()) {
+        QueueList(player, Modifier.fillMaxWidth())
+    }
+}
+
+/**
+ * The queue as a list: in [QueueSheet], or beside the cover in now
+ * playing on a tablet ([rows] then lets the backdrop show through).
+ */
+@Composable
+fun QueueList(player: PlayerModel, modifier: Modifier = Modifier, rows: Color = Color.Unspecified, inset: Dp = 24.dp) {
     // The list as the person sees it while dragging; the player catches up
     // when they let go.
     var entries by remember(player.queue) { mutableStateOf(player.queue) }
@@ -67,46 +79,45 @@ fun QueueSheet(player: PlayerModel, onDismiss: () -> Unit) {
     LaunchedEffect(Unit) {
         if (player.queuePosition > 0) list.scrollToItem(player.queuePosition - 1)
     }
-
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState()) {
-        Column(Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
-                Text("Queue", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                Text(
-                    summary(player),
-                    style = MaterialTheme.typography.bodyMedium.merge(Tabular),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (player.shuffle) {
-                Text(
-                    "Shuffle is on, so this is the order it will play in. Turn it off to reorder.",
-                    Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            LazyColumn(state = list, modifier = Modifier.fillMaxWidth()) {
-                items(entries, key = { it.key }) { e ->
-                    ReorderableItem(reorder, key = e.key) { dragging ->
-                        val place = entries.indexOf(e)
-                        QueueRow(
-                            e,
-                            playing = place == player.queuePosition,
-                            played = place < player.queuePosition,
-                            dragging = dragging,
-                            canMove = !player.shuffle,
-                            onPlay = { player.playAt(e.index) },
-                            onRemove = { player.remove(e.index) },
-                            handle = Modifier.draggableHandle(
-                                onDragStopped = { player.move(e.index, entries.indexOfFirst { it.key == e.key }) },
-                            ),
-                            onMove = { by ->
-                                val to = (place + by).coerceIn(0, entries.lastIndex)
-                                player.move(e.index, to)
-                            },
-                        )
-                    }
+    Column(modifier) {
+        Row(Modifier.padding(start = inset, end = inset, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
+            Text("Queue", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            Text(
+                summary(player),
+                style = MaterialTheme.typography.bodyMedium.merge(Tabular),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (player.shuffle) {
+            Text(
+                "Shuffle is on, so this is the order it will play in. Turn it off to reorder.",
+                Modifier.padding(horizontal = inset, vertical = 4.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        LazyColumn(state = list, modifier = Modifier.fillMaxWidth()) {
+            items(entries, key = { it.key }) { e ->
+                ReorderableItem(reorder, key = e.key) { dragging ->
+                    val place = entries.indexOf(e)
+                    QueueRow(
+                        e,
+                        playing = place == player.queuePosition,
+                        played = place < player.queuePosition,
+                        dragging = dragging,
+                        canMove = !player.shuffle,
+                        rows = rows,
+                        inset = inset,
+                        onPlay = { player.playAt(e.index) },
+                        onRemove = { player.remove(e.index) },
+                        handle = Modifier.draggableHandle(
+                            onDragStopped = { player.move(e.index, entries.indexOfFirst { it.key == e.key }) },
+                        ),
+                        onMove = { by ->
+                            val to = (place + by).coerceIn(0, entries.lastIndex)
+                            player.move(e.index, to)
+                        },
+                    )
                 }
             }
         }
@@ -129,6 +140,8 @@ private fun QueueRow(
     played: Boolean,
     dragging: Boolean,
     canMove: Boolean,
+    rows: Color,
+    inset: Dp,
     onPlay: () -> Unit,
     onRemove: () -> Unit,
     handle: Modifier,
@@ -140,7 +153,8 @@ private fun QueueRow(
         enableDismissFromStartToEnd = false,
         onDismiss = { if (it == SwipeToDismissBoxValue.EndToStart) onRemove() },
         backgroundContent = {
-            Box(
+            // Only while swiping: rows may be see-through over now playing.
+            if (swipe.dismissDirection == SwipeToDismissBoxValue.EndToStart) Box(
                 Modifier.fillMaxSize().background(MaterialTheme.colorScheme.errorContainer).padding(end = 24.dp),
                 contentAlignment = Alignment.CenterEnd,
             ) {
@@ -158,11 +172,15 @@ private fun QueueRow(
             Modifier
                 .fillMaxWidth()
                 .background(
-                    if (dragging) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainerLow,
+                    when {
+                        dragging -> MaterialTheme.colorScheme.surfaceContainerHighest
+                        rows != Color.Unspecified -> rows
+                        else -> MaterialTheme.colorScheme.surfaceContainerLow
+                    },
                 )
                 .clickable(onClick = onPlay)
                 .heightIn(min = 64.dp)
-                .padding(start = 24.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
+                .padding(start = inset, end = (inset - 16.dp).coerceAtLeast(0.dp), top = 8.dp, bottom = 8.dp)
                 .semantics {
                     // TalkBack can't drag: offer moving and removing as actions.
                     customActions = listOfNotNull(

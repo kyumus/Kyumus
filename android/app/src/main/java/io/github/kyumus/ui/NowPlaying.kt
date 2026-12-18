@@ -2,6 +2,8 @@
 
 package io.github.kyumus.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -178,24 +180,55 @@ fun MiniPlayer(
 fun NowPlaying(player: PlayerModel, modifier: Modifier = Modifier, coverShared: Boolean = true) {
     val item = player.current ?: return
     var queueOpen by remember { mutableStateOf(false) }
+    // On a tablet the queue is part of now playing (unless hidden), not a sheet.
+    var queueShown by rememberSaveable { mutableStateOf(true) }
     CoverTheme(item.accent) {
-        if (queueOpen) QueueSheet(player) { queueOpen = false }
         Box(modifier) {
             CoverBackdrop(item.coverPath)
             BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp)) {
                 // A phone turned sideways: the view on the left, the rest on the right.
                 val sideways = maxWidth > maxHeight && maxHeight < 600.dp
+                // A tablet: the queue beside the view (landscape), or under
+                // the controls (portrait).
+                val queueBeside = maxWidth >= 720.dp && maxHeight >= 600.dp && maxWidth > maxHeight
+                val queueBelow = !queueBeside && maxWidth >= 600.dp && maxHeight >= 1000.dp
+                val inline = queueBeside || queueBelow
+                if (queueOpen && !inline) QueueSheet(player) { queueOpen = false }
                 Column(Modifier.fillMaxSize()) {
                     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { player.expanded = false }) {
                             Icon(Icons.Rounded.KeyboardArrowDown, "Close now playing")
                         }
                         Views(player, Modifier.weight(1f).padding(horizontal = 4.dp))
-                        IconButton(onClick = { queueOpen = true }) {
-                            Icon(Icons.AutoMirrored.Rounded.QueueMusic, "Queue")
+                        if (inline) {
+                            IconToggleButton(queueShown, onCheckedChange = { queueShown = it }) {
+                                Icon(Icons.AutoMirrored.Rounded.QueueMusic, if (queueShown) "Hide queue" else "Show queue")
+                            }
+                        } else {
+                            IconButton(onClick = { queueOpen = true }) {
+                                Icon(Icons.AutoMirrored.Rounded.QueueMusic, "Queue")
+                            }
                         }
                     }
-                    if (sideways) {
+                    if (queueBeside && queueShown) {
+                        Row(Modifier.weight(1f)) {
+                            Column(Modifier.weight(1f)) {
+                                CentreViews(player, item, coverShared, Modifier.weight(1f).fillMaxWidth().padding(vertical = 16.dp))
+                                Details(player, item)
+                            }
+                            Spacer(Modifier.width(24.dp))
+                            QueueList(
+                                player,
+                                Modifier.width(360.dp).fillMaxHeight().padding(top = 16.dp),
+                                rows = Color.Transparent,
+                                inset = 0.dp,
+                            )
+                        }
+                    } else if (queueBelow && queueShown) {
+                        CentreViews(player, item, coverShared, Modifier.weight(1.4f).fillMaxWidth().padding(vertical = 16.dp))
+                        Details(player, item)
+                        QueueList(player, Modifier.weight(1f).fillMaxWidth(), rows = Color.Transparent, inset = 0.dp)
+                    } else if (sideways) {
                         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                             CentreViews(player, item, coverShared, Modifier.weight(1f).fillMaxHeight().padding(vertical = 12.dp))
                             Spacer(Modifier.width(32.dp))

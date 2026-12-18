@@ -225,7 +225,13 @@ fun KyumusRoot(model: LibraryModel, player: PlayerModel) {
             // Phone: now playing fills the screen. Wide: a panel over the right.
             AnimatedVisibility(
                 player.expanded,
-                if (panel) Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(maxOf(maxWidth / 2, 480.dp)) else Modifier.fillMaxSize(),
+                // A wide tablet's panel has room for the queue beside the view.
+                if (panel) {
+                    Modifier.align(Alignment.CenterEnd).fillMaxHeight()
+                        .width(if (maxWidth >= 1100.dp) maxWidth * 0.65f else maxOf(maxWidth / 2, 480.dp))
+                } else {
+                    Modifier.fillMaxSize()
+                },
                 enter = if (panel) slideInHorizontally { it } + fadeIn() else slideInVertically { it / 8 } + fadeIn(),
                 exit = if (panel) slideOutHorizontally { it } + fadeOut() else slideOutVertically { it / 8 } + fadeOut(),
             ) {
