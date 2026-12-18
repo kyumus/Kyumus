@@ -104,7 +104,12 @@ class Syncer(private val context: Context, private val library: () -> MusicLibra
     /** One sync at a time: the live loop's or [syncOnce]'s. */
     private val syncing = Mutex()
 
+    private val notices = TransferNotices(context)
+
     init {
+        // Shows music arriving in a notification, from the app, the
+        // background worker or the cable alike.
+        scope.launch { status.collect { notices.update(it, _computer.value?.name) } }
         scope.launch {
             _computer.value = sync.computer()
             if (_computer.value == null) _status.value = SyncStatus.NotPaired else if (wanted()) start()

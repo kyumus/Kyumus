@@ -103,6 +103,8 @@ internal fun ComputerSection(model: io.github.kyumus.LibraryModel) {
 
     Heading("Computer")
     val c = computer
+    // Once paired, so music arriving shows in a notification.
+    AskForNotifications(c != null)
     if (c == null) {
         Explanation(
             "Pair with Kyumus on your computer to get albums and playlists from it over your home network, " +

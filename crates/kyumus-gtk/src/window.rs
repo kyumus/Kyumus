@@ -257,6 +257,7 @@ pub fn build(
         toasts,
     );
     sidebar_view.add_bottom_bar(&crate::cd_ui::background_bar(&ctx));
+    sidebar_view.add_bottom_bar(&crate::phone_ui::sending_bar(&ctx));
     let player_ui = player_ui::build(&ctx, &sheet);
     {
         // Ctrl+L: lyrics in the now-playing sheet, or close it again.

@@ -20,6 +20,8 @@
     <!-- Syncing by USB cable (accessory mode), in a service of its own. -->
     <uses-feature android:name="android.hardware.usb.accessory" android:required="false" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <!-- Progress while music arrives from the computer. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Scanning the pairing code. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />

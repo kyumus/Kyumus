@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use adw::prelude::*;
 use adw::{gio, glib};
@@ -57,7 +58,16 @@ pub struct Phones {
     on_paired: RefCell<Option<OnPaired>>,
     /// Smaller copies still to make.
     copying: Cell<usize>,
+    /// Phones' names, for what's shown while sending.
+    names: RefCell<HashMap<String, String>>,
+    /// Phones told "Sending to…": told again when it's done.
+    sending: RefCell<HashMap<String, Progress>>,
+    /// When progress was last shown: it comes with every block sent.
+    shown: Cell<Option<Instant>>,
 }
+
+/// How often progress is shown while files are on their way.
+const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 
 impl Phones {
     /// Call `f` when phones pair or go, sync, or what's sent changes,
@@ -77,6 +87,26 @@ impl Phones {
     pub fn status(&self, phone: &str) -> Status {
         self.status.borrow().get(phone).cloned().unwrap_or_default()
     }
+
+    /// A phone's name, as last read; its ID until then.
+    fn name(&self, phone: &str) -> String {
+        self.names
+            .borrow()
+            .get(phone)
+            .cloned()
+            .unwrap_or_else(|| phone.to_owned())
+    }
+}
+
+/// Reads the phones' names again.
+fn refresh_names(ctx: &Ctx) {
+    let ctx = ctx.clone();
+    glib::spawn_future_local(async move {
+        if let Ok(phones) = ctx.db.query(|l| l.phones()).await {
+            *ctx.phones.names.borrow_mut() = phones.into_iter().map(|p| (p.id, p.name)).collect();
+            ctx.phones.changed();
+        }
+    });
 }
 
 /// At start: serve if any phone is paired.
@@ -86,6 +116,7 @@ pub fn start(ctx: &Ctx) {
         if let Ok(phones) = ctx.db.query(|l| l.phones()).await
             && !phones.is_empty()
         {
+            *ctx.phones.names.borrow_mut() = phones.into_iter().map(|p| (p.id, p.name)).collect();
             ensure_server(&ctx);
         }
     });
@@ -160,13 +191,21 @@ fn stop_server_if_unused(ctx: &Ctx) {
 fn handle(ctx: &Ctx, e: Event) {
     let phones = &ctx.phones;
     let mut finished = false;
+    // Progress comes with every block: shown now and then, and when a file
+    // is done.
+    let mut show = true;
+    let mut notices = Vec::new();
     {
         let mut status = phones.status.borrow_mut();
         fn st<'a>(status: &'a mut HashMap<String, Status>, p: &DeviceId) -> &'a mut Status {
             status.entry(p.as_str().to_owned()).or_default()
         }
         match &e {
-            Event::Paired { name, .. } => {
+            Event::Paired { phone, name } => {
+                phones
+                    .names
+                    .borrow_mut()
+                    .insert(phone.as_str().to_owned(), name.clone());
                 ctx.toasts
                     .add_toast(adw::Toast::new(&trf("Paired with {0}", &[("0", name)])));
                 // Out of its cell first: it closes the pairing dialog, whose
@@ -183,13 +222,44 @@ fn handle(ctx: &Ctx, e: Event) {
                 s.error = None;
             }
             Event::Progress { phone, progress } => {
-                st(&mut status, phone).progress = Some(progress.clone())
+                let s = st(&mut status, phone);
+                let file_done = s
+                    .progress
+                    .as_ref()
+                    .is_none_or(|p| p.files_done != progress.files_done);
+                s.progress = Some(progress.clone());
+                let id = phone.as_str();
+                if progress.files_total > 0 && !phones.sending.borrow().contains_key(id) {
+                    phones
+                        .sending
+                        .borrow_mut()
+                        .insert(id.to_owned(), progress.clone());
+                    notices.push((id.to_owned(), Notice::Started(progress.clone())));
+                }
+                let due = phones
+                    .shown
+                    .get()
+                    .is_none_or(|t| t.elapsed() >= PROGRESS_EVERY);
+                show = file_done || due;
             }
             Event::Synced { phone, summary } => {
                 let s = st(&mut status, phone);
                 s.syncing = false;
                 s.progress = None;
                 finished = summary.events > 0 || summary.sent > 0 || summary.deleted > 0;
+                let id = phone.as_str();
+                let was_sending = phones.sending.borrow_mut().remove(id).is_some();
+                if was_sending || summary.deleted > 0 {
+                    notices.push((
+                        id.to_owned(),
+                        Notice::Finished {
+                            sent: summary.sent,
+                            bytes: summary.bytes,
+                            failed: summary.failed.len(),
+                            deleted: summary.deleted,
+                        },
+                    ));
+                }
             }
             Event::Waiting { phone, waiting } => st(&mut status, phone).connected = *waiting,
             Event::Cable { phone, connected } => {
@@ -207,6 +277,10 @@ fn handle(ctx: &Ctx, e: Event) {
                     s.connected = false;
                     s.progress = None;
                     s.error = Some(error.clone());
+                    let id = p.as_str();
+                    if phones.sending.borrow_mut().remove(id).is_some() {
+                        notices.push((id.to_owned(), Notice::Stopped(error.clone())));
+                    }
                 }
             }
             Event::Copying { left } => phones.copying.set(*left),
@@ -217,7 +291,220 @@ fn handle(ctx: &Ctx, e: Event) {
         ctx.library_changed();
         ctx.playlists_changed();
     }
-    phones.changed();
+    for (phone, what) in notices {
+        notice(ctx, &phone, what);
+    }
+    if matches!(e, Event::Syncing { .. }) {
+        refresh_names(ctx);
+    }
+    if show {
+        phones.shown.set(Some(Instant::now()));
+        phones.changed();
+    }
+}
+
+/// What a notice says.
+enum Notice {
+    Started(Progress),
+    Finished {
+        sent: usize,
+        bytes: u64,
+        failed: usize,
+        deleted: usize,
+    },
+    Stopped(String),
+}
+
+/// Says that files are on their way to a phone, have arrived, or stopped:
+/// as a toast while Kyumus's window is in front, otherwise as a desktop
+/// notification (one per phone, each replacing the last).
+fn notice(ctx: &Ctx, phone: &str, what: Notice) {
+    use crate::i18n::ntr;
+    let name = ctx.phones.name(phone);
+    let (title, body) = match &what {
+        Notice::Started(p) => (
+            trf("Sending to {0}", &[("0", &name)]),
+            format!(
+                "{} · {}",
+                ntr("{n} file", "{n} files", p.files_total as u32),
+                glib::format_size(p.bytes_total)
+            ),
+        ),
+        Notice::Finished {
+            sent,
+            bytes,
+            failed,
+            deleted,
+        } => {
+            let mut parts = Vec::new();
+            if *sent > 0 {
+                parts.push(format!(
+                    "{} · {}",
+                    ntr("{n} file sent", "{n} files sent", *sent as u32),
+                    glib::format_size(*bytes)
+                ));
+            }
+            if *deleted > 0 {
+                parts.push(ntr(
+                    "{n} file removed",
+                    "{n} files removed",
+                    *deleted as u32,
+                ));
+            }
+            if *failed > 0 {
+                parts.push(ntr(
+                    "{n} to send again",
+                    "{n} to send again",
+                    *failed as u32,
+                ));
+            }
+            (trf("{0} is up to date", &[("0", &name)]), parts.join(" · "))
+        }
+        Notice::Stopped(e) => (
+            trf("Sending to {0} stopped", &[("0", &name)]),
+            trf("{0}. The rest goes next time.", &[("0", e)]),
+        ),
+    };
+    let id = format!("sync-{phone}");
+    let app = ctx.window.application();
+    if ctx.window.is_active() {
+        if let Some(app) = &app {
+            app.withdraw_notification(&id);
+        }
+        let text = if body.is_empty() {
+            title
+        } else {
+            format!("{title} · {body}")
+        };
+        let toast = adw::Toast::new(&glib::markup_escape_text(&text));
+        if matches!(what, Notice::Started(_)) {
+            toast.set_timeout(3);
+        }
+        ctx.toasts.add_toast(toast);
+    } else if let Some(app) = app {
+        let n = gio::Notification::new(&title);
+        if !body.is_empty() {
+            n.set_body(Some(&body));
+        }
+        n.set_default_action("app.show-phone");
+        app.send_notification(Some(&id), &n);
+    }
+}
+
+// ---------------------------------------------------------------- sidebar
+
+/// At the foot of the sidebar: what's on its way to a phone, or smaller
+/// copies being made, with Show to open the Phone page.
+pub fn sending_bar(ctx: &Ctx) -> gtk::Revealer {
+    let label = gtk::Label::builder()
+        .xalign(0.0)
+        .hexpand(true)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .css_classes(["caption"])
+        .build();
+    let spinner = adw::Spinner::builder().visible(false).build();
+    let show = gtk::Button::builder()
+        .label(tr("Show"))
+        .valign(gtk::Align::Center)
+        .action_name("win.section")
+        .action_target(&"phone".to_variant())
+        .css_classes(["flat", "caption"])
+        .build();
+    // Apart from the name, which may be cut short.
+    let count = gtk::Label::builder()
+        .css_classes(["caption", "dim-label", "numeric"])
+        .build();
+    let top = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    top.append(&spinner);
+    top.append(&label);
+    top.append(&count);
+    top.append(&show);
+    let bar = gtk::ProgressBar::new();
+    bar.update_property(&[gtk::accessible::Property::Label(&tr("Sync progress"))]);
+    let content = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(6)
+        .margin_start(12)
+        .margin_end(12)
+        .margin_top(6)
+        .margin_bottom(12)
+        .build();
+    content.append(&top);
+    content.append(&bar);
+    let revealer = gtk::Revealer::builder()
+        .child(&content)
+        .transition_type(gtk::RevealerTransitionType::SlideUp)
+        .build();
+    if let Some(app) = ctx.window.application() {
+        // For notifications, which can only ask the app.
+        let a = gio::SimpleAction::new("show-phone", None);
+        let window = ctx.window.downgrade();
+        a.connect_activate(move |_, _| {
+            if let Some(w) = window.upgrade() {
+                w.present();
+                gio::prelude::ActionGroupExt::activate_action(
+                    &w,
+                    "section",
+                    Some(&"phone".to_variant()),
+                );
+            }
+        });
+        app.add_action(&a);
+    }
+    let update = {
+        let (ctx, revealer) = (Rc::downgrade(ctx), revealer.downgrade());
+        move || {
+            let (Some(ctx), Some(revealer)) = (ctx.upgrade(), revealer.upgrade()) else {
+                return false;
+            };
+            let phones = &ctx.phones;
+            let sending = phones
+                .status
+                .borrow()
+                .iter()
+                .filter(|(_, s)| s.syncing)
+                .find_map(|(id, s)| {
+                    let p = s.progress.as_ref().filter(|p| p.files_total > 0)?;
+                    Some((id.clone(), p.clone(), s.cable))
+                });
+            let copying = phones.copying.get();
+            if let Some((id, p, cable)) = &sending {
+                let name = phones.name(id);
+                label.set_label(&if *cable {
+                    trf("Sending to {0} by cable", &[("0", &name)])
+                } else {
+                    trf("Sending to {0}", &[("0", &name)])
+                });
+                label.set_tooltip_text(Some(label.label().as_str()));
+                let args: [(&str, &dyn std::fmt::Display); 2] = [
+                    ("0", &(p.files_done + 1).min(p.files_total)),
+                    ("1", &p.files_total),
+                ];
+                count.set_label(&trf("{0} of {1}", &args));
+                let sizes = format!(
+                    "{} / {}",
+                    glib::format_size(p.bytes_done),
+                    glib::format_size(p.bytes_total)
+                );
+                bar.set_tooltip_text(Some(&sizes));
+                bar.set_fraction(if p.bytes_total > 0 {
+                    p.bytes_done as f64 / p.bytes_total as f64
+                } else {
+                    p.files_done as f64 / p.files_total as f64
+                });
+            } else if copying > 0 {
+                label.set_label(&trf("Making smaller copies · {0} left", &[("0", &copying)]));
+            }
+            bar.set_visible(sending.is_some());
+            count.set_visible(sending.is_some());
+            spinner.set_visible(sending.is_none() && copying > 0);
+            revealer.set_reveal_child(sending.is_some() || copying > 0);
+            true
+        }
+    };
+    update();
+    ctx.phones.on_changed(update);
+    revealer
 }
 
 /// Tells a phone waiting on its connection that what it should have

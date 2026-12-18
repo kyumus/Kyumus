@@ -208,6 +208,7 @@ fun KyumusRoot(model: LibraryModel, player: PlayerModel) {
                 val page = if (rail) null else model.pages().lastOrNull() as? Page.AlbumPage
                 EdgeTheme(page?.detail?.album?.cover?.accent?.toInt()) {
                     Column {
+                        TransferStrip({ model.openSettings() }, bottomInset = rail && player.current == null)
                         MiniPlayer(player, coverShared = !panel, bottomInset = rail)
                         if (!rail) Bar(model)
                     }
