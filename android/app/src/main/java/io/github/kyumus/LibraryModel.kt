@@ -324,6 +324,11 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
 
     fun openSettings() = push(Page.Settings)
 
+    /** Settings, unless it's already showing. */
+    fun showSettings() {
+        if (pages().lastOrNull() != Page.Settings) openSettings()
+    }
+
     /** A pairing code opened as a link, waiting for the user to agree. */
     var pairingOffer by mutableStateOf<String?>(null)
 

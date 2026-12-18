@@ -24,6 +24,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Scanning the pairing code. -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Updates: Kyumus offers new versions from kyumus.app, and Android
+         asks before installing each. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
@@ -95,6 +98,13 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
+        <!-- Android's installer reporting back on an update. -->
+        <receiver android:name=".update.InstallResult" android:exported="false" />
+        <receiver android:name=".update.Updated" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
     </application>

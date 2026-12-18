@@ -59,6 +59,7 @@ internal fun SettingsPage(model: LibraryModel, modifier: Modifier) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp).widthIn(max = 640.dp),
         ) {
+            UpdateCard()
             ComputerSection(model)
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             LevellingSection()
@@ -66,6 +67,8 @@ internal fun SettingsPage(model: LibraryModel, modifier: Modifier) {
             EqualiserSection()
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             AnalogueSection()
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            UpdatesSection()
         }
     }
 }

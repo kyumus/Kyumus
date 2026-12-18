@@ -206,6 +206,12 @@ Opened from the Library's overflow menu, as a page with a back arrow, like an ar
 - **Analogue character:** a switch, Tape, Vinyl or Tube as a segmented button with the character's description beneath, and a drive slider in 5% steps.
 - Both are the desktop's own processing (`kyumus-dsp`), in its order: levelling, analogue character, then the equaliser. Off, the audio isn't touched. Their settings are kept in the desktop's format, ready for sync. When on, they are steps in the signal path sheet ("Analogue character: Tube, drive 85%", "Equaliser: Rock"); the line keeps to the format and the device.
 - A boost can take a track already levelled to full scale over the top, where Android's output limits it. The desktop's equaliser clips in the same way.
+- **Updates** (last): the version ("Kyumus 2.0.0"), Check for updates (on by default), a line on what it does, and Check now with the result ("Up to date · checked 2 minutes ago", or what went wrong).
+  - Once a day, when Kyumus is opened, it fetches `kyumus.app/android/latest.json`: the newest version, its code, the APK's GitHub address, SHA-256, size and notes. Nothing else is sent; the user agent is "Kyumus/<version> (Android)".
+  - A newer version: a quiet notification once per version (channel "Updates"), "Kyumus 2.0.1 is available", which opens Settings. At the top of Settings, a card with the notes and Install · 28 MB, then the download's progress.
+  - Before installing, the APK must match the SHA-256, be the newer version code, and be signed with the same key as the installed app. Then Android's installer asks. The first time, Android asks to allow installs from Kyumus first, and Play Protect may offer to scan an app it hasn't seen; both are Android's own steps. A download Android interrupted is reused on the next try.
+  - After the update, Kyumus deletes the download and the notification.
+  - Version names come from the workspace `Cargo.toml`, so the desktop and phone match; 2.0.0 is version code 20000.
 
 ### Carrying on where you left off
 

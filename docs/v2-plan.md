@@ -191,6 +191,8 @@ As Phase 0 did for the desktop, the risky parts go first, each answered with a s
 
 ### Phase 15: Release 2.0 *(2 weeks)*
 
+*Started 18 December 2026. The update check is done and tested on the Honor against a test feed: the daily check and its notification, Settings' card, the download and its checks, Android's permission, Play Protect and install prompts, and the tidy-up after.*
+
 - The APK on kyumus.app and on GitHub releases. Apps installed outside a store don't update themselves, so Kyumus checks kyumus.app for a new version and offers to install it. Obtainium also works.
 - The desktop 2.0 through the existing Flatpak repository.
 - Website, screenshots, README, store-style metadata (ready for F-Droid later).

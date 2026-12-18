@@ -11,6 +11,14 @@ val rustLibs = layout.buildDirectory.dir("rust/jniLibs")
 val bindings = layout.buildDirectory.dir("generated/uniffi")
 val rustInputs = listOf("crates", "Cargo.toml", "Cargo.lock").map { repoRoot.resolve(it) }
 
+// One version for the desktop and the phone: the workspace's, in
+// Cargo.toml. 2.0.0 is version code 20000, 2.1.3 is 20103. The update
+// check compares codes. (-Pkyumus.versionCode overrides, for testing it.)
+val kyumusVersion: String = repoRoot.resolve("Cargo.toml").readLines()
+    .first { it.startsWith("version = ") }.substringAfter('"').substringBefore('"')
+val kyumusVersionCode: Int = (findProperty("kyumus.versionCode") as String?)?.toInt()
+    ?: kyumusVersion.split('.', '-').take(3).map(String::toInt).let { (a, b, c) -> a * 10000 + b * 100 + c }
+
 android {
     namespace = "io.github.kyumus"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
@@ -22,8 +30,10 @@ android {
         // Android 11: the first with "All files access".
         minSdk = 30
         targetSdk = 37
-        versionCode = 1
-        versionName = "2.0.0-dev"
+        versionCode = kyumusVersionCode
+        versionName = kyumusVersion
+        // Where the update check looks: kyumus.app's note of the newest APK.
+        buildConfigField("String", "UPDATE_FEED", "\"https://kyumus.app/android/latest.json\"")
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
@@ -46,9 +56,19 @@ android {
         getByName("release") {
             signingConfig = signingConfigs.findByName("release")
         }
+        // A test feed for debug builds (-Pkyumus.updateFeed=http://127.0.0.1:8765/latest.json
+        // with adb reverse; debug builds allow plain HTTP to the phone itself).
+        getByName("debug") {
+            (findProperty("kyumus.updateFeed") as String?)?.let {
+                buildConfigField("String", "UPDATE_FEED", "\"$it\"")
+            }
+        }
     }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 
     sourceSets {
         getByName("main") {
