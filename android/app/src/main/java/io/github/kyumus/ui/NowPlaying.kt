@@ -51,6 +51,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -280,7 +284,16 @@ private fun Views(player: PlayerModel, modifier: Modifier = Modifier) {
                 onClick = { player.view = v },
                 shape = SegmentedButtonDefaults.itemShape(i, NowPlayingView.entries.size),
                 icon = {},
-            ) { Text(v.name, maxLines = 1) }
+                // Narrow phones (about 411 dp) leave each tab ~86 dp: less
+                // padding, and the label shrinks a step rather than clip.
+                contentPadding = PaddingValues(horizontal = 6.dp),
+            ) {
+                Text(
+                    v.name,
+                    maxLines = 1,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = LocalTextStyle.current.fontSize),
+                )
+            }
         }
     }
 }

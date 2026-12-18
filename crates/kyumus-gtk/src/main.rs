@@ -111,6 +111,7 @@ fn main() -> glib::ExitCode {
     if opts.screenshot.is_some() {
         // Don't hand off to an already-running instance.
         flags |= gio::ApplicationFlags::NON_UNIQUE;
+        phone_ui::NO_SERVER.store(true, std::sync::atomic::Ordering::Relaxed);
     }
     let app = adw::Application::builder()
         .application_id(APP_ID)

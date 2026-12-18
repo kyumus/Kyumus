@@ -93,7 +93,13 @@ build-aux/screenshots/make-demo-library.py /tmp/kyumus-demo
 build-aux/screenshots/take-screenshots.sh /tmp/kyumus-demo   # writes data/screenshots/
 ```
 
-The second script runs Kyumus in a headless mutter on a private D-Bus session, so the shots are always 1200×800 and nothing appears on screen. Needs Pillow, ffmpeg, metaflac and mutter.
+The second script runs Kyumus in a headless mutter on a private D-Bus session, so the shots are always 1200×800 and nothing appears on screen. Needs Pillow, ffmpeg, metaflac and mutter. The demo library includes a paired phone, "Pocket", with four albums and a playlist sent, for the Phone page; screenshot runs don't start the sync server, so nothing listens or announces itself.
+
+The phone screenshots (`fastlane/metadata/android/en-US/images/phoneScreenshots/`, numbered in the order shown) come from the same demo library on the `kyumus-phone` emulator (1080×2400 at 420 dpi, dark mode), never from a real phone's music:
+
+1. Start it (`emulator -avd kyumus-phone -no-window -no-audio`), install a debug build, and copy the demo music in, with the colons in names changed to " - " (Android's shared storage refuses them; the tags keep them): `adb push <copy>/. /sdcard/Music/`. Grant "All files access" (`adb shell appops set io.github.kyumus.Kyumus MANAGE_EXTERNAL_STORAGE allow`) and turn on dark mode (`adb shell cmd uimode night yes`).
+2. Status bar demo mode, once: `adb shell settings put global sysui_demo_allowed 1`, then `am broadcast -a com.android.systemui.demo -e command` with `enter`, `clock -e hhmm 1200`, `battery -e level 100 -e plugged false`, `network -e wifi show -e level 4 -e fully true -e mobile hide` and `notifications -e visible false`. Repeating the network command stacks extra icons; `exit` and start again.
+3. Take, with `adb exec-out screencap -p`: the Library; Saffron Hours; now playing on its first track, paused at 0:45 (Cover, then Lyrics, where "Stay a little longer" is the current line); and Settings scrolled to the equaliser, on, with Rock.
 
 ## Diagnostics
 

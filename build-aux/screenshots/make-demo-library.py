@@ -23,6 +23,7 @@ import sqlite3
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
@@ -232,6 +233,27 @@ def make_data(data, music):
                      "repeat": "off", "lyrics_online": False},
         "queue": queue, "index": 0, "position_ms": 46500,
     }))
+    # A paired phone with a few albums and a playlist sent, for the Phone
+    # page. Screenshots run without the sync server, so it stays as here:
+    # last synced an hour ago, with room to spare.
+    now = int(time.time())
+    db.execute(
+        "INSERT INTO sync_phones (id, name, paired_at, last_sync_at, copies, free_bytes)"
+        " VALUES ('demo-phone', 'Pocket', ?, ?, 'cd', ?)",
+        (now - 30 * 86400, now - 3600, 41 * 1024**3))
+    for album in ["Saffron Hours", "Night Ferry", "Paper Moons", "Glass Orchard"]:
+        db.execute(
+            "INSERT INTO sync_entries (phone_id, kind, ref, added_at)"
+            " SELECT 'demo-phone', 'album', key, ? FROM albums WHERE title = ?",
+            (now - 7 * 86400, album))
+    # A playlist's sync ID is made when it is first sent, as Kyumus does.
+    db.execute("UPDATE playlists SET sync_id = lower(hex(randomblob(16)))"
+               " WHERE name = 'Sunday Morning' AND sync_id IS NULL")
+    db.execute(
+        "INSERT INTO sync_entries (phone_id, kind, ref, added_at)"
+        " SELECT 'demo-phone', 'playlist', sync_id, ? FROM playlists WHERE name = 'Sunday Morning'",
+        (now - 7 * 86400,))
+    db.commit()
 
 
 def make_music(out):

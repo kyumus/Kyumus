@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use adw::prelude::*;
@@ -112,6 +113,10 @@ fn refresh_names(ctx: &Ctx) {
 }
 
 /// At start: serve if any phone is paired.
+/// Screenshots show paired phones without the sync server: nothing
+/// listens, announces itself on the network, or watches for cables.
+pub static NO_SERVER: AtomicBool = AtomicBool::new(false);
+
 pub fn start(ctx: &Ctx) {
     let ctx = ctx.clone();
     glib::spawn_future_local(async move {
@@ -119,7 +124,9 @@ pub fn start(ctx: &Ctx) {
             && !phones.is_empty()
         {
             *ctx.phones.names.borrow_mut() = phones.into_iter().map(|p| (p.id, p.name)).collect();
-            ensure_server(&ctx);
+            if !NO_SERVER.load(Ordering::Relaxed) {
+                ensure_server(&ctx);
+            }
         }
     });
 }

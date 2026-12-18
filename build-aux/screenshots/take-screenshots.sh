@@ -67,3 +67,4 @@ shot album --dark --open album:1 --open wait:500
 shot album-light --light --open album:1 --open wait:500
 shot now-playing --dark --open sheet: --open action:win.lyrics --open wait:1200
 shot playlist --dark --open playlist:2 --open wait:500
+shot phone --dark --open section:phone --open wait:500
