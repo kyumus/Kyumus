@@ -28,6 +28,8 @@
       <li>Import of purchase zips from your Downloads folder, with naming templates, a tag editor and undo</li>
       <li>Playlists, smart playlists and M3U import and export</li>
       <li>Synced lyrics from .lrc files, tags or, if you choose, LRCLIB</li>
+      <li>Play counts, favourites and most played</li>
+      <li>Sending albums, tracks and playlists to Kyumus on your Android phone, over the home network or a USB cable</li>
     </ul>
     <p>
       Kyumus is not affiliated with Qobuz and does not stream from it. It
@@ -49,23 +51,23 @@
   <screenshots>
     <screenshot type="default">
       <caption>Albums, cover first</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.3.2/data/screenshots/albums.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v2.0.0/data/screenshots/albums.png</image>
     </screenshot>
     <screenshot>
       <caption>An album, with its quality and the tracks' formats</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.3.2/data/screenshots/album.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v2.0.0/data/screenshots/album.png</image>
     </screenshot>
     <screenshot>
       <caption>Now playing, with synced lyrics</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.3.2/data/screenshots/now-playing.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v2.0.0/data/screenshots/now-playing.png</image>
     </screenshot>
     <screenshot>
       <caption>Playlists and smart playlists</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.3.2/data/screenshots/playlist.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v2.0.0/data/screenshots/playlist.png</image>
     </screenshot>
     <screenshot>
       <caption>The same album in the light style</caption>
-      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v1.3.2/data/screenshots/album-light.png</image>
+      <image>https://raw.githubusercontent.com/kyumus/Kyumus/v2.0.0/data/screenshots/album-light.png</image>
     </screenshot>
   </screenshots>
 
@@ -95,6 +97,18 @@
   </keywords>
 
   <releases>
+    <release version="2.0.0" date="2026-12-18">
+      <description>
+        <p>Kyumus comes to Android, and sends your music to your phone.</p>
+        <ul>
+          <li>Kyumus for Android, from kyumus.app: the same library, covers, lyrics, spectrum, equaliser and tape, vinyl or tube character, on phones and tablets, with Android Auto, and casting to a Google Cast TV that shows the cover and lyrics.</li>
+          <li>Pair a phone in Preferences → Phones by scanning a QR code, then choose Send to the phone on any album, track or playlist. Music goes over the home network, or by USB cable when the phone is plugged in.</li>
+          <li>Each phone can have smaller copies, at CD quality or as Opus, which Kyumus makes as it sends. The Phone page shows what is on the phone, its free space, and anything waiting for room.</li>
+          <li>Play counts and favourites: a heart beside what is playing and on album tracks, a Favourites playlist, a Most Played sort, and smart playlist rules for them. What you play and favourite on the phone comes back to the computer.</li>
+          <li>While music is sent, the foot of the sidebar shows the progress, and a notice says when the phone is up to date.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.3.2" date="2026-12-15">
       <description>
         <p>The spectrum turns sideways.</p>

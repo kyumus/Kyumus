@@ -2,7 +2,7 @@
 
 *Pronounced "Queue Muse".*
 
-An art-first, bit-perfect music player for Linux, written in Rust with GTK4 and libadwaita. It plays music you own, including Qobuz purchases downloaded from qobuz.com, and rips CDs to verified FLAC.
+An art-first, bit-perfect music player for Linux, written in Rust with GTK4 and libadwaita, with a companion app for Android phones and tablets. It plays music you own, including Qobuz purchases downloaded from qobuz.com, rips CDs to verified FLAC, and sends your music to your phone.
 
 ![Kyumus showing an album library](data/screenshots/albums.png)
 
@@ -20,7 +20,7 @@ If you would rather not use or contribute to AI-written software, that is a perf
 
 ## Status
 
-Version 1.3.2 ([release notes](https://github.com/kyumus/Kyumus/releases)). Version 1.3 added the Spectrum pane, a look that follows the colours of the playing cover, and many smaller fixes to the interface. Every roadmap phase is done; see [ROADMAP.md](ROADMAP.md) and the reports in [docs/](docs/). Releasing and the Flatpak are described in [docs/release.md](docs/release.md).
+Version 2.0.0 ([release notes](https://github.com/kyumus/Kyumus/releases)). Version 2.0 adds Kyumus for Android (in [android/](android/)), and sync: the desktop sends albums, tracks and playlists to the phone over the home network or a USB cable, and plays and favourites come back. The plan and its progress are in [docs/v2-plan.md](docs/v2-plan.md), the Android design in [docs/android-design.md](docs/android-design.md), and the earlier roadmap in [ROADMAP.md](ROADMAP.md) and the reports in [docs/](docs/). Releasing and the Flatpak are described in [docs/release.md](docs/release.md).
 
 ## Layout
 
