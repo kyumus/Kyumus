@@ -28,7 +28,16 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaConstants
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaLibraryService.LibraryParams
+import androidx.media3.session.MediaLibraryService.MediaLibrarySession
+import androidx.media3.session.SessionError
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.MoreExecutors
+import java.util.concurrent.Executors
+import android.os.Bundle
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -67,8 +76,12 @@ object Output {
  * Plays the queue in the background, with the notification, lock screen,
  * headset buttons and (later) Android Auto all driving one MediaSession.
  */
-class PlaybackService : MediaSessionService() {
-    private var session: MediaSession? = null
+class PlaybackService : MediaLibraryService() {
+    private var session: MediaLibrarySession? = null
+
+    /** The library as Android Auto browses it; read off the main thread. */
+    private val car by lazy { CarLibrary(this) { (application as io.github.kyumus.KyumusApp).library } }
+    private val reads = MoreExecutors.listeningDecorator(Executors.newSingleThreadExecutor())
     private lateinit var audio: AudioManager
     private lateinit var native: NativeRate
     private lateinit var store: QueueStore
@@ -109,7 +122,7 @@ class PlaybackService : MediaSessionService() {
         store = QueueStore(this)
         // Carry on where you left off: the queue, paused at its place.
         store.load()?.let { q ->
-            player.setMediaItems(q.items, q.index, q.positionMs)
+            player.setMediaItems(q.items.map(::playable), q.index, q.positionMs)
             player.shuffleModeEnabled = q.shuffle
             player.repeatMode = q.repeat
             player.prepare()
@@ -141,30 +154,7 @@ class PlaybackService : MediaSessionService() {
                 refreshDevice()
             }
         })
-        session = MediaSession.Builder(this, player)
-            .setCallback(object : MediaSession.Callback {
-                // Items arrive from the screens without their file URI
-                // (controllers never send one), so take it from the request.
-                override fun onAddMediaItems(
-                    s: MediaSession,
-                    c: MediaSession.ControllerInfo,
-                    items: MutableList<MediaItem>,
-                ): ListenableFuture<MutableList<MediaItem>> = Futures.immediateFuture(
-                    items.map { it.buildUpon().setUri(it.requestMetadata.mediaUri).build() }.toMutableList(),
-                )
-
-                // A headset's play button, or Android's media controls,
-                // asking for music with Kyumus not running: the saved queue.
-                override fun onPlaybackResumption(
-                    s: MediaSession,
-                    c: MediaSession.ControllerInfo,
-                ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-                    val q = store.load()
-                        ?: return Futures.immediateFailedFuture(UnsupportedOperationException("Nothing to resume"))
-                    return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(q.items, q.index, q.positionMs))
-                }
-            })
-            .build()
+        session = MediaLibrarySession.Builder(this, player, Callback()).build()
         audio.registerAudioDeviceCallback(devices, Handler(Looper.getMainLooper()))
         refreshDevice()
         // Kyumus stays running while it plays: sync meanwhile.
@@ -187,6 +177,124 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controller: MediaSession.ControllerInfo) = session
 
+    /**
+     * Ready to play: the file as its URI (controllers never send one, so
+     * it travels in the request), and the cover as one Android Auto can
+     * open (it can't read Kyumus's files).
+     */
+    private fun playable(item: MediaItem): MediaItem {
+        val b = item.buildUpon()
+        item.requestMetadata.mediaUri?.let { b.setUri(it) }
+        val cover = item.mediaMetadata.extras?.getString(io.github.kyumus.Extra.COVER)
+        CoverProvider.uri(this, cover)?.let { b.setMediaMetadata(item.mediaMetadata.buildUpon().setArtworkUri(it).build()) }
+        return b.build()
+    }
+
+    private fun <T> later(work: () -> T): ListenableFuture<T> = reads.submit<T> { work() }
+
+    private inner class Callback : MediaLibrarySession.Callback {
+        // Items from the screens come ready to play; Android Auto's come
+        // as a browse ID or a voice search, and are looked up.
+        override fun onAddMediaItems(
+            s: MediaSession,
+            c: MediaSession.ControllerInfo,
+            items: MutableList<MediaItem>,
+        ): ListenableFuture<MutableList<MediaItem>> = later {
+            items.flatMap { item ->
+                val query = item.requestMetadata.searchQuery
+                when {
+                    item.requestMetadata.mediaUri != null -> listOf(item)
+                    query != null -> car.playFromSearch(query)?.mediaItems.orEmpty()
+                    item.mediaId.startsWith("t:") -> car.resolve(item.mediaId)?.let { listOf(it.mediaItems[it.startIndex]) }.orEmpty()
+                    else -> car.resolve(item.mediaId)?.mediaItems.orEmpty()
+                }
+            }.map(::playable).toMutableList()
+        }
+
+        // A track picked in the car plays its album or playlist from there.
+        override fun onSetMediaItems(
+            s: MediaSession,
+            c: MediaSession.ControllerInfo,
+            items: MutableList<MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val one = items.singleOrNull()
+            if (one == null || one.requestMetadata.mediaUri != null) {
+                return Futures.transform(onAddMediaItems(s, c, items), { MediaSession.MediaItemsWithStartPosition(it, startIndex, startPositionMs) }, MoreExecutors.directExecutor())
+            }
+            return later {
+                val query = one.requestMetadata.searchQuery
+                val found = if (query != null) car.playFromSearch(query) else car.resolve(one.mediaId)
+                found?.let { MediaSession.MediaItemsWithStartPosition(it.mediaItems.map(::playable), it.startIndex, it.startPositionMs) }
+                    ?: throw IllegalArgumentException("Nothing to play for ${one.mediaId}")
+            }
+        }
+
+        // A headset's play button, or Android's media controls,
+        // asking for music with Kyumus not running: the saved queue.
+        override fun onPlaybackResumption(
+            s: MediaSession,
+            c: MediaSession.ControllerInfo,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val q = store.load()
+                ?: return Futures.immediateFailedFuture(UnsupportedOperationException("Nothing to resume"))
+            return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(q.items.map(::playable), q.index, q.positionMs))
+        }
+
+        override fun onGetLibraryRoot(
+            s: MediaLibrarySession,
+            b: MediaSession.ControllerInfo,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val extras = Bundle().apply {
+                putBoolean("android.media.browse.SEARCH_SUPPORTED", true)
+                putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE, MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM)
+            }
+            return Futures.immediateFuture(LibraryResult.ofItem(car.root(), LibraryParams.Builder().setExtras(extras).build()))
+        }
+
+        override fun onGetChildren(
+            s: MediaLibrarySession,
+            b: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = later {
+            LibraryResult.ofItemList(car.children(parentId, page, pageSize), params)
+        }
+
+        override fun onGetItem(
+            s: MediaLibrarySession,
+            b: MediaSession.ControllerInfo,
+            mediaId: String,
+        ): ListenableFuture<LibraryResult<MediaItem>> = later {
+            car.item(mediaId)?.let { LibraryResult.ofItem(it, null) } ?: LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
+        }
+
+        override fun onSearch(
+            s: MediaLibrarySession,
+            b: MediaSession.ControllerInfo,
+            query: String,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<Void>> = later {
+            s.notifySearchResultChanged(b, query, car.search(query).size, params)
+            LibraryResult.ofVoid()
+        }
+
+        override fun onGetSearchResult(
+            s: MediaLibrarySession,
+            b: MediaSession.ControllerInfo,
+            query: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = later {
+            LibraryResult.ofItemList(car.search(query).drop(page * pageSize).take(pageSize), params)
+        }
+    }
+
     /** A DAC came or went: ask again for the playing track's rate. */
     private fun followDac() {
         Output.update { it.copy(nativeRate = native.refresh() > 0) }
@@ -203,6 +311,7 @@ class PlaybackService : MediaSessionService() {
         store.finish()
         audio.unregisterAudioDeviceCallback(devices)
         native.clear()
+        reads.shutdown()
         session?.run {
             player.release()
             release()

@@ -226,9 +226,11 @@ The layout follows window size classes, never device models, so split-screen on 
 
 Auto draws its own screens; Kyumus provides the browse tree and art:
 
-- **Top level**: Recently played · Albums · Playlists · Favourites.
-- Albums are listed A–Z with covers. Playlists come with their tracks.
-- Voice search ("play Saffron Hours on Kyumus") uses the same search as the app.
+- **Top level** (Auto shows these as tabs): Recent · Albums · Playlists · Favourites. "Recent" because Auto cuts "Recently played" short in its tab bar.
+- Recent and Albums are grids of covers; Albums go A–Z by title, a page at a time. An album, playlist or Favourites opens as its tracks, and picking a track plays the whole list from there, so the queue in the car is the album.
+- Search (the car's keyboard, when parked) uses the same search as the app: albums, artists (opening as their albums) and tracks, with covers.
+- Voice ("play Saffron Hours on Kyumus") plays the best-matching album, else the matching tracks, else the artist's albums. "Play music on Kyumus" plays the album played last.
+- Covers reach Auto through a read-only content provider over Kyumus's cover cache, since Auto can't open Kyumus's files.
 
 None of this needs design beyond names and order.
 

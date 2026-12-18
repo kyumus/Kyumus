@@ -70,9 +70,21 @@
             android:exported="true"
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
+                <action android:name="androidx.media3.session.MediaLibraryService" />
                 <action android:name="androidx.media3.session.MediaSessionService" />
+                <!-- Android Auto browses the library through this. -->
+                <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+        <!-- Covers for Android Auto, which can't read Kyumus's files. Read-only, the cover cache only. -->
+        <provider
+            android:name=".playback.CoverProvider"
+            android:authorities="${applicationId}.covers"
+            android:exported="true" />
+        <!-- Kyumus is a media app in the car. -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
         <!-- A headset's or car's play button with Kyumus closed: resumes the saved queue. -->
         <receiver
             android:name="androidx.media3.session.MediaButtonReceiver"

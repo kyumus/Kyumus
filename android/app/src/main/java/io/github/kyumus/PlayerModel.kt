@@ -210,9 +210,9 @@ object Extra {
     const val ENTRY = "entry"
 }
 
-private fun Track.toItem(album: Album): MediaItem = toItem(album.id, album.title, album.artist, album.cover)
+internal fun Track.toItem(album: Album): MediaItem = toItem(album.id, album.title, album.artist, album.cover)
 
-private fun Track.toItem(albumId: Long, albumTitle: String, albumArtist: String, cover: Cover?): MediaItem {
+internal fun Track.toItem(albumId: Long, albumTitle: String, albumArtist: String, cover: Cover?): MediaItem {
     val extras = Bundle().apply {
         putString(Extra.PATH, path)
         putString(Extra.QUALITY, quality)

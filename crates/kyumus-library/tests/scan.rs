@@ -883,6 +883,19 @@ fn plays_and_favourites() {
     assert_eq!((counts[&radio.id], counts[&losing.id]), (1, 2));
     // The played album sorts first.
     assert_eq!(f.lib.albums(AlbumSort::MostPlayed, 1, 0).unwrap()[0].id, id);
+    // Recently played albums: the latest first, each once.
+    let other = album_id(&f.lib, "Essential").unwrap();
+    let auto = f.lib.album(other).unwrap().unwrap().variants[0].tracks[0].clone();
+    f.lib.add_play(&auto.path, 250, "").unwrap();
+    let recent: Vec<i64> = f
+        .lib
+        .recently_played_albums(10)
+        .unwrap()
+        .iter()
+        .map(|a| a.id)
+        .collect();
+    assert_eq!(recent, [id, other]);
+    assert_eq!(f.lib.recently_played_albums(1).unwrap().len(), 1);
 
     // Smart rules on plays and favourites.
     let twice = SmartRule {

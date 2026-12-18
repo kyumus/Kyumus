@@ -184,7 +184,7 @@ As Phase 0 did for the desktop, the risky parts go first, each answered with a s
 ### Phase 14: Tablet, Android Auto and casting *(3 weeks)*
 
 - Tablet layouts finished: library and album side by side, now playing with lyrics and queue together. *Done 2026-12-18 and checked on the Tab S9, both ways round: the rail and two panes were already in place; the queue now sits in now playing beside the view (landscape) or under the controls (portrait).*
-- Android Auto: browse the library, playlists and recently played in the car.
+- Android Auto: browse the library, playlists and recently played in the car. *Done 2026-12-18 and tried on the Desktop Head Unit with the Honor: tabs, album grids with covers, an album's tracks, playing from a track, the car's queue, and search. Voice wasn't tried (the head unit has no assistant here).*
 - Casting audio to the TV with Google Cast, then the Kyumus screen on the TV (a Cast receiver page on kyumus.app).
 
 **Exit:** music in the car and on the TV from the phone.

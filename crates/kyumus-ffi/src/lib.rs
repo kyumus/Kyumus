@@ -387,6 +387,17 @@ impl MusicLibrary {
             .collect())
     }
 
+    /// The albums played lately, latest first, up to `limit`.
+    pub fn recently_played(&self, limit: u32) -> Result<Vec<Album>> {
+        let lib = self.lock();
+        let cache = lib.art_cache();
+        Ok(lib
+            .recently_played_albums(limit)?
+            .into_iter()
+            .map(|a| album(a, cache))
+            .collect())
+    }
+
     /// Album artists (`composers` false) or composers.
     pub fn artists(&self, composers: bool) -> Result<Vec<Category>> {
         use kyumus_library::ArtistRole;

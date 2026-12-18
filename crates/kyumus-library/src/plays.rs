@@ -11,7 +11,8 @@ use std::path::Path;
 use rusqlite::params;
 
 use crate::playlists::now;
-use crate::{Library, Result};
+use crate::query::{ALBUM_SUMMARY_SQL, album_summary};
+use crate::{AlbumSummary, Library, Result};
 
 /// When a play counts: once half the track has played, or four minutes of
 /// a long one, as most players and scrobblers judge it.
@@ -60,6 +61,21 @@ impl Library {
             .query_map([limit], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         Ok(ids)
+    }
+
+    /// The albums played lately, latest first, up to `limit`: for "Recently
+    /// played" in the car.
+    pub fn recently_played_albums(&self, limit: u32) -> Result<Vec<AlbumSummary>> {
+        let sql = format!(
+            "WITH last AS (SELECT v.album_id AS album, MAX(p.at) AS at, MAX(p.id) AS n
+                             FROM play_events p JOIN tracks t ON t.path = p.path
+                             JOIN variants v ON v.id = t.variant_id GROUP BY v.album_id
+                            ORDER BY at DESC, n DESC LIMIT ?1)
+             {ALBUM_SUMMARY_SQL} JOIN last ON last.album = a.id ORDER BY last.at DESC, last.n DESC"
+        );
+        let mut stmt = self.conn.prepare_cached(&sql)?;
+        let rows = stmt.query_map([limit], album_summary)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The tracks played lately, latest first, each once, up to `limit`.
