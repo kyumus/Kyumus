@@ -67,16 +67,21 @@ internal class QueueStore(context: Context) {
 
     fun load(): SavedQueue? = runCatching {
         val array = JSONArray(queueFile.readText())
-        val items = (0 until array.length()).map { fromJson(array.getJSONObject(it)) }
-            // A file deleted or moved since can't be played.
-            .filter { it.localConfiguration?.uri?.path?.let { p -> File(p).exists() } == true }
+        val all = (0 until array.length()).map { fromJson(array.getJSONObject(it)) }
+        // A file deleted or moved since can't be played.
+        val playable = all.map { it.localConfiguration?.uri?.path?.let { p -> File(p).exists() } == true }
+        val items = all.filterIndexed { i, _ -> playable[i] }
         if (items.isEmpty()) return null
         val place = runCatching { JSONObject(placeFile.readText()) }.getOrNull()
         savedQueue = items.map { it.mediaMetadata.extras?.getString(io.github.kyumus.Extra.ENTRY) ?: it.mediaId }
+        // The saved place counts the tracks since gone: the same track,
+        // or if it is gone itself, the next one from its start.
+        val was = (place?.optInt("index") ?: 0).coerceIn(0, all.size - 1)
+        val kept = playable[was]
         SavedQueue(
             items,
-            (place?.optInt("index") ?: 0).coerceIn(0, items.size - 1),
-            place?.optLong("position") ?: 0L,
+            playable.take(was).count { it }.coerceAtMost(items.size - 1),
+            if (kept) place?.optLong("position") ?: 0L else 0L,
             place?.optBoolean("shuffle") ?: false,
             place?.optInt("repeat") ?: Player.REPEAT_MODE_OFF,
         )

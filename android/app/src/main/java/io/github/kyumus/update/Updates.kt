@@ -93,6 +93,9 @@ object Updates {
         val s = _state.value
         if (s is UpdateState.Checking || s is UpdateState.Downloading || s is UpdateState.Installing) return
         val app = context.applicationContext
+        // What a quiet check that fails goes back to: an update already
+        // found stays on offer.
+        val before = s.takeIf { it is UpdateState.Available || it is UpdateState.Current } ?: UpdateState.Unchecked
         _state.value = UpdateState.Checking
         scope.launch {
             _state.value = runCatching { fetch() }.fold(
@@ -107,7 +110,7 @@ object Updates {
                 },
                 onFailure = {
                     // A failed daily check stays quiet; it tries again next time.
-                    if (quiet) UpdateState.Unchecked else UpdateState.Failed(null, "Couldn't reach kyumus.app")
+                    if (quiet) before else UpdateState.Failed(null, "Couldn't reach kyumus.app")
                 },
             )
         }

@@ -46,6 +46,9 @@ object AlbumLyrics {
                         else -> Unit
                     }
                 }
+            } catch (_: Exception) {
+                // The library couldn't be read (or Rust failed): no more
+                // lookups this time, rather than closing Kyumus.
             } finally {
                 running.remove(albumId)
             }
