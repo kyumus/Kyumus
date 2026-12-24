@@ -1,0 +1,32 @@
+Kyumus plays the albums you own: FLAC, ALAC, WAV, AIFF, MP3, Ogg and Opus files on your phone or tablet, including purchases downloaded from Qobuz. Covers come first, and the player takes its colours from the album you are listening to.
+
+It is the companion to Kyumus on Linux, and works on its own too.
+
+<b>Listening</b>
+• Gapless playback, with lossless files decoded by Kyumus itself, and loudness levelling if you want it
+• A signal path that says when Android resamples the sound, as it does through the speaker and Bluetooth
+• A ten-band equaliser, and tape, vinyl or tube character
+• Synced lyrics from .lrc files, tags or, when you search, LRCLIB, and a spectrum in the cover's colours
+• Play counts, and favourites with a Favourites playlist
+
+<b>Your library</b>
+• Albums, artists, composers and their works, genres and tags
+• Playlists and smart playlists, and search
+• Tablet layouts, with the album beside the library and the queue beside what is playing
+
+<b>From your computer</b>
+• Pair with Kyumus on Linux by scanning a QR code, then send albums, tracks and playlists from the desktop, over the home network or a USB cable
+• Smaller copies at CD quality or as Opus, if your phone is short of room
+• What you play and favourite on the phone goes back to the computer
+
+<b>In the car and on the TV</b>
+• Android Auto: browse your albums, playlists and recently played
+• Cast to a Google Cast TV, which shows the cover and the lyrics
+
+<b>Updates</b>
+Kyumus is installed from kyumus.app, not a store, so it checks kyumus.app once a day and offers new versions to install.
+
+<b>Permissions</b>
+Kyumus asks for access to all files so it can read your music folders and receive music from the desktop. The camera is used only to scan the pairing code. Kyumus talks to your own computer, to a TV when you cast, to LRCLIB when you search for lyrics, and to kyumus.app for updates. Nothing else.
+
+Kyumus is free software (GPL-3.0-or-later). It is not affiliated with Qobuz and does not stream from it: it plays files you have.
